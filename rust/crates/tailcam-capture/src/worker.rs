@@ -155,6 +155,9 @@ impl Shared {
                 while let Ok(command) = commands.try_recv() {
                     command(source.as_mut());
                 }
+                if source.needs_reopen() {
+                    break; // a new frame size: open the device again with it
+                }
                 let delivered = if self.buffer.idle_for() > IDLE_GRAB_AFTER {
                     // Nobody is watching, recording or analyzing.
                     source.grab()

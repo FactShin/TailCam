@@ -6,6 +6,7 @@
 pub mod jpeg;
 pub mod ops;
 pub mod transform;
+pub mod yuv;
 
 pub use transform::{CameraTransform, StreamTransform};
 

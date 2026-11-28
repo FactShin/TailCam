@@ -15,6 +15,8 @@ pub mod frame;
 pub mod manager;
 pub mod source;
 pub mod synthetic;
+#[cfg(target_os = "linux")]
+pub mod v4l2;
 pub mod worker;
 
 pub use frame::{Frame, FrameBuffer, FrameConsumer, Pixels};

@@ -46,6 +46,103 @@ pub fn is_complete(data: &[u8]) -> bool {
     data.len() > 4 && data[..2] == [0xFF, 0xD8] && data[data.len() - 2..] == [0xFF, 0xD9]
 }
 
+// The standard Huffman tables of the JPEG specification (Annex K). Motion
+// JPEG streams are allowed to leave them out; every decoder that reads such
+// streams assumes exactly these.
+const DC_LUMA_BITS: [u8; 16] = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+const DC_CHROMA_BITS: [u8; 16] = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+const DC_VALUES: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const AC_LUMA_BITS: [u8; 16] = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d];
+const AC_LUMA_VALUES: [u8; 162] = [
+    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
+    0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0,
+    0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28,
+    0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+    0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+    0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
+    0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
+    0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5,
+    0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2,
+    0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+    0xf9, 0xfa,
+];
+const AC_CHROMA_BITS: [u8; 16] = [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77];
+const AC_CHROMA_VALUES: [u8; 162] = [
+    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
+    0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0,
+    0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26,
+    0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+    0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+    0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+    0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5,
+    0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3,
+    0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda,
+    0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+    0xf9, 0xfa,
+];
+
+fn standard_huffman_segment() -> Vec<u8> {
+    let tables: [(u8, &[u8; 16], &[u8]); 4] = [
+        (0x00, &DC_LUMA_BITS, &DC_VALUES),
+        (0x10, &AC_LUMA_BITS, &AC_LUMA_VALUES),
+        (0x01, &DC_CHROMA_BITS, &DC_VALUES),
+        (0x11, &AC_CHROMA_BITS, &AC_CHROMA_VALUES),
+    ];
+    let length: usize = 2 + tables.iter().map(|(_, _, values)| 17 + values.len()).sum::<usize>();
+    let mut segment = vec![0xFF, 0xC4, (length >> 8) as u8, length as u8];
+    for (id, bits, values) in tables {
+        segment.push(id);
+        segment.extend_from_slice(bits);
+        segment.extend_from_slice(values);
+    }
+    segment
+}
+
+/// Where the first scan starts, and whether a Huffman table precedes it.
+fn scan_start(data: &[u8]) -> Option<(usize, bool)> {
+    if data.len() < 4 || data[..2] != [0xFF, 0xD8] {
+        return None;
+    }
+    let (mut at, mut has_tables) = (2, false);
+    while at + 4 <= data.len() {
+        if data[at] != 0xFF {
+            return None;
+        }
+        match data[at + 1] {
+            0xFF => at += 1,
+            0xDA => return Some((at, has_tables)),
+            0xD8 | 0x01 | 0xD0..=0xD7 => at += 2,
+            marker => {
+                has_tables |= marker == 0xC4;
+                at += 2 + u16::from_be_bytes([data[at + 2], data[at + 3]]) as usize;
+            }
+        }
+    }
+    None
+}
+
+/// Make a webcam's Motion JPEG frame a JPEG any decoder accepts.
+///
+/// Many UVC cameras omit the Huffman tables, relying on the reader to assume
+/// the standard ones. Capture libraries do; browsers do not, and show a
+/// broken image. Frames are sent to browsers as they are, so the tables are
+/// spliced in here. Padding after the end-of-image marker is dropped.
+/// `None` if this is not one whole JPEG image (a truncated frame).
+pub fn normalize_camera_frame(data: &[u8]) -> Option<Vec<u8>> {
+    let end = data.windows(2).rposition(|pair| pair == [0xFF, 0xD9])? + 2;
+    let data = &data[..end];
+    let (scan, has_tables) = scan_start(data)?;
+    if has_tables {
+        return Some(data.to_vec());
+    }
+    let tables = standard_huffman_segment();
+    let mut out = Vec::with_capacity(data.len() + tables.len());
+    out.extend_from_slice(&data[..scan]);
+    out.extend_from_slice(&tables);
+    out.extend_from_slice(&data[scan..]);
+    Some(out)
+}
+
 /// Encode as baseline JPEG with 4:2:0 chroma, the layout OpenCV produced.
 /// `quality` is clamped to 1..=100.
 pub fn encode(image: &RgbImage, quality: u8) -> Result<Vec<u8>, ImagingError> {
@@ -170,6 +267,47 @@ mod tests {
         assert!(!is_complete(&[0xFF, 0xD8]));
         assert!(decode(b"\xff\xd8 nope \xff\xd9").is_err());
         assert!(decode_at_least(b"\xff\xd8 nope \xff\xd9", 100).is_err());
+    }
+
+    /// Remove every Huffman table segment, as a webcam's encoder would.
+    fn without_tables(jpeg: &[u8]) -> Vec<u8> {
+        let mut out = jpeg[..2].to_vec();
+        let mut at = 2;
+        while jpeg[at + 1] != 0xDA {
+            let length = 2 + u16::from_be_bytes([jpeg[at + 2], jpeg[at + 3]]) as usize;
+            if jpeg[at + 1] != 0xC4 {
+                out.extend_from_slice(&jpeg[at..at + length]);
+            }
+            at += length;
+        }
+        out.extend_from_slice(&jpeg[at..]);
+        out
+    }
+
+    #[test]
+    fn a_frame_without_huffman_tables_gets_the_standard_ones() {
+        let original = encode(&gradient(160, 96), 80).unwrap();
+        let stripped = without_tables(&original);
+        assert!(stripped.len() < original.len());
+        assert_eq!(scan_start(&stripped).map(|(_, tables)| tables), Some(false));
+        // Padded as cameras pad: zeros after the end-of-image marker.
+        let mut padded = stripped.clone();
+        padded.extend_from_slice(&[0; 37]);
+        let repaired = normalize_camera_frame(&padded).unwrap();
+        assert!(is_complete(&repaired));
+        // The encoder used the standard tables, so the repaired frame must
+        // decode to exactly the picture the original decodes to. Any wrong
+        // byte in the tables above would fail here.
+        assert!(decode(&repaired).unwrap() == decode(&original).unwrap(), "pictures differ");
+    }
+
+    #[test]
+    fn a_complete_frame_is_left_alone_and_a_broken_one_refused() {
+        let original = encode(&gradient(64, 48), 80).unwrap();
+        assert_eq!(normalize_camera_frame(&original).unwrap(), original);
+        assert!(normalize_camera_frame(&original[..original.len() / 2]).is_none());
+        assert!(normalize_camera_frame(b"not a frame").is_none());
+        assert!(normalize_camera_frame(&[]).is_none());
     }
 
     #[test]

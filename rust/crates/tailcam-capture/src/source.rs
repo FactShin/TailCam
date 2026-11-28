@@ -101,6 +101,12 @@ pub trait CameraSource: Send {
 
     fn set_property(&mut self, name: &str, value: f64);
 
+    /// True when a property change can only take effect by closing and
+    /// opening the device again (a new frame size on a running stream).
+    fn needs_reopen(&self) -> bool {
+        false
+    }
+
     /// Why the last `open` failed, or a note about a downgraded open (720p
     /// refused, running at 480p), in words a user can act on.
     fn last_error(&self) -> String {
