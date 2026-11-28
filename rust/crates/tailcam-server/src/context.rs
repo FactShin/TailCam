@@ -3,9 +3,11 @@
 //! Ported from `src/tailcam/web/context.py`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
 use parking_lot::{Mutex, RwLock};
+use tailcam_capture::{CameraManager, StreamDefaults};
 use tailcam_core::config::AppConfig;
 use tailcam_core::node::{self, NodeConfigError, RoleDisabledError, ROLE_NAMES};
 use tailcam_core::paths::Paths;
@@ -29,8 +31,9 @@ pub struct AppContext {
     /// The live configuration. Settings handlers change it and save; a
     /// handler that only reads takes a short read lock.
     pub config: RwLock<AppConfig>,
-    pub store: Store,
+    pub store: Arc<Store>,
     pub node_id: String,
+    pub manager: CameraManager,
     /// The roles this process was started with, in canonical order. Changing
     /// `[node] roles` takes a restart; these never change while running.
     active_roles: Vec<String>,
@@ -52,8 +55,10 @@ impl AppContext {
         // before any service computes a media path.
         paths.set_media_override(&config.storage.media_dir);
         paths.ensure_dirs()?;
-        let store = Store::open(paths.database_file())?;
+        let store = Arc::new(Store::open(paths.database_file())?);
         let node_id = store.node_id()?;
+        let manager =
+            CameraManager::new(store.clone(), active_roles.iter().any(|role| role == "capture"));
         let tailscale = TailscaleClient::new();
         let local_host = tailcam_fleet::resolve_local_host(&tailscale);
         Ok(Self {
@@ -61,6 +66,7 @@ impl AppContext {
             config: RwLock::new(config),
             store,
             node_id,
+            manager,
             active_roles,
             local_host,
             tailscale,
@@ -105,6 +111,23 @@ impl AppContext {
         self.tailscale.access_url(port, self.served(), serve_port)
     }
 
+    /// The node-wide stream settings a camera uses until it has its own.
+    pub fn stream_defaults(&self) -> StreamDefaults {
+        let config = self.config.read();
+        StreamDefaults {
+            fps: config.stream.default_fps,
+            quality: config.stream.jpeg_quality,
+            max_width: config.stream.max_width,
+        }
+    }
+
+    /// Look for cameras again and start a worker for each one found.
+    pub fn rescan_cameras(&self) {
+        let hidden = self.config.read().cameras.hidden.clone();
+        self.manager.discover(&hidden);
+        self.manager.start_all();
+    }
+
     /// Work that must happen before the first request is served.
     pub fn startup(&self) {
         let host = tailcam_core::hostinfo::profile();
@@ -138,6 +161,11 @@ impl AppContext {
             }
             Err(err) => tracing::warn!("could not mark interrupted training runs: {err}"),
         }
+        if self.has_role("capture") {
+            // Start every worker now so status reflects reality from the
+            // first poll: the dashboard only streams cameras that report online.
+            self.rescan_cameras();
+        }
         let (auto_serve, port, serve_port) = {
             let config = self.config.read();
             (config.tailscale.auto_serve, config.server.port, config.tailscale.serve_port)
@@ -153,5 +181,7 @@ impl AppContext {
         }
     }
 
-    pub fn shutdown(&self) {}
+    pub fn shutdown(&self) {
+        self.manager.stop_all();
+    }
 }

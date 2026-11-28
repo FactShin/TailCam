@@ -1,0 +1,23 @@
+//! Camera capture: sources, the latest-frame buffer, capture workers and the
+//! camera registry.
+//!
+//! Ported from `src/tailcam/camera/`. One thread per camera reads the device
+//! and publishes to a [`FrameBuffer`], which only ever holds the newest
+//! frame: a slow consumer drops frames and can never stall capture.
+//!
+//! A frame stays in the form the camera delivered it. A webcam that sends
+//! JPEG is not decoded unless a consumer asks for pixels, so a viewer who
+//! wants the picture as it is costs a memory copy, and the picture is the
+//! camera's own, not a re-compression of it.
+
+pub mod enumerate;
+pub mod frame;
+pub mod manager;
+pub mod source;
+pub mod synthetic;
+pub mod worker;
+
+pub use frame::{Frame, FrameBuffer, FrameConsumer, Pixels};
+pub use manager::{CameraManager, CameraSnapshot, StreamDefaults, StreamOverrides, StreamSettings};
+pub use source::{CameraDescriptor, CameraProperties, CameraSource};
+pub use worker::{CameraStatus, CameraWorker};

@@ -12,7 +12,9 @@ repository = "https://github.com/factshin/tailcam"
 [workspace.dependencies]
 tailcam-core = { path = "crates/tailcam-core" }
 tailcam-store = { path = "crates/tailcam-store" }
+tailcam-capture = { path = "crates/tailcam-capture" }
 tailcam-fleet = { path = "crates/tailcam-fleet" }
+tailcam-imaging = { path = "crates/tailcam-imaging" }
 tailcam-server = { path = "crates/tailcam-server" }
 
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

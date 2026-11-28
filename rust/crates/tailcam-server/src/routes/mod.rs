@@ -8,11 +8,12 @@ use http::Method;
 
 use crate::api::{ApiError, HandlerResult, Req};
 use crate::context::AppContext;
-use crate::router::{sync, Handler, Router};
+use crate::router::{asynch, sync, Handler, Router};
 use crate::spa;
 
 pub mod cameras;
 pub mod node_v1;
+pub mod stream;
 pub mod system;
 
 /// A route that exists in 1.x and is not served by this build yet.
@@ -40,8 +41,8 @@ pub fn table() -> Router {
     r.mount("/static", sync(spa::statics));
 
     // Streams and files.
-    r.get("/stream/{camera_id:path}.mjpg", todo("Live streaming"));
-    r.get("/stream/{camera_id:path}/snapshot.jpg", todo("Live snapshots"));
+    r.get("/stream/{camera_id:path}.mjpg", asynch(stream::mjpeg));
+    r.get("/stream/{camera_id:path}/snapshot.jpg", asynch(stream::snapshot));
     r.get("/media/{media_id}/file", todo("Media playback"));
     r.get("/media/{media_id}/thumbnail", todo("Media thumbnails"));
     r.get("/events/{event_id}/thumbnail", todo("Event thumbnails"));
@@ -129,17 +130,17 @@ pub fn table() -> Router {
     // Cameras.
     r.get("/api/cameras", sync(cameras::list));
     r.post("/api/cameras/refresh", sync(cameras::refresh));
-    r.post("/api/cameras/restore-hidden", todo("Camera management"));
+    r.post("/api/cameras/restore-hidden", sync(cameras::restore_hidden));
     r.get("/api/hosts", todo("The fleet view"));
     r.get("/api/cameras/{camera_id:path}/timelapse/preflight", todo("Timelapse"));
-    r.get("/api/cameras/{camera_id:path}", todo("Camera management"));
-    r.patch("/api/cameras/{camera_id:path}", todo("Camera management"));
-    r.post("/api/cameras/{camera_id:path}/restart", todo("Camera management"));
-    r.delete("/api/cameras/{camera_id:path}", todo("Camera management"));
+    r.get("/api/cameras/{camera_id:path}", sync(cameras::get));
+    r.patch("/api/cameras/{camera_id:path}", sync(cameras::update));
+    r.post("/api/cameras/{camera_id:path}/restart", sync(cameras::restart));
+    r.delete("/api/cameras/{camera_id:path}", sync(cameras::delete));
     r.post("/api/cameras/{camera_id:path}/snapshot", todo("Snapshots"));
     r.post("/api/cameras/{camera_id:path}/recording/start", todo("Recording"));
     r.post("/api/cameras/{camera_id:path}/recording/stop", todo("Recording"));
-    r.post("/api/cameras/{camera_id:path}/detect", todo("Object detection"));
+    r.post("/api/cameras/{camera_id:path}/detect", sync(cameras::detect));
     r.post("/api/detect-image", todo("Object detection"));
     r.get("/api/detection", todo("Object detection"));
     r.post("/api/detection", todo("Object detection"));
@@ -187,9 +188,9 @@ pub fn table() -> Router {
 
     // Settings.
     r.get("/api/system", sync(system::info));
-    r.get("/api/streaming", todo("Stream settings"));
-    r.post("/api/streaming", todo("Stream settings"));
-    r.post("/api/system/reload", todo("Camera management"));
+    r.get("/api/streaming", sync(cameras::streaming));
+    r.post("/api/streaming", sync(cameras::update_streaming));
+    r.post("/api/system/reload", sync(cameras::system_reload));
     r.get("/api/ai", todo("AI settings"));
     r.post("/api/ai", todo("AI settings"));
     r.post("/api/ai/test", todo("AI settings"));

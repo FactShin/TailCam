@@ -1,0 +1,50 @@
+//! Discover connected cameras.
+//!
+//! Ported from `src/tailcam/camera/enumerate.py`.
+
+use crate::source::{CameraDescriptor, CameraProperties, CameraSource};
+use crate::synthetic::SyntheticSource;
+
+/// `TAILCAM_SYNTHETIC=1` replaces every real camera with the test pattern.
+pub fn use_synthetic() -> bool {
+    std::env::var("TAILCAM_SYNTHETIC").as_deref() == Ok("1")
+}
+
+/// The synthetic camera. `TAILCAM_SYNTHETIC_ID` renames it, which the
+/// conformance suite uses to give it a Linux device path: real camera ids
+/// contain slashes, and every route must cope with them.
+pub fn synthetic_descriptor() -> CameraDescriptor {
+    let id = std::env::var("TAILCAM_SYNTHETIC_ID").ok().filter(|id| !id.is_empty());
+    CameraDescriptor {
+        id: id.unwrap_or_else(|| "synthetic-0".to_string()),
+        name: "Synthetic Camera".to_string(),
+        backend: "synthetic".to_string(),
+    }
+}
+
+fn physical() -> Vec<CameraDescriptor> {
+    Vec::new()
+}
+
+/// Every camera on this host. With none, the synthetic camera is offered so
+/// a new install has something to look at.
+pub fn discover() -> Vec<CameraDescriptor> {
+    if use_synthetic() {
+        return vec![synthetic_descriptor()];
+    }
+    let found = physical();
+    if found.is_empty() {
+        tracing::info!("No physical cameras detected; offering synthetic camera.");
+        return vec![synthetic_descriptor()];
+    }
+    found
+}
+
+/// Open the right kind of source for a descriptor.
+pub fn create_source(
+    descriptor: &CameraDescriptor,
+    props: &CameraProperties,
+) -> Box<dyn CameraSource> {
+    let _ = descriptor;
+    Box::new(SyntheticSource::new(props.clone()))
+}

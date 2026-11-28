@@ -6,6 +6,8 @@ conformance/test_boot.py
 conformance/test_security.py
 conformance/test_identity.py
 conformance/test_router.py
+conformance/test_cameras.py
+conformance/test_stream.py
 # Phase 6 (unified storage): GET /api/v1/storage/policy.
 --deselect=test_identity.py::test_viewer_can_read_storage_but_not_change_it
 --deselect=test_identity.py::test_http_role_checks_are_set_membership_not_a_hierarchy
