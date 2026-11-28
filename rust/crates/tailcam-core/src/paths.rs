@@ -12,6 +12,8 @@ use parking_lot::RwLock;
 
 const APP_NAME: &str = "tailcam";
 const APP_NAME_DESKTOP: &str = "TailCam";
+const LEGACY_APP_NAME: &str = "anycam";
+const LEGACY_APP_NAME_DESKTOP: &str = "AnyCam";
 
 #[derive(Debug)]
 pub struct Paths {
@@ -69,6 +71,26 @@ fn data_base() -> PathBuf {
     } else {
         env_path("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local").join("share"))
     }
+}
+
+fn legacy_app_dir_name() -> &'static str {
+    if cfg!(any(windows, target_os = "macos")) {
+        LEGACY_APP_NAME_DESKTOP
+    } else {
+        LEGACY_APP_NAME
+    }
+}
+
+/// Where an install from before the rename (AnyCam) kept its config. Only
+/// the one-time migration looks here: every other function returns the
+/// TailCam location, and the `TAILCAM_*` overrides do not move this one.
+pub fn legacy_config_dir() -> PathBuf {
+    config_base().join(legacy_app_dir_name())
+}
+
+/// Where an install from before the rename kept its database and media.
+pub fn legacy_data_dir() -> PathBuf {
+    data_base().join(legacy_app_dir_name())
 }
 
 impl Paths {

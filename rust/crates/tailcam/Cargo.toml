@@ -6,17 +6,30 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+default-run = "tailcam"
+
 [[bin]]
 name = "tailcam"
 path = "src/main.rs"
 
+# Starts `tailcam` without a console window. Only Windows needs it: it is
+# what the Scheduled Task runs.
+[[bin]]
+name = "tailcamw"
+path = "src/bin/tailcamw.rs"
+
 [dependencies]
+tailcam-capture.workspace = true
 tailcam-core.workspace = true
+tailcam-fleet.workspace = true
+tailcam-media.workspace = true
 tailcam-server.workspace = true
 tailcam-store.workspace = true
 clap.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
