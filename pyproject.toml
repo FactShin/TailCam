@@ -103,6 +103,10 @@ path = "src/tailcam/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/tailcam"]
 
+[tool.hatch.build.targets.sdist]
+# The Rust-port contract kit is repository tooling, not part of the package.
+exclude = ["/conformance", "/contract", "/docs/rust-port"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]

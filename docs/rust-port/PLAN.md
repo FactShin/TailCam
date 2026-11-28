@@ -1,0 +1,430 @@
+# TailCam → Rust: conversion plan
+
+## In short
+
+- **Verdict:** do not convert the repository in one pass. Build the contract kit first, then build
+  one module at a time against it, each phase gated by tests.
+- **End state:** one native `tailcam` binary with the dashboard embedded, a drop-in upgrade for 1.10,
+  plus an optional Python sidecar for model training, VLM labelers, Python plugins and HomeKit.
+- **First shippable milestone:** a Rust camera-only node that today's Python hub and storage nodes
+  already know how to use. About a quarter of the port.
+- **Biggest traps:** almost no existing test can check a Rust server; `main` is the live update
+  channel for every installed node; the database, config and fleet protocol must stay compatible.
+- **Where it stands:** Phase 0 (the contract kit) is done and changed no behaviour in `src/tailcam`.
+
+## Status
+
+| Phase | State |
+|---|---|
+| 0. Contract kit | **Done.** `contract/` and `conformance/` are in this repository. The suite passes against Python 1.10 and detects 22 of 22 deliberately broken variants. |
+| 1. Spine onward | In progress. Claude builds every phase (decision of 2026-11-28, replacing the earlier split with another tool). |
+
+Read next: [HAZARDS.md](HAZARDS.md) (behaviour a port is likely to lose), [MODULE_MAP.md](MODULE_MAP.md)
+(every Python file, where it goes, in which phase), [CRAFT_ANYTHING_BRIEF.md](CRAFT_ANYTHING_BRIEF.md)
+(the brief for the tool writing the modules), and `conformance/README.md` (how to run the suite
+against a binary).
+
+### Product goals for 2.0 (added 2026-11-28)
+
+The owner's reasons for moving to Rust are speed, lower resource use, higher picture fidelity, finer
+per-camera control, one settings model, and a clear way to set up local AI. So 2.0 is not only a
+like-for-like port. The existing API keeps working (the current dashboard, the browser extension
+and Python nodes in the same fleet must not break), and the refinements are built in from the start
+where they shape the design:
+
+| Goal | What is built | Where |
+|---|---|---|
+| Speed, lower resource use | A camera that delivers JPEG frames is never decoded unless something needs pixels. The viewer gets the camera's own bytes; motion decodes a reduced-size image at its sample rate; one encode per (frame, view) is shared by all viewers; streams are async, not a thread per viewer | Phase 2 |
+| Picture fidelity | No recompression on the direct path. Native resolution by default instead of a 1280 cap. Where a re-encode is needed (rotation, zoom, resize), high-quality resampling and a higher quality default. Recordings are encoded from the camera's original frames | Phases 2 and 6 |
+| Individual camera control | Every control the device exposes (exposure, gain, white balance, focus, zoom, power-line frequency and so on) discovered from the driver with its range, plus capture format, resolution and frame rate chosen from what the device lists | Phase 2 |
+| One settings model | Each camera has one settings document, stored on the node that owns the camera and edited from any dashboard. There is no separate device-level layer to reason about: node defaults are only the starting point for a newly found camera | Phase 2 (API), Phase 4 (dashboard) |
+| Clear AI setup | One status view that says what is available (built-in detector, vision model), what state it is in, and the next step, with a test that returns boxes and labels from a live frame; per-camera switches for "spot things" and "describe events" | Phase 7 (API), dashboard with it |
+
+These live under `/api/v2`. The v1 routes described by `contract/openapi.json` stay as they are, so
+the conformance suite remains the gate for compatibility, and each v2 route gets its own tests.
+
+### What changed after the plan was approved
+
+An independent review of the plan and the work of Phase 0 itself changed these things:
+
+1. **Order of roles after the camera node is hub, then storage** (it was storage, then hub). The hub
+   holds no irreplaceable state and already has a black-box gate; storage is the only role where a
+   bug loses recordings, and its remote-capture routes need the hub's peer registry anyway.
+2. **OpenAPI alone is not enough of an oracle.** 48 of 156 operations declare no response schema,
+   including all 29 storage routes, every file and stream route and `/mcp`. The kit adds schemas
+   derived from the storage models, golden MCP and CLI definitions, and a mutant check.
+3. **The synthetic camera gets a device-style id in tests** (`TAILCAM_SYNTHETIC_ID=/dev/video0`).
+   The built-in id `synthetic-0` has no slashes, so every gate could pass with real Linux ids broken.
+4. **Phases 6, 7 and 8 are not independent.** Every producer (recorder, timelapse, training) is
+   written against the unified storage service. See the note under Phase 6.
+5. **Windows and macOS capture are numbered phases** (2b, 2c), and macOS camera permission is a
+   cutover item: the grant belongs to the Python executable today.
+6. **The sidecar owns the importable `tailcam` Python package**, because existing plugins import
+   `tailcam.plugins.sdk` and `tailcam.paths` and the PyPI `tailcam` becomes a binary.
+7. **Two more live channels ride on `main`:** the plugin marketplace index and Docker `:latest`.
+8. **The reference is "1.10.0 with the dependency versions in `contract/versions.json`".** The
+   package pins `fastapi~=0.115`, which admits every later 0.x, and behaviour differs between them
+   (FastAPI 0.165 no longer parses a JSON body sent without a `Content-Type`).
+9. **Two bugs were found in Python 1.10 and left unfixed** (Phase 0 changes no behaviour). They are
+   listed in HAZARDS.md under "Known defects in the reference".
+
+## Context
+
+TailCam is a 30.7k-line Python server (FastAPI + OpenCV + SQLite) with 15.7k lines of tests and a
+10.8k-line React dashboard. The goal is to stop shipping it as a Python project: no interpreter, no
+virtualenv, no OpenCV/numpy wheels. Craft Anything will do a first pass; Claude reviews afterwards.
+
+The weight users feel today is the runtime, not the line count: a Python install, a venv, OpenCV and
+numpy wheels (which is why Windows-on-ARM currently needs x64 Python under emulation), and a bundled
+ffmpeg pip package. A Rust build replaces all of that with one binary that embeds the dashboard.
+
+**Intended outcome:** `tailcam` 2.0 is a single native binary that is a drop-in upgrade for a 1.10
+install (same data directory, database, `config.toml`, URLs, JSON API, CLI verbs), with an optional
+Python sidecar only for the features that cannot leave Python (model training and the VLM labelers).
+
+## What the code review found
+
+How it was read. All 30.7k lines of Python source were read in full: about 7k by me directly (app
+assembly and context, config, capture/worker/frame buffer, MJPEG, motion, recorder, video sink,
+security middleware, principal parsing, MCP core and HTTP transport, storage transfers, plugin
+registry and SDK, HomeKit, Tailscale client, remote feed, built-in detector, paths, host profile,
+updater), the rest by three review agents that reported with line references; I spot-checked the
+references this plan relies on. Also read: installers, Dockerfile, CI workflows, the dashboard's API
+client and types. Sampled, not read in full: the test suite (fixtures, helpers, 17 of 72 files, and
+counts over all of them). Not read: the compiled dashboard bundle and the React component sources,
+which the port does not change.
+
+The facts that decide the plan:
+
+| Finding | Consequence |
+|---|---|
+| The React dashboard is prebuilt static files (`src/tailcam/web/spa/`), and the browser extension and MCP clients only speak HTTP/JSON. | The dashboard is reused as-is; the Rust server only has to honour the same HTTP contract. The exceptions are text: 4 components, 8 of the 28 in-app docs pages and 21 server messages tell users to `pip install` something, and are reworded at cutover. |
+| FastAPI already publishes that contract at `/openapi.json` (app.py:40-48): 153 routes across 9 routers, no WebSockets, one MJPEG stream type, one single-frame SSE reply on `/mcp`. The hand-written `web-ui/src/types.ts` has drifted from the server schemas in several places. | The spec for the port is dumped from the running app. OpenAPI, not `types.ts`, is the source of truth. |
+| Parts of the contract are FastAPI behaviour nobody wrote down: 422 error bodies, lenient type coercion, "field omitted" versus "field set to null" on PATCH, 405 for unknown non-GET paths, exact error strings the extension pattern-matches. Some of it even depends on which FastAPI release pip resolved. | An axum server does none of this by default. Each one is a conformance case and a hazard item. |
+| The older `/api/*`, `/stream`, `/media` and `/proxy` routes have no per-caller authorization; only the newer `/api/v1/*` routes and `/mcp` check Tailscale identity and roles. That is the documented trust model, but it includes a host directory browser and notification secrets returned in clear. | Reproduced as-is during the port and recorded as known weaknesses to fix after cutover, not silently changed mid-port. |
+| About 780 tests, over 80% white-box (direct class access, monkeypatching). Only 65 tests are HTTP-only in shape, and even those use the in-process `fastapi.testclient` fixture (`tests/conftest.py`). Three files already drive real server processes: `test_storage_processes.py`, `test_capture_processes.py`, `.github/scripts/check_hub.py`. | **Almost nothing today can check a Rust server.** A first pass cannot be verified until a black-box suite exists. This is the gap to close first; those three files are the seed. |
+| **`main` is a live update channel.** Every installed node updates by `pip install`-ing the `main` branch zip and reading `main/src/tailcam/__init__.py` (`update.py:27-28`); Windows runs `main/install.ps1` (`update.py:31-34`); the install one-liners in the README fetch `main`; a merge to `main` with a new version auto-publishes to PyPI (`pypi-publish.yml`). | Rust work must not land on `main` piecemeal, and cutover needs a bridge release. See "Branching and cutover". |
+| The database is the only copy of the node UUID, media index (absolute paths), artifact catalog and in-flight transfers. Storage rows are pydantic JSON queried with `json_extract`; location identity stores `st_dev`/`st_ino`; legacy files get ids from two different `uuid5` schemes (`storage/service.py:890`, `storage/migration.py:387-392`). | The Rust build must open the file in place and reproduce those encodings exactly, or existing media and locations disappear. |
+| `TAILCAM_SYNTHETIC=1` gives a deterministic camera (`camera/source.py:264`). | Both servers can run side by side in CI and in a cloud container with no hardware, and be diffed. |
+| The design already has the right seams: `CameraSource` ABC, `StreamBackend` ABC, `VideoSink` and `FrameAnalyzer` protocols, role gates. | These map 1:1 onto Rust traits. The architecture carries over; it does not need redesign. |
+| OpenCV is used for four separable things: camera I/O, JPEG + resize/rotate, the motion pipeline, and `cv2.dnn` YOLOv4-tiny. | Each has a pure-Rust replacement. No OpenCV in the Rust build. |
+| torch/ultralytics/transformers are confined to ~1.5k lines in 6 files, all lazily imported (`training/engine.py`, `runner.py`, `inference.py`, `activelearning/florence.py`, `qwen.py`, `ai/detector.py`'s optional path). Training runs in-process on a thread today. | Rust has no substitute for these libraries. They become an out-of-process Python sidecar. That boundary is new work. |
+| Plugins are arbitrary Python files executed in-process via pluggy (`plugins/registry.py:77-104`), installed from a sha256-pinned marketplace. | A Rust host cannot load them. Existing plugins keep working only through a Python plugin host process. |
+| HomeKit uses HAP-python; the Rust `hap` crate still lists camera streams as unfinished. The bridge already consumes TailCam's own MJPEG and snapshot URLs (`integrations/homekit.py:282-287`). | HomeKit stays Python, as a sidecar. It is already shaped like an external client. |
+| The comments carry field-debugged behaviour: the V4L2 open ladder for Raspberry Pi USB bandwidth, Windows "opened but no frames" handling, ffmpeg pipe shutdown, the principal privilege-escalation fix, path-traversal guards in the MCP client, `O_NOFOLLOW` and fsync ordering in transfers. | A mechanical translation keeps the syntax and can lose the behaviour. These go in an explicit hazard checklist that every module is reviewed against. |
+
+Scale: about 25k lines of Python move to Rust (my estimate is 30-35k lines of Rust once types and
+error handling are explicit), about 2k stay Python in the sidecar, and about 1.1k (desktop tray app)
+are rewritten last as a separate binary. Roughly a third of the total is the HTTP layer.
+
+## Recommendation: who writes what
+
+> Superseded on 2026-11-28: the owner asked Claude to build every phase. The split below and
+> [CRAFT_ANYTHING_BRIEF.md](CRAFT_ANYTHING_BRIEF.md) are kept because the rules in them still
+> describe how each module is written and checked, whoever writes it.
+
+Do not hand the whole repository to any tool and ask for "the Rust version". With no black-box tests,
+the result would be tens of thousands of lines that nobody can verify except by reading both
+codebases side by side, which costs more than writing it against tests.
+
+Split the work by what each step needs:
+
+| Step | Who | Why |
+|---|---|---|
+| Phase 0: contract kit (spec dump, black-box suite, golden fixtures, hazard checklist) | Claude | Needs whole-codebase understanding; small; makes everything after it checkable. |
+| Phase 1: spine (workspace, shared types, traits, error model, app state, security, embedded dashboard) | Claude (recommended) | Every later module inherits these decisions. |
+| Phases 2-9: module-by-module port against the spine and the suite | Craft Anything, one module per task | This is the volume. It is bounded, well-specified work with a pass/fail gate. |
+| Review of each phase PR | Claude | Run the suite, run a mixed Python/Rust fleet, walk the hazard checklist. |
+| Hardware validation (real webcams on Windows/macOS/Pi, HomeKit pairing, Tailscale Serve, tray app) | Wayne | Cannot be done from a cloud container by anyone. |
+
+I have not used Craft Anything and cannot vouch for its limits, so this plan does not depend on them:
+any agent's output is checked the same way.
+
+Claude could also write the whole port phase by phase in this environment (Rust 1.97, Python, ffmpeg
+and Node are all present, so both servers run here). Whether that is cheaper than the split depends
+on what Craft Anything costs, which I cannot see. Either way the same hardware validation is needed.
+
+### Rules for the first pass (these go in the Craft Anything brief)
+
+1. One module per task, in the order of the phases below. Never the whole repository.
+2. Each task receives: the Python files for that module verbatim, the Rust types and traits it must
+   implement from the spine, the tests it must pass, and the hazard items tagged for that module.
+3. The Python comments are part of the specification. Every comment that explains why something is
+   done survives as a Rust comment next to the equivalent code.
+4. Port the module's pure-logic Python unit tests as Rust unit tests in the same change.
+5. No new endpoints, renamed JSON fields, changed defaults or "improvements". Differences from
+   Python are listed in the PR description or they are bugs.
+6. Must pass `cargo clippy --all-targets -- -D warnings`, `cargo test`, and the conformance cases for
+   that module on Linux and Windows before review.
+7. No `opencv` crate, no blocking calls on the async runtime, no `unwrap()` on request paths, no
+   `unsafe` outside capture FFI.
+
+## Target architecture
+
+Rust lives in the same repository under `rust/` as a Cargo workspace. The Python package stays
+untouched and shippable until cutover, and serves as the reference implementation the suite is
+validated against.
+
+| Python source | Lines | Rust crate | Main dependencies | Risk |
+|---|---|---|---|---|
+| `config.py`, `paths.py`, `node.py`, `hostinfo.py`, `migrate.py`, `setup.py`, `logging_setup.py` | 1.1k | `tailcam-core` | serde, toml, tracing | Low |
+| `persistence/` | 1.5k | `tailcam-store` | rusqlite (bundled SQLite) | Medium: must open existing databases in place |
+| `camera/frame.py`, `camera/transforms.py`, `streaming/`, `motion/detector.py` | 0.5k | `tailcam-imaging` | zune-jpeg, jpeg-encoder, fast_image_resize, imageproc | Medium: OpenCV-equivalent results |
+| `camera/` (source, enumerate, worker, manager, properties) | 0.9k | `tailcam-capture` | `v4l` on Linux; nokhwa or native AVFoundation / Media Foundation behind the trait | High: hardware |
+| `media/`, `motion/worker.py`, `timelapse/` | 3.2k | `tailcam-media` | std::process (ffmpeg) | Medium |
+| `storage/` (unified storage, 1.10.0) | 3.3k | `tailcam-storage` | rusqlite, sha2, rustix | High: crash safety, Windows file semantics |
+| `cluster/`, `tailscale/`, proxy and remote routes | 1.2k | `tailcam-fleet` | reqwest | Medium: must interoperate with Python nodes |
+| `ai/`, the routing half of `training/inference.py` | 1.4k | `tailcam-ai` | tract-onnx (pure Rust) with `ort` as an optional feature, reqwest | Medium |
+| `notify/`, `integrations/homeassistant.py`, built-in plugins | 0.9k | `tailcam-notify` | reqwest, rumqttc | Low |
+| `mcp/` | 2.7k | `tailcam-mcp` | serde_json | Low-medium |
+| `web/`, `security/`, `management/` | 7.2k | `tailcam-server` | axum, tokio, tower, rust-embed | Medium: 153 routes |
+| `cli.py`, `service/`, `update.py` | 1.6k | `tailcam` (binary) | clap | Medium: per-OS service code |
+| orchestration in `training/` and `activelearning/` | 2.9k | `tailcam-studio` | reqwest | Medium |
+| torch / transformers bodies, pluggy plugin host, HomeKit | ~2k | stays Python: `tailcam-sidecar` | existing code, JSON over stdio | New boundary |
+| `desktop/` | 1.1k | `tailcam-desktop` (separate binary) | tao, wry, tray-icon | Medium; last |
+
+Crate choices are recommendations to confirm when Phase 1 starts. All of them resolve on crates.io
+today (axum 0.8.9, tokio 1.54, rusqlite 0.43, reqwest 0.13, tract-onnx 0.23, v4l 0.14, rumqttc 0.25).
+Four were checked further: nokhwa (0.10.11) shows no clear maintenance signal, so it stays replaceable
+behind the capture trait; `hap` is still a pre-release (0.1.0-pre.15) with camera streams listed as
+unfinished, which is why HomeKit stays Python; `ort` is still a release candidate (2.0.0-rc.15), so
+the pure-Rust `tract` runs the detector first; maturin's `bin` bindings do package a plain binary as
+a wheel.
+
+Design rules for the spine:
+
+- **Concurrency.** tokio for HTTP and network I/O. One dedicated OS thread per camera for blocking
+  driver reads, as today. CPU work (JPEG encode, motion, detection) on blocking threads, never on the
+  async runtime.
+- **Frame buffer.** Port `FrameBuffer` semantics exactly (latest-only slot, `seq`, `closed`,
+  `last_wait_at`, timed wait) with an async wait layered on top. Do not substitute a channel type:
+  idle-grab mode and remote-feed shutdown both depend on "when did a consumer last wait".
+- **Frames** are reference-counted and immutable, so viewers, recorder and motion share one copy.
+- **Errors.** One error enum that renders `{"detail": ..., "code": ..., "role": ...}` with the status
+  codes the Python handlers use (app.py:52-74). The dashboard reads `detail` (web-ui/src/api/client.ts:38-45).
+- **Routing.** Camera ids contain slashes (`/dev/video0`), and routes put a suffix after them
+  (`/stream/{camera_id:path}.mjpg`, `/api/cameras/{id:path}/recording/start`). axum's router only
+  accepts a catch-all as the last segment, so these become wildcard routes with an explicit suffix
+  parser, and the Python route order is ported as tests (`web/routes_api.py:215` must win over `:226`).
+- **No OpenCV, and `unsafe` only inside capture FFI.**
+
+The sidecar boundary:
+
+- A separate pip package, `tailcam-sidecar`, holding the Python that stays: today's
+  `training/runner.py` and `engine.py`, the model classes in `training/inference.py`,
+  `activelearning/florence.py`, `qwen.py`, `labelstudio.py`, `plugins/`, `integrations/homekit.py`.
+- Three services, each its own child process so a torch crash cannot take plugins or HomeKit down:
+  `ml` (train, predict, label, fine-tune), `plugins` (the existing pluggy registry), `homekit`.
+- Newline-delimited JSON-RPC over stdio. Frames cross as JPEG bytes; progress and epoch events are
+  notifications; stop is a request. The Rust core starts a service on first use, restarts it with
+  backoff, and reports its state through the existing readiness tasks.
+- Installed only on request (`--with-ml`, `--with-homekit`, or when Python plugins are present) into
+  its own virtualenv. Today's extras map onto it: `training`, `florence2`, `qwen-vl`,
+  `activelearning`, `homekit`. `mqtt` and `desktop` become native; `webrtc` and `turbojpeg` are
+  declared but unused by any code and are dropped.
+- The sidecar distribution provides the importable `tailcam` Python package. Existing plugins
+  import `tailcam.plugins.sdk`, `tailcam.plugins.hookspecs`, `tailcam.paths` and
+  `tailcam.ai.analyzer`; the PyPI project `tailcam` becomes a binary-only wheel with no Python
+  modules, so the two do not collide. `tailcam[homekit]` and the other extras keep working by
+  depending on `tailcam-sidecar[...]`.
+
+Deliberately not built during the port, but the types leave room for them: passing camera MJPEG
+through without re-encoding, a WebRTC backend, a language-neutral plugin protocol. Parity first;
+otherwise a behaviour difference cannot be told apart from a bug. The same rule covers known
+weaknesses in the Python code (for example, CLI config writes racing the server's in-memory copy):
+reproduce, list in `HAZARDS.md`, fix after cutover.
+
+## Branching and cutover
+
+- Phase 0 merges to `main` with no version bump, so nothing is published and no node sees an update.
+  It only adds tests, fixtures and docs, and its CI check then flags any later API change on `main`
+  that the port has not absorbed. The new directories are excluded from the sdist.
+- All Rust work goes to a long-lived integration branch, `rust-port`. Craft Anything's phase branches
+  and PRs target that branch, not `main`. `main` is merged into `rust-port` regularly.
+- Python feature work pauses during the port; bug fixes continue. Anything that changes the API
+  changes `contract/openapi.json`, which is the signal to update the port.
+- Cutover is three steps, in order:
+  1. A final Python 1.x **bridge release** whose updater and install scripts know how to fetch a
+     release binary, re-register the service under the same labels (`tailcam.service`, `com.tailcam`,
+     Scheduled Task `TailCam`), and leave the data directory alone. The old virtualenv lives inside the
+     data directory on Linux and Windows, so removal must be surgical. On macOS the camera permission
+     was granted to the Python executable; the bridge release tells the user a new prompt is coming.
+  2. Publish 2.0.0 binaries and wheels.
+  3. Only then replace the Python tree on `main`, keeping `src/tailcam/__init__.py` readable by old
+     updaters until the bridge release has had time to propagate.
+
+Other things that are read from `main` by installed nodes, and so must keep working through cutover:
+the plugin marketplace index (`plugins.registry_url` defaults to `main/marketplace/index.json`,
+`config.py:276-278`) and the Docker image tag `latest`, rebuilt on every push to `main`
+(`.github/workflows/docker-publish.yml`).
+
+## Phases
+
+Each phase ends in a PR to `rust-port` with a gate. The gate always includes: the conformance files
+listed for the phase pass with `TAILCAM_BIN` pointing at the Rust binary, on Linux and Windows.
+
+**Phase 0 - Contract kit. Done.** Additive only; no change to `src/tailcam` behaviour.
+- `contract/openapi.json` and the other files written by `contract/dump.py`, with a CI check
+  (`python contract/dump.py --check`) that fails when the Python API changes without the contract.
+- `conformance/`: a pytest + httpx suite that talks only HTTP and the CLI to servers it starts as
+  subprocesses from `TAILCAM_BIN`. Nodes are set up only through `config.toml`, the CLI and the API.
+- `conformance/check_sensitivity.py`: runs the suite against deliberately broken servers.
+- This directory.
+
+**Phase 1 - Spine.** Workspace and crates with types and traits; config load/save that round-trips
+the golden config; paths; store opens the fixture databases and migrates idempotently; axum app
+with security middleware, principal parsing, error model, embedded dashboard with the same fallback
+rules; `/api/system`, node config and capabilities; `tailcam run | version | config | setup`. Also
+decided here, because everything inherits them: the sidecar protocol, the macOS binary identity
+(bundle id and signing, which camera permission attaches to), and how unimplemented routes answer.
+- Conformance: `test_boot.py`, `test_security.py`, `test_identity.py`, `test_router.py`,
+  `test_compat.py`, the `setup`/`version` parts of `test_cli.py`.
+
+From here the order follows the workload roles the product already has (`node.py:5-12`), so Rust
+ships in stages inside a working Python fleet instead of only at the end. Python 1.10 already tests
+this topology with real processes: a capture-only source and a storage-only owner, nothing written
+on the source (`tests/test_node_workloads.py:42-96`). `conformance/test_fleet.py` is the same idea
+with the implementation behind `TAILCAM_BIN`.
+
+Rules for a partial-role Rust node:
+
+- It refuses to start with a role it does not yet implement, the same way an invalid `[node]` table
+  stops Python. It never runs fewer workloads than the config asks for without saying so.
+- It refuses to start when the config or database asks for a feature it has not ported and that a
+  capture node would otherwise run silently without: an applied unified storage policy
+  (`storage_settings.policy_enabled` in the database, `storage/service.py:129-132`), `homekit.enabled`,
+  `homeassistant.enabled` with an MQTT host, or drop-in plugins that are not disabled.
+- Read endpoints answer 200 with empty lists. Only work entry points answer 503 `role_disabled`,
+  and only for a role that is switched off in config. A route that is simply not written yet answers
+  501 with a `detail` message.
+
+### Milestone A - Rust camera node (first build anyone can run)
+
+Useful for fleets of two or more nodes. A single all-in-one install gains nothing until Milestone C.
+
+**Phase 2 - Live video.** Frame buffer, synthetic source (same pattern as Python, plus
+`TAILCAM_SYNTHETIC_ID`), camera worker (command queue, reconnect backoff, idle grab), camera manager,
+MJPEG and snapshot endpoints with the shared encode cache, transforms, camera settings routes. Then
+V4L2: capability-filtered enumeration, the MJPG-first open ladder, the diagnosis messages.
+- Conformance: `test_cameras.py`, `test_stream.py`. Hardware: a USB camera on a Linux box and a Pi.
+
+**Phase 2b - Windows capture. Phase 2c - macOS capture.** Depend only on Phase 2 and on hardware.
+They can run in parallel with everything after it. macOS includes the camera-permission prompt for
+the new binary.
+
+**Phase 3 - Fleet membership for a capture node.** Tailscale client and `tailscale serve`; peer
+discovery; the peer surface in the table below; capture routing that delegates recording and
+timelapse to a storage node; the remote-detection client; motion detection and the event log;
+built-in notifications (Discord, Telegram, webhook), because motion alerts are a camera node's job;
+`setup` and `install-service` on Linux.
+- Conformance: `test_fleet.py` with the Rust binary as the `cam` node and Python as `hub` and `store`,
+  `test_motion.py`, `test_roles.py`.
+
+What a Python 1.10 hub and storage node call on a capture node (traced from the callers):
+
+| Endpoint on the Rust node | Python caller | What the caller reads |
+|---|---|---|
+| `GET /api/system` | `cluster/service.py:154-183` | `version` (string, at most 64 chars, required), `host`, `node_id`, `node_name`, `node_roles` |
+| `GET /api/cameras?scope=local` | `cluster/service.py:240-271`, `web/routes_api.py:128` | A list of complete `CameraInfo` objects |
+| `GET /api/media`, `/api/events`, `/api/timelapse` with `scope=local` | `cluster/service.py:273-280` | 200 and a list; `[]` is fine. A failure marks the peer offline and fires a node-offline alert |
+| `GET /stream/{id}.mjpg`, `/stream/{id}/snapshot.jpg` | Browser through `web/routes_proxy.py`; puller `cluster/remote_feed.py:126-181` | 200, the multipart content type, a JPEG within 15 s |
+| `GET` and `PATCH /api/cameras/{id}` | Dashboard through the proxy | `CameraSettingsUpdate` in, `CameraInfo` out |
+| `POST /api/cameras/{id}/recording/start` and `/stop` | Dashboard through the proxy | `{ok}`, `{ok, media_id}`, 409, 503 `role_disabled` |
+| `GET .../timelapse/preflight`, `POST .../timelapse/start` | Dashboard; `web/routes_proxy.py:106-132` | A complete `TimelapseInfo` with `id >= 1` and `host` set to the storage node |
+| `GET /api/v1/node/config` | `web/storage_peers.py:89-102` | `node_id` (UUID), `name`. Mandatory when the storage node runs unified storage |
+| `GET /api/v1/storage/locations` | `web/storage_peers.py:104-117` | `{"items": []}` |
+| `POST /api/cameras/{id}/detect` | Dashboard | `{camera_id, detector_active: false}` is enough |
+| `GET /api/v1/node/capabilities`, `/health` | `web/routes_fleet_v1.py:49-68` | The complete model, including `python_version` in health |
+| `GET` and `POST /api/storage` | `cluster/service.py:282-302`; dashboard | `media_dir`, `disk_total`, `disk_free`, `storage_enabled`, `node` |
+
+What the capture node itself initiates: `tailscale serve`; peer probes; `POST
+/api/remote/{key}/cameras/{id}/recording/start|stop` and `.../timelapse/start` on the storage node,
+with retries of unacknowledged stops; `GET /api/timelapse-capabilities`; `POST /api/detect-image`;
+motion notifications. Its peer key is the first DNS label of the host name it advertises
+(`cluster/service.py:84-86`); the key it uses for itself must match.
+
+### Milestone B - Hub
+
+**Phase 4 - Fleet view and management.** Aggregation, `/api/hosts`, reverse proxy, fleet and node v1
+routes, health, readiness and runtime probe, audit log, capabilities. From here the embedded
+dashboard is complete on a Rust node.
+- Conformance: `test_fleet.py` with Rust as `hub`, `test_settings.py`.
+
+**Phase 5 - Agents.** MCP core, the 47 tools, resources, prompts, stdio and HTTP transports.
+- Conformance: `test_mcp.py`.
+
+### Milestone C - Camera preset (capture + storage)
+
+**Phase 6 - Storage.** In this order, because every producer is written against the storage service
+and media URLs resolve artifact aliases before legacy paths (`web/routes_stream.py:19-29`):
+1. Catalog, locations, admission, aliases, policy.
+2. Capture products: snapshots, recorder (wall-clock pacing, ffmpeg pipe, partial-file discard),
+   gallery, retention, thumbnails, media serving with range requests, timelapse capture, encode,
+   smoothing and RIFE, and the `/api/remote` ingress that lets this node be the storage node.
+3. Transfers, outbound queue, migration service, the remaining storage routes.
+- Conformance: `test_media.py`, `test_timelapse.py`, `test_storage.py`, `test_fleet.py` with Rust
+  as `store`. Extra gate: transfers interoperate with a Python node both directions, and
+  kill-and-restart during append and commit resumes correctly on Linux and Windows.
+
+Roles ported after this phase (analysis, training) integrate with the storage service as they land.
+
+### Remaining roles and shipping
+
+**Phase 7 - Analysis role.** ONNX built-in detector with the same provisioning state machine, Ollama
+analyzer, `/api/detect-image`, inference router, timelapse print analysis, MQTT discovery.
+
+**Phase 8 - Training role and the Python sidecar.** Package the code that stays Python as an
+optional `tailcam-sidecar` speaking JSON over stdio (see "The sidecar boundary"). Rust supervises it
+and owns datasets, samples, annotations and the active-learning loop; Label Studio calls go through
+the sidecar's SDK. The plugin host part of the sidecar may be pulled forward to Phase 3 if camera
+nodes with Python plugins need to move early.
+
+**Phase 9 - Ship.** Remaining CLI commands, service installers for macOS and Windows, self-update from
+release binaries, the four install scripts, Docker image, CI and release matrix, PyPI wheels built
+with maturin (`bindings = "bin"`) so `pipx install tailcam` keeps working, the desktop tray app,
+README and in-app docs rewritten for a binary install (with a dashboard rebuild), the bridge release,
+and an in-place upgrade test from a real 1.10 install.
+
+Approximate Python lines each phase ports, for sizing sessions (estimates from the per-file counts in
+MODULE_MAP.md): Phase 1 3.7k, Phase 2 1.9k, Phase 3 1.9k, Phase 4 2.3k, Phase 5 2.7k, Phase 6 7.2k,
+Phase 7 2.2k, Phase 8 3.3k plus sidecar packaging, Phase 9 2.2k plus about 1.9k of install scripts.
+Milestone A is about a quarter of the port.
+
+Repository tooling that is Python today and only runs at development time stays Python:
+`browser-extensions/build.py`, `marketplace/build_index.py`, `.github/scripts/`, `contract/dump.py`
+(until cutover) and the conformance suite itself. The version-sync check (`tests/test_version.py`,
+about a dozen files carry the version) is re-pointed at `Cargo.toml`. The dashboard build writes
+into the Python tree (`web-ui/vite.config.ts`) and CI checks the committed bundle matches
+(`.github/workflows/tests.yml`); both move with the embed path.
+
+## Decisions made on your behalf (say so if any is wrong)
+
+1. **Drop-in compatibility** with 1.10 installs and mixed Python/Rust fleets is a requirement.
+2. **Training, VLM labelers, Python plugins and HomeKit stay Python** in an optional sidecar. Users
+   who never train a model run zero Python.
+3. **Existing Python plugins keep working** through the sidecar. The four marketplace plugins (Slack,
+   ntfy, OpenAI-compatible analyzer, event logger) are also reimplemented natively.
+4. **Platform order:** synthetic, Linux x86_64 and aarch64 (CI, Docker, Raspberry Pi), Windows, macOS.
+5. **Built-in detector:** the same YOLOv4-tiny model converted to ONNX (open-source Darknet-to-ONNX
+   converters exist) and hosted as a release asset with a checksum. Licensing of any alternative
+   model is checked before it is adopted.
+6. **Rust ships as 2.0.0**, with pre-release builds for camera nodes from Milestone A. Python 1.x
+   stays the released product until the Phase 9 upgrade test passes.
+7. **Self-update moves** from "pip install GitHub main" to "latest release binary".
+
+## Verification
+
+- Phase 0: `pytest conformance` passes against the Python server (320 tests, 2 minutes, 138 of 156
+  documented operations exercised) and `conformance/check_sensitivity.py` catches 22 of 22 broken
+  variants. CI runs both on Linux (`.github/workflows/conformance.yml`). Windows and macOS runs of the suite are added with the first Rust
+  phase that needs them; they were not verified in Phase 0.
+- Every later phase: the same suite pointed at the Rust binary for that phase's routes;
+  `cargo clippy --all-targets -- -D warnings`; `cargo test --workspace`.
+- Mixed fleet: one Python node and one Rust node in synthetic mode, each listing, viewing, recording
+  and transferring through the other.
+- Upgrade: copy a real 1.10 data and config directory, start the Rust binary on it, confirm cameras,
+  media, events, timelapses and settings are intact; start Python 1.10 on the result to confirm
+  nothing was rewritten incompatibly.
+- Hardware checklist (Wayne): USB camera on Pi (two cameras on one bus), laptop camera on Windows and
+  macOS, replug recovery, Tailscale Serve identity and roles, HomeKit pairing, tray app.
+

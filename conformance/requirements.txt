@@ -1,0 +1,6 @@
+# Everything the conformance suite needs. It never imports TailCam itself.
+pytest>=8,<10
+httpx>=0.27,<1
+jsonschema>=4.20,<5
+tomli-w>=1,<2
+tomli>=2; python_version < "3.11"

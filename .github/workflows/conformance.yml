@@ -1,0 +1,47 @@
+name: conformance
+
+# The contract kit for the Rust port (docs/rust-port/PLAN.md).
+#
+# Kept apart from the `tests` workflow on purpose: a successful `tests` run on
+# main is what triggers publishing to PyPI, and this kit is new. It gates pull
+# requests by being visible here; make it a required check once it has a track
+# record.
+
+on:
+  push:
+    branches: [main, rust-port]
+  pull_request:
+
+concurrency:
+  group: conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  python-reference:
+    name: Contract and conformance (Python reference)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      # Recording and timelapse tests need a system ffmpeg; they are skipped
+      # without one, which would hide regressions.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install -e ".[dev]" -r conformance/requirements.txt
+      - name: Lint the kit
+        run: ruff check conformance contract && ruff format --check conformance contract
+      - name: The committed contract matches the Python implementation
+        run: python contract/dump.py --check
+      - name: Conformance suite passes against the Python reference
+        env:
+          CONFORMANCE_SHOW_MISSING: "1"
+        run: python -m pytest conformance
+      - name: The suite fails against deliberately broken servers
+        run: python conformance/check_sensitivity.py

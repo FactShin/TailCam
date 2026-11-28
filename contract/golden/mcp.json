@@ -1,0 +1,1125 @@
+{
+  "protocol_version": "2025-06-18",
+  "supported_protocol_versions": [
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05"
+  ],
+  "server_name": "tailcam",
+  "recommended_tools": [
+    "get_system_status",
+    "list_fleet_nodes",
+    "list_cameras",
+    "inspect_camera",
+    "list_recent_events",
+    "summarize_fleet_health",
+    "find_offline_cameras",
+    "investigate_motion_event"
+  ],
+  "instructions": "TailCam controls cameras over Tailscale. Prefer read tools before write tools. Use resources for status/context, tools for actions, and prompts for workflows. Never attempt arbitrary proxying. Fleet or destructive actions require explicit confirmation strings and are audited. Summarize risks before changing recording, motion, AI, retention, or fleet state.\n\nTriage: read tailcam://fleet, then summarize_fleet_health and find_offline_cameras. Investigation: investigate_motion_event with an event id, then prepare_incident_report. Safe admin: prepare_fleet_admin_plan first, then reload_node/reload_fleet_nodes with the exact confirm_scope it returns. Snapshots are safe; restart_camera, AI, and fleet writes need confirmation. Read tools require a verified principal; admin tools need the admin role.",
+  "tools": [
+    {
+      "name": "get_system_status",
+      "title": "System status",
+      "description": "Local node version, host, Tailscale state, access URL, and media usage.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_fleet_nodes",
+      "title": "List fleet nodes",
+      "description": "Every known TailCam node with key, host, version, reachability, camera count.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_node_health",
+      "title": "Node health",
+      "description": "Full v1 health snapshot and issue list for one node.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "node_key": {
+            "type": "string",
+            "description": "Node key ('local' or a peer key)."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "node_key"
+        ]
+      }
+    },
+    {
+      "name": "list_cameras",
+      "title": "List cameras",
+      "description": "Cameras across the fleet (or one node), with status and recording/motion flags.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "local"
+            ],
+            "default": "all"
+          },
+          "node_key": {
+            "type": "string",
+            "description": "Node key ('local' or a peer key)."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "inspect_camera",
+      "title": "Inspect camera",
+      "description": "One camera's state, geometry, transform, errors, and stream URLs.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "camera_id": {
+            "type": "string",
+            "description": "Camera id."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "camera_id"
+        ]
+      }
+    },
+    {
+      "name": "list_recent_events",
+      "title": "Recent motion events",
+      "description": "Recent motion events with AI labels, confidence, and thumbnail URLs.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "camera_id": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "local"
+            ],
+            "default": "all"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_recent_media",
+      "title": "Recent media",
+      "description": "Recent snapshots/recordings with size, type, and file/thumbnail URLs.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "camera_id": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string",
+            "enum": [
+              "snapshot",
+              "recording"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "local"
+            ],
+            "default": "all"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_audit_log",
+      "title": "Audit log",
+      "description": "Recent management audit events for a node. Admin only.",
+      "min_role": "admin",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "node_key": {
+            "type": "string",
+            "default": "local"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_ai_status",
+      "title": "AI status",
+      "description": "Ollama/model reachability and training engine/collection state.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "capture_snapshot",
+      "title": "Capture snapshot",
+      "description": "Capture a still from a camera. Returns media id and file URL.",
+      "min_role": "operator",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "camera_id": {
+            "type": "string",
+            "description": "Camera id."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "camera_id"
+        ]
+      }
+    },
+    {
+      "name": "start_recording",
+      "title": "Start recording",
+      "description": "Start recording a camera.",
+      "min_role": "operator",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "camera_id": {
+            "type": "string",
+            "description": "Camera id."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "camera_id"
+        ]
+      }
+    },
+    {
+      "name": "stop_recording",
+      "title": "Stop recording",
+      "description": "Stop recording a camera and save the clip.",
+      "min_role": "operator",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "camera_id": {
+            "type": "string",
+            "description": "Camera id."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "camera_id"
+        ]
+      }
+    },
+    {
+      "name": "set_motion_detection",
+      "title": "Set motion detection",
+      "description": "Enable or disable motion detection for a camera.",
+      "min_role": "operator",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "camera_id": {
+            "type": "string",
+            "description": "Camera id."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "camera_id",
+          "enabled"
+        ]
+      }
+    },
+    {
+      "name": "update_camera_settings",
+      "title": "Update camera settings",
+      "description": "Update a camera's display name, capture properties, or transform.",
+      "min_role": "operator",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "camera_id": {
+            "type": "string",
+            "description": "Camera id."
+          },
+          "name": {
+            "type": "string"
+          },
+          "properties": {
+            "type": "object"
+          },
+          "transform": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "camera_id"
+        ]
+      }
+    },
+    {
+      "name": "restart_camera",
+      "title": "Restart camera",
+      "description": "Restart a stuck camera feed. Requires confirm=true.",
+      "min_role": "operator",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "camera_id": {
+            "type": "string",
+            "description": "Camera id."
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "camera_id"
+        ]
+      }
+    },
+    {
+      "name": "reload_node",
+      "title": "Reload node",
+      "description": "Reload a node (restart workers, rediscover). Needs confirm_scope \"reload:<key>\".",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "node_key": {
+            "type": "string",
+            "description": "Node key ('local' or a peer key)."
+          },
+          "confirm_scope": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "node_key"
+        ]
+      }
+    },
+    {
+      "name": "reload_fleet_nodes",
+      "title": "Reload fleet nodes",
+      "description": "Reload several nodes. Requires confirm_scope=\"reload:fleet:<count>\".",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "node_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confirm_scope": {
+            "type": "string"
+          },
+          "continue_on_error": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "node_keys"
+        ]
+      }
+    },
+    {
+      "name": "check_fleet_version_drift",
+      "title": "Fleet version drift",
+      "description": "Nodes whose version lags the newest/available release.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "prepare_fleet_admin_plan",
+      "title": "Prepare fleet admin plan",
+      "description": "Non-mutating plan with the exact confirm strings needed for a fleet goal.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "node_filter": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "goal"
+        ]
+      }
+    },
+    {
+      "name": "set_ai_config",
+      "title": "Set AI config",
+      "description": "Enable/disable AI analysis or set the model/base_url. Requires confirm=true.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "test_ai_connection",
+      "title": "Test AI connection",
+      "description": "Check AI endpoint reachability and model presence.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_training_collection",
+      "title": "Set training collection",
+      "description": "Configure automatic dataset collection from cameras.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "interval_seconds": {
+            "type": "number"
+          },
+          "auto_label": {
+            "type": "boolean"
+          },
+          "active_dataset_id": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_training_datasets",
+      "title": "List datasets",
+      "description": "Training datasets with sample counts and task type.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "import_events_to_dataset",
+      "title": "Import events to dataset",
+      "description": "Add recent motion-event snapshots to a dataset. Requires confirm=true.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dataset_id": {
+            "type": "integer"
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "dataset_id"
+        ]
+      }
+    },
+    {
+      "name": "list_ollama_models",
+      "title": "List Ollama models",
+      "description": "Models installed in the configured Ollama backend, plus reachability.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "pull_ollama_model",
+      "title": "Pull Ollama model",
+      "description": "Download a model into Ollama (can take minutes). Requires confirm=true.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "model"
+        ]
+      }
+    },
+    {
+      "name": "load_ollama_model",
+      "title": "Start Ollama model",
+      "description": "Warm a model into Ollama's memory ('start' it) for fast first inference.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "model"
+        ]
+      }
+    },
+    {
+      "name": "create_dataset",
+      "title": "Create dataset",
+      "description": "Create a training dataset (classification or detection).",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string",
+            "enum": [
+              "classification",
+              "detection"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "delete_dataset",
+      "title": "Delete dataset",
+      "description": "Delete a dataset and its samples. Requires confirm=true.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dataset_id": {
+            "type": "integer"
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "dataset_id"
+        ]
+      }
+    },
+    {
+      "name": "get_dataset",
+      "title": "Get dataset",
+      "description": "One dataset's labels, counts, and task type.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dataset_id": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "dataset_id"
+        ]
+      }
+    },
+    {
+      "name": "list_dataset_samples",
+      "title": "List dataset samples",
+      "description": "Samples in a dataset, optionally filtered by label.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dataset_id": {
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "dataset_id"
+        ]
+      }
+    },
+    {
+      "name": "relabel_sample",
+      "title": "Relabel sample",
+      "description": "Set or clear a sample's label (pass label=null to clear).",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sample_id": {
+            "type": "integer"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "sample_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "delete_sample",
+      "title": "Delete sample",
+      "description": "Delete one sample from its dataset.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sample_id": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sample_id"
+        ]
+      }
+    },
+    {
+      "name": "list_models",
+      "title": "List models",
+      "description": "Trained, base, and bring-your-own models with active state.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "register_model",
+      "title": "Register model",
+      "description": "Register a bring-your-own model file (.pt) by path.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string",
+            "enum": [
+              "classification",
+              "detection"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "activate_model",
+      "title": "Activate model",
+      "description": "Use a trained/BYO model for motion analysis instead of Ollama.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "model_id": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "model_id"
+        ]
+      }
+    },
+    {
+      "name": "deactivate_model",
+      "title": "Deactivate model",
+      "description": "Fall back to the default analyzer (Ollama).",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "delete_model",
+      "title": "Delete model",
+      "description": "Delete a trained/BYO model. Requires confirm=true.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "model_id": {
+            "type": "integer"
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "model_id"
+        ]
+      }
+    },
+    {
+      "name": "start_training_run",
+      "title": "Start training run",
+      "description": "Fine-tune a model on a dataset (needs the training engine). confirm=true.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dataset_id": {
+            "type": "integer"
+          },
+          "base_model": {
+            "type": "string"
+          },
+          "epochs": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "image_size": {
+            "type": "integer",
+            "minimum": 32
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "dataset_id"
+        ]
+      }
+    },
+    {
+      "name": "list_training_runs",
+      "title": "List training runs",
+      "description": "All training runs with status and progress.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_training_run",
+      "title": "Get training run",
+      "description": "One training run's status, progress, metrics, and log.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "run_id"
+        ]
+      }
+    },
+    {
+      "name": "stop_training_run",
+      "title": "Stop training run",
+      "description": "Stop a running or queued training run.",
+      "min_role": "admin",
+      "write": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "run_id"
+        ]
+      }
+    },
+    {
+      "name": "summarize_fleet_health",
+      "title": "Summarize fleet health",
+      "description": "Prioritized cross-fleet summary of node health, cameras, and issues.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "find_offline_cameras",
+      "title": "Find offline cameras",
+      "description": "Offline/degraded cameras grouped by node with likely causes.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "investigate_motion_event",
+      "title": "Investigate motion event",
+      "description": "Event detail, nearby events, camera state, media links, and follow-up.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "integer"
+          },
+          "node_key": {
+            "type": "string",
+            "description": "Event owner's node key or hostname; required for duplicate ids."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "local"
+            ],
+            "default": "all"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "event_id"
+        ]
+      }
+    },
+    {
+      "name": "prepare_incident_report",
+      "title": "Prepare incident report",
+      "description": "Markdown incident summary over a time window for a note, issue, or handoff.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "window_hours": {
+            "type": "number",
+            "default": 24
+          },
+          "camera_id": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "local"
+            ],
+            "default": "all"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "suggest_retention_cleanup",
+      "title": "Suggest retention cleanup",
+      "description": "Non-mutating analysis of media usage and cleanup candidates.",
+      "min_role": "viewer",
+      "write": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "local"
+            ],
+            "default": "all"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "resources": [
+    {
+      "uri": "tailcam://system",
+      "name": "System",
+      "description": "Local node version, host, Tailscale state, media."
+    },
+    {
+      "uri": "tailcam://fleet",
+      "name": "Fleet",
+      "description": "Local + peer nodes with status, versions, cameras."
+    },
+    {
+      "uri": "tailcam://cameras",
+      "name": "Cameras",
+      "description": "Aggregated camera list across the fleet."
+    },
+    {
+      "uri": "tailcam://events/recent",
+      "name": "Recent events",
+      "description": "Recent motion events with labels."
+    },
+    {
+      "uri": "tailcam://media/recent",
+      "name": "Recent media",
+      "description": "Recent snapshots and recordings."
+    },
+    {
+      "uri": "tailcam://audit/recent",
+      "name": "Recent audit",
+      "description": "Recent audit events (admin only)."
+    },
+    {
+      "uri": "tailcam://ai/status",
+      "name": "AI status",
+      "description": "Ollama/model/training/collection status."
+    }
+  ],
+  "resource_templates": [
+    {
+      "uriTemplate": "tailcam://nodes/{node_key}/health",
+      "name": "Node health",
+      "description": "v1 health for a node."
+    },
+    {
+      "uriTemplate": "tailcam://nodes/{node_key}/capabilities",
+      "name": "Node capabilities",
+      "description": "v1 capabilities and caller principal for a node."
+    },
+    {
+      "uriTemplate": "tailcam://cameras/{camera_id}",
+      "name": "Camera",
+      "description": "One camera's full state."
+    }
+  ],
+  "prompts": [
+    {
+      "name": "tailcam_fleet_triage",
+      "description": "Guide a fleet health review and safe next actions.",
+      "arguments": [],
+      "template": "Review the TailCam fleet. Start with the `tailcam://fleet` resource and the `summarize_fleet_health` tool, then `find_offline_cameras` and `check_fleet_version_drift`. Report errors first, then warnings. Propose next actions but do NOT change state without explaining the confirm string each action needs."
+    },
+    {
+      "name": "tailcam_motion_investigation",
+      "description": "Investigate a motion event and suggest next steps.",
+      "arguments": [
+        {
+          "name": "event_id",
+          "description": "Motion event id to investigate.",
+          "required": true
+        }
+      ],
+      "template": "Investigate TailCam motion event #{event_id}. Use `investigate_motion_event`, examine the thumbnail/recording links and the camera's current state, summarize the evidence, and recommend follow-up. Capture a fresh snapshot only if useful."
+    },
+    {
+      "name": "tailcam_camera_tuning",
+      "description": "Tune a camera's motion, resolution, FPS, transform, and recording for a goal.",
+      "arguments": [
+        {
+          "name": "camera_id",
+          "description": "Camera to tune.",
+          "required": true
+        },
+        {
+          "name": "goal",
+          "description": "What the user wants (e.g. 'reduce false motion at night').",
+          "required": false
+        }
+      ],
+      "template": "Tune TailCam camera {camera_id} for this goal: {goal}. Inspect it with `inspect_camera`, then propose changes via `update_camera_settings` and `set_motion_detection`. Explain trade-offs (bandwidth, storage, false positives) before applying anything."
+    },
+    {
+      "name": "tailcam_tailscale_debug",
+      "description": "Diagnose Tailscale Serve, app capabilities, access URLs, and peer discovery.",
+      "arguments": [],
+      "template": "Diagnose TailCam's Tailscale integration. Read `tailcam://system` and each node's health, check tailscale_installed/running/served and access URLs, and confirm peer discovery via `list_fleet_nodes`. Explain any unreachable peers and how app capabilities affect remote roles."
+    },
+    {
+      "name": "tailcam_ai_setup",
+      "description": "Configure local Ollama/model analysis and explain fleet analyzer choices.",
+      "arguments": [],
+      "template": "Help configure TailCam AI analysis. Use `get_ai_status` and `test_ai_connection`, then guide model/base_url choices with `set_ai_config` (confirm=true). Explain when one tailnet host should analyze the whole fleet's events."
+    },
+    {
+      "name": "tailcam_admin_change_plan",
+      "description": "Draft a safe change plan before any fleetwide action.",
+      "arguments": [
+        {
+          "name": "goal",
+          "description": "The administrative goal.",
+          "required": true
+        }
+      ],
+      "template": "Draft a safe TailCam change plan for: {goal}. Use `prepare_fleet_admin_plan` to enumerate target nodes and the exact confirm strings. Present the plan for approval; execute only after the operator confirms scope."
+    }
+  ]
+}

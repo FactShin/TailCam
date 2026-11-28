@@ -1,0 +1,364 @@
+"""Deliberately broken variants of the Python reference server.
+
+A suite that passes against the reference proves nothing by itself: it would
+also pass if it asserted nothing. Each mutant here changes one behaviour a
+Rust port could plausibly get wrong. ``check_sensitivity.py`` runs the suite
+against every mutant and fails if any of them goes unnoticed.
+
+Mutants are applied inside the reference process as an ASGI wrapper (see
+``pyref.py``), selected by ``CONFORMANCE_MUTANT``. They never ship: nothing
+under ``src/`` knows about them.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+Headers = list[tuple[bytes, bytes]]
+
+
+def _path(scope: dict) -> str:
+    return scope.get("path", "")
+
+
+def _without(headers: Headers, name: bytes) -> Headers:
+    return [(key, value) for key, value in headers if key.lower() != name]
+
+
+@dataclass
+class Mutant:
+    description: str
+    # Test files expected to notice. Keeps the check fast and makes "who
+    # guards this behaviour" explicit.
+    caught_by: list[str]
+    request: Callable[[dict], dict] | None = None
+    start: Callable[[dict, int, Headers], tuple[int, Headers]] | None = None
+    body: Callable[[dict, int, Any], Any] | None = None  # parsed JSON in, JSON out
+    chunk: Callable[[dict, bytes], bytes] | None = None  # non-JSON bytes
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+# -- request-side helpers ------------------------------------------------------
+def _drop_request_header(name: bytes) -> Callable[[dict], dict]:
+    def apply(scope: dict) -> dict:
+        return {**scope, "headers": _without(list(scope["headers"]), name)}
+
+    return apply
+
+
+def _trust_any_host(scope: dict) -> dict:
+    headers = _without(list(scope["headers"]), b"host") + [(b"host", b"localhost")]
+    return {**scope, "headers": headers}
+
+
+def _drop_width(scope: dict) -> dict:
+    if not _path(scope).startswith("/stream/"):
+        return scope
+    query = b"&".join(
+        part for part in scope.get("query_string", b"").split(b"&") if not part.startswith(b"w=")
+    )
+    return {**scope, "query_string": query}
+
+
+# -- response-side helpers -----------------------------------------------------
+def _drop_camera_field(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope) == "/api/cameras" and isinstance(data, list):
+        return [{k: v for k, v in item.items() if k != "proxy_prefix"} for item in data]
+    return data
+
+
+def _system_version_number(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope) == "/api/system" and isinstance(data, dict):
+        return {**data, "version": 1.1}
+    return data
+
+
+def _role_disabled_as_conflict(scope: dict, status: int, headers: Headers) -> tuple[int, Headers]:
+    return (409 if status == 503 else status), headers
+
+
+def _reword_cross_origin(scope: dict, status: int, data: Any) -> Any:
+    if isinstance(data, dict) and data.get("detail") == "cross-origin request blocked":
+        return {"detail": "forbidden"}
+    return data
+
+
+def _drop_csp(scope: dict, status: int, headers: Headers) -> tuple[int, Headers]:
+    return status, _without(headers, b"content-security-policy")
+
+
+def _mjpeg_boundary(scope: dict, data: bytes) -> bytes:
+    return data.replace(b"--frame\r\n", b"--frm\r\n") if _path(scope).endswith(".mjpg") else data
+
+
+def _mjpeg_no_length(scope: dict, data: bytes) -> bytes:
+    if not _path(scope).endswith(".mjpg") or not data.startswith(b"--frame\r\n"):
+        return data
+    head, separator, rest = data.partition(b"\r\n\r\n")
+    lines = [line for line in head.split(b"\r\n") if not line.startswith(b"Content-Length")]
+    return b"\r\n".join(lines) + separator + rest
+
+
+def _html_for_unknown_api(scope: dict, status: int, data: Any) -> Any:
+    if isinstance(data, dict) and data.get("detail") == "not found":
+        return {"message": "not found"}
+    return data
+
+
+def _mcp_drop_tool(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope) == "/mcp" and isinstance(data, dict):
+        tools = (data.get("result") or {}).get("tools")
+        if isinstance(tools, list) and tools:
+            return {**data, "result": {**data["result"], "tools": tools[:-1]}}
+    return data
+
+
+def _mcp_session(scope: dict, status: int, headers: Headers) -> tuple[int, Headers]:
+    if _path(scope) == "/mcp":
+        headers = [*headers, (b"mcp-session-id", b"0123456789abcdef")]
+    return status, headers
+
+
+def _mcp_tool_error_as_rpc_error(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope) == "/mcp" and isinstance(data, dict):
+        result = data.get("result")
+        if isinstance(result, dict) and result.get("isError") is True:
+            return {
+                "jsonrpc": "2.0",
+                "id": data.get("id"),
+                "error": {"code": -32000, "message": "x"},
+            }
+    return data
+
+
+def _transfer_offset(scope: dict, status: int, data: Any) -> Any:
+    if (
+        _path(scope).startswith("/api/v1/transfers/")
+        and isinstance(data, dict)
+        and "offset" in data
+    ):
+        return {**data, "offset": data["offset"] + 1}
+    return data
+
+
+def _media_forgets_source(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope) == "/api/media" and isinstance(data, list):
+        return [{**item, "source_host": ""} for item in data]
+    return data
+
+
+def _widen_grant(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope) == "/api/v1/node/capabilities" and isinstance(data, dict):
+        principal = data.get("principal")
+        if isinstance(principal, dict) and principal.get("verified"):
+            return {**data, "principal": {**principal, "roles": ["admin", "operator", "viewer"]}}
+    return data
+
+
+def _health_without_runtime(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope).endswith("/health") and isinstance(data, dict):
+        return {k: v for k, v in data.items() if k != "python_version"}
+    return data
+
+
+def _events_oldest_first(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope) == "/api/events" and isinstance(data, list):
+        return sorted(data, key=lambda event: event.get("start_ts", 0))
+    return data
+
+
+def _node_roles_canonical(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope) == "/api/system" and isinstance(data, dict):
+        order = ["capture", "storage", "analysis", "training"]
+        roles = data.get("node_roles") or []
+        return {**data, "node_roles": [role for role in order if role in roles]}
+    return data
+
+
+def _peer_key_uppercase(scope: dict, status: int, data: Any) -> Any:
+    if _path(scope) == "/api/hosts" and isinstance(data, list):
+        return [
+            {**host, "proxy_prefix": host["proxy_prefix"].upper()}
+            if host.get("kind") == "peer"
+            else host
+            for host in data
+        ]
+    return data
+
+
+MUTANTS: dict[str, Mutant] = {
+    "identity": Mutant("no change; proves the wrapper itself is harmless", caught_by=[]),
+    "camera-missing-field": Mutant(
+        "camera list items omit proxy_prefix",
+        ["test_cameras.py"],
+        body=_drop_camera_field,
+    ),
+    "system-version-type": Mutant(
+        "/api/system reports the version as a number",
+        ["test_boot.py"],
+        body=_system_version_number,
+    ),
+    "system-roles-order": Mutant(
+        "/api/system lists roles in canonical instead of alphabetical order",
+        ["test_boot.py"],
+        body=_node_roles_canonical,
+    ),
+    "role-disabled-is-409": Mutant(
+        "a disabled role answers 409, which a capturing peer reads as 'already recording'",
+        ["test_roles.py"],
+        start=_role_disabled_as_conflict,
+    ),
+    "cross-origin-wording": Mutant(
+        "the cross-origin rejection uses different words (the extension matches them)",
+        ["test_security.py"],
+        body=_reword_cross_origin,
+    ),
+    "no-csp": Mutant(
+        "responses carry no Content-Security-Policy", ["test_security.py"], start=_drop_csp
+    ),
+    "host-check-off": Mutant(
+        "every Host header is trusted (DNS rebinding)",
+        ["test_security.py"],
+        request=_trust_any_host,
+    ),
+    "origin-check-off": Mutant(
+        "the Origin header is ignored (drive-by writes)",
+        ["test_security.py"],
+        request=_drop_request_header(b"origin"),
+    ),
+    "grant-widened": Mutant(
+        "a restricted Tailscale grant is reported as full admin",
+        ["test_identity.py"],
+        body=_widen_grant,
+    ),
+    "mjpeg-boundary": Mutant(
+        "the MJPEG part boundary changes", ["test_stream.py"], chunk=_mjpeg_boundary
+    ),
+    "mjpeg-no-content-length": Mutant(
+        "MJPEG parts omit Content-Length", ["test_stream.py"], chunk=_mjpeg_no_length
+    ),
+    "stream-ignores-width": Mutant(
+        "the stream ignores the requested width", ["test_stream.py"], request=_drop_width
+    ),
+    "range-ignored": Mutant(
+        "file responses ignore Range (video cannot seek)",
+        ["test_media.py"],
+        request=_drop_request_header(b"range"),
+    ),
+    "api-404-shape": Mutant(
+        "unknown API paths answer without a detail key",
+        ["test_router.py"],
+        body=_html_for_unknown_api,
+    ),
+    "mcp-missing-tool": Mutant(
+        "tools/list is one tool short", ["test_mcp.py"], body=_mcp_drop_tool
+    ),
+    "mcp-session-id": Mutant(
+        "the MCP endpoint issues a session id", ["test_mcp.py"], start=_mcp_session
+    ),
+    "mcp-tool-error-shape": Mutant(
+        "a failed tool call becomes a JSON-RPC error instead of an isError result",
+        ["test_mcp.py"],
+        body=_mcp_tool_error_as_rpc_error,
+    ),
+    "transfer-offset-off-by-one": Mutant(
+        "transfer status reports one byte more than was stored",
+        ["test_storage.py"],
+        body=_transfer_offset,
+    ),
+    "health-missing-runtime": Mutant(
+        "node health omits python_version, which Python hubs require",
+        ["test_settings.py"],
+        body=_health_without_runtime,
+    ),
+    "events-oldest-first": Mutant(
+        "the event log is returned oldest first", ["test_motion.py"], body=_events_oldest_first
+    ),
+    "media-forgets-source": Mutant(
+        "media recorded for a peer loses the peer's name",
+        ["test_fleet.py"],
+        body=_media_forgets_source,
+    ),
+    "peer-prefix-case": Mutant(
+        "peer proxy prefixes change case", ["test_fleet.py"], body=_peer_key_uppercase
+    ),
+}
+
+
+class Mutator:
+    """Pure ASGI wrapper applying one mutant to every HTTP exchange."""
+
+    def __init__(self, app: Any, mutant: Mutant) -> None:
+        self.app = app
+        self.mutant = mutant
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        mutant = self.mutant
+        if mutant.request is not None:
+            scope = mutant.request(scope)
+        state: dict[str, Any] = {"status": 200, "headers": [], "json": False, "parts": []}
+
+        async def wrapped(message: dict) -> None:
+            if message["type"] == "http.response.start":
+                status, headers = message["status"], list(message.get("headers", []))
+                if mutant.start is not None:
+                    status, headers = mutant.start(scope, status, headers)
+                content_type = dict((k.lower(), v) for k, v in headers).get(b"content-type", b"")
+                state.update(
+                    status=status,
+                    headers=headers,
+                    json=mutant.body is not None and content_type.startswith(b"application/json"),
+                )
+                if not state["json"]:
+                    await send({**message, "status": status, "headers": headers})
+                return
+            if message["type"] == "http.response.body":
+                if state["json"]:
+                    state["parts"].append(message.get("body", b""))
+                    if message.get("more_body"):
+                        return
+                    raw = b"".join(state["parts"])
+                    try:
+                        assert mutant.body is not None
+                        raw = json.dumps(
+                            mutant.body(scope, state["status"], json.loads(raw)),
+                            separators=(",", ":"),
+                        ).encode()
+                    except ValueError:
+                        pass
+                    headers = _without(state["headers"], b"content-length")
+                    headers.append((b"content-length", str(len(raw)).encode()))
+                    await send(
+                        {
+                            "type": "http.response.start",
+                            "status": state["status"],
+                            "headers": headers,
+                        }
+                    )
+                    await send({"type": "http.response.body", "body": raw})
+                    return
+                if mutant.chunk is not None:
+                    message = {**message, "body": mutant.chunk(scope, message.get("body", b""))}
+            await send(message)
+
+        await self.app(scope, receive, wrapped)
+
+
+def install(name: str) -> None:
+    """Wrap every app the reference builds from now on with mutant ``name``."""
+    if name not in MUTANTS:
+        raise SystemExit(f"unknown CONFORMANCE_MUTANT {name!r}; choose from {sorted(MUTANTS)}")
+    from tailcam.web import app as app_module
+
+    original = app_module.create_app
+
+    def create_app(*args: Any, **kwargs: Any) -> Any:
+        return Mutator(original(*args, **kwargs), MUTANTS[name])
+
+    app_module.create_app = create_app  # type: ignore[assignment]
