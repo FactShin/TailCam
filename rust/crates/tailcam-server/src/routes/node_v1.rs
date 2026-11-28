@@ -10,9 +10,9 @@ use tailcam_core::config::NodeConfig;
 use tailcam_core::node;
 use tailcam_store::{AuditRecord, NewAudit};
 
+use crate::api::{json as reply, ApiError, HandlerResult, Req};
 use crate::context::AppContext;
 use crate::health::{self, NodeHealth};
-use crate::api::{json as reply, ApiError, HandlerResult, Req};
 use crate::principal::{self, Principal, Role};
 use crate::readiness::{self, ReadinessSnapshot};
 use crate::validate::{int, read_body, Fields, Problems};
@@ -71,7 +71,9 @@ pub fn capability_names(ctx: &AppContext) -> Vec<&'static str> {
         .into_iter()
         .filter(|name| match *name {
             "camera.view" | "camera.control" => ctx.has_role("capture"),
-            "camera.record" => ctx.has_role("capture") && (ctx.has_role("storage") || records_elsewhere),
+            "camera.record" => {
+                ctx.has_role("capture") && (ctx.has_role("storage") || records_elsewhere)
+            }
             "storage.transfers.v1" | "storage.migration.v1" => ctx.has_role("storage"),
             "ai.ollama.status" => ctx.has_role("analysis"),
             _ => true,
@@ -126,7 +128,15 @@ pub fn config(ctx: &AppContext, _req: &Req) -> HandlerResult {
     Ok(reply(&config_info(ctx)))
 }
 
-fn record(ctx: &AppContext, who: &Principal, action: &str, target: &str, result: &str, detail: &str, metadata: Value) {
+fn record(
+    ctx: &AppContext,
+    who: &Principal,
+    action: &str,
+    target: &str,
+    result: &str,
+    detail: &str,
+    metadata: Value,
+) {
     let entry = NewAudit {
         actor: &who.actor,
         source: who.source,
@@ -200,8 +210,18 @@ pub fn update_config(ctx: &AppContext, req: &Req) -> HandlerResult {
         roles: roles.unwrap_or_else(|| candidate.node.roles.clone()),
     };
     if candidate.save().is_err() {
-        record(ctx, &who, "node.config", &ctx.node_id, "failure", "configuration could not be saved", json!({}));
-        return Err(ApiError::unavailable("Could not save node configuration; settings are unchanged"));
+        record(
+            ctx,
+            &who,
+            "node.config",
+            &ctx.node_id,
+            "failure",
+            "configuration could not be saved",
+            json!({}),
+        );
+        return Err(ApiError::unavailable(
+            "Could not save node configuration; settings are unchanged",
+        ));
     }
     // Publish only the persisted node section; active roles remain frozen.
     ctx.config.write().node = candidate.node.clone();
@@ -297,7 +317,10 @@ pub fn reload(ctx: &AppContext, req: &Req) -> HandlerResult {
                 other => format!("{other:?}"),
             };
             record(ctx, &who, action, &ctx.local_host, "failure", &message, json!({}));
-            return Err(ApiError::new(http::StatusCode::INTERNAL_SERVER_ERROR, "node reload failed"));
+            return Err(ApiError::new(
+                http::StatusCode::INTERNAL_SERVER_ERROR,
+                "node reload failed",
+            ));
         }
     };
     record(
@@ -309,5 +332,11 @@ pub fn reload(ctx: &AppContext, req: &Req) -> HandlerResult {
         detail,
         json!({ "camera_count": health.camera_total }),
     );
-    Ok(reply(&ActionResponse { action, target: ctx.local_host.clone(), result: "success", detail, health }))
+    Ok(reply(&ActionResponse {
+        action,
+        target: ctx.local_host.clone(),
+        result: "success",
+        detail,
+        health,
+    }))
 }

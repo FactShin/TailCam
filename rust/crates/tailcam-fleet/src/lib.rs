@@ -34,5 +34,8 @@ fn hostname() -> String {
 
 #[cfg(not(unix))]
 fn hostname() -> String {
-    std::env::var("COMPUTERNAME").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "localhost".to_string())
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "localhost".to_string())
 }

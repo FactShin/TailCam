@@ -5,8 +5,8 @@
 use serde::Serialize;
 use tailcam_core::hostinfo;
 
-use crate::context::AppContext;
 use crate::api::ApiError;
+use crate::context::AppContext;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct NodeIssue {
@@ -61,18 +61,32 @@ pub fn snapshot(ctx: &AppContext) -> Result<NodeHealth, ApiError> {
     let cameras = crate::routes::cameras::counts(ctx);
 
     if cameras.offline > 0 {
-        issues.push(issue("camera.offline", "warning", format!("{} camera(s) offline", cameras.offline)));
+        issues.push(issue(
+            "camera.offline",
+            "warning",
+            format!("{} camera(s) offline", cameras.offline),
+        ));
     }
     if cameras.degraded > 0 {
-        issues.push(issue("camera.degraded", "warning", format!("{} camera(s) degraded", cameras.degraded)));
+        issues.push(issue(
+            "camera.degraded",
+            "warning",
+            format!("{} camera(s) degraded", cameras.degraded),
+        ));
     }
     if tailscale.installed && !tailscale.running {
-        issues.push(issue("tailscale.stopped", "warning", "Tailscale is installed but not running"));
+        issues.push(issue(
+            "tailscale.stopped",
+            "warning",
+            "Tailscale is installed but not running",
+        ));
     } else if !tailscale.installed {
         issues.push(issue("tailscale.missing", "info", "Tailscale is not installed"));
     } else if !tailscale.app_capabilities_supported {
         issues.push(NodeIssue {
-            detail: Some("Upgrade Tailscale to 1.92+ for tagged-node TailCam administration.".to_string()),
+            detail: Some(
+                "Upgrade Tailscale to 1.92+ for tagged-node TailCam administration.".to_string(),
+            ),
             ..issue(
                 "tailscale.app_caps_unavailable",
                 "warning",

@@ -1,0 +1,96 @@
+name: rust
+
+# The Rust port (docs/rust-port/PLAN.md). Separate from `tests` for the same
+# reason `conformance` is: a green `tests` run on main publishes to PyPI.
+
+on:
+  push:
+    branches: [main, rust-port]
+  pull_request:
+    paths:
+      - "rust/**"
+      - "contract/**"
+      - "conformance/**"
+      - "src/tailcam/web/spa/**"
+      - "src/tailcam/web/static/**"
+      - ".github/workflows/rust.yml"
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  check:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      # The runner images ship rustup; no third-party toolchain action needed.
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --workspace
+
+  conformance:
+    name: Conformance (Rust binary)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: rust-conformance-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-conformance-${{ runner.os }}-
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: conformance/requirements.txt
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # The suite never imports TailCam: only its own requirements are needed.
+      - run: pip install -r conformance/requirements.txt
+      - name: Build
+        working-directory: rust
+        run: cargo build -p tailcam
+      - name: Conformance suite passes against the Rust binary
+        env:
+          TAILCAM_BIN: ${{ github.workspace }}/rust/target/debug/tailcam
+          # Until every role is ported the binary refuses to start a node whose
+          # configured roles it cannot run; the suite opts in to partial builds.
+          TAILCAM_UNFINISHED: "1"
+        run: grep -v '^#' rust/conformance-gate.txt | xargs python -m pytest

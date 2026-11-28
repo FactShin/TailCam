@@ -1,0 +1,11 @@
+# Conformance files the Rust build is held to in CI, one pytest argument per
+# line. A file is added here when its phase lands (docs/rust-port/PLAN.md);
+# a --deselect line names a test that waits on a later phase, and says which
+# (ids are relative to conformance/, where the suite keeps its pytest.ini).
+conformance/test_boot.py
+conformance/test_security.py
+conformance/test_identity.py
+conformance/test_router.py
+# Phase 6 (unified storage): GET /api/v1/storage/policy.
+--deselect=test_identity.py::test_viewer_can_read_storage_but_not_change_it
+--deselect=test_identity.py::test_http_role_checks_are_set_membership_not_a_hierarchy

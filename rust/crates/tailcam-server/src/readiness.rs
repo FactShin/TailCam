@@ -45,7 +45,8 @@ pub struct ReadinessSnapshot {
 pub struct ReadinessState {}
 
 #[cfg(windows)]
-const KNOWN_FFMPEG: &[&str] = &[r"C:\ffmpeg\bin\ffmpeg.exe", r"C:\Program Files\ffmpeg\bin\ffmpeg.exe"];
+const KNOWN_FFMPEG: &[&str] =
+    &[r"C:\ffmpeg\bin\ffmpeg.exe", r"C:\Program Files\ffmpeg\bin\ffmpeg.exe"];
 #[cfg(target_os = "macos")]
 const KNOWN_FFMPEG: &[&str] = &["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"];
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -98,7 +99,14 @@ pub fn snapshot(ctx: &AppContext, _probe: bool) -> ReadinessSnapshot {
     let now = tailcam_store::now();
     let mut tasks: Vec<TaskReadiness> = Vec::new();
     let mut task = |id, label, state, code, detail: &str| {
-        tasks.push(TaskReadiness { id, label, state, code, detail: detail.to_string(), checked_at: now });
+        tasks.push(TaskReadiness {
+            id,
+            label,
+            state,
+            code,
+            detail: detail.to_string(),
+            checked_at: now,
+        });
     };
     let config = ctx.config.read().clone();
 
@@ -212,7 +220,13 @@ pub fn snapshot(ctx: &AppContext, _probe: bool) -> ReadinessSnapshot {
 
     if !disabled!("analysis.ollama", "Ollama model", "analysis") {
         if !config.ai.enabled {
-            task("analysis.ollama", "Ollama model", "disabled", "feature_disabled", "AI event analysis is switched off.");
+            task(
+                "analysis.ollama",
+                "Ollama model",
+                "disabled",
+                "feature_disabled",
+                "AI event analysis is switched off.",
+            );
         } else if config.ai.provider != "ollama" {
             task(
                 "analysis.ollama",

@@ -13,8 +13,8 @@ use http::header::{HeaderValue, CACHE_CONTROL, ETAG, IF_NONE_MATCH};
 use http::{Method, StatusCode};
 use rust_embed::RustEmbed;
 
-use crate::context::AppContext;
 use crate::api::{bytes, ApiError, HandlerResult, Req};
+use crate::context::AppContext;
 
 #[derive(RustEmbed)]
 #[folder = "../../../src/tailcam/web/spa"]
@@ -28,7 +28,8 @@ struct Static;
 
 /// Prefixes that must never be answered with the dashboard: a client that
 /// expects JSON or video must get an error, not HTML.
-const API_PREFIXES: [&str; 7] = ["/api", "/stream", "/media", "/proxy", "/static", "/assets", "/mcp"];
+const API_PREFIXES: [&str; 7] =
+    ["/api", "/stream", "/media", "/proxy", "/static", "/assets", "/mcp"];
 
 /// Collapse `.`, `..` and empty segments. `None` if the path climbs above the
 /// directory it is relative to, or is absolute.
@@ -59,8 +60,12 @@ fn content_type(path: &str) -> String {
 }
 
 fn file(req: &Req, path: &str, data: rust_embed::EmbeddedFile, immutable: bool) -> HandlerResult {
-    let etag = format!("\"{}\"", data.metadata.sha256_hash().iter().take(16).map(|b| format!("{b:02x}")).collect::<String>());
-    let unchanged = req.headers.get(IF_NONE_MATCH).and_then(|value| value.to_str().ok()) == Some(etag.as_str());
+    let etag = format!(
+        "\"{}\"",
+        data.metadata.sha256_hash().iter().take(16).map(|b| format!("{b:02x}")).collect::<String>()
+    );
+    let unchanged =
+        req.headers.get(IF_NONE_MATCH).and_then(|value| value.to_str().ok()) == Some(etag.as_str());
     let mut response = if unchanged {
         bytes(StatusCode::NOT_MODIFIED, &content_type(path), Vec::new())
     } else {
@@ -74,7 +79,8 @@ fn file(req: &Req, path: &str, data: rust_embed::EmbeddedFile, immutable: bool) 
         // File names under /assets contain a content hash, so a changed file
         // is a different URL. Not sent by 1.x; saves a round trip per asset
         // on every dashboard load over the tailnet.
-        headers.insert(CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
+        headers
+            .insert(CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
     } else {
         // index.html and the service worker must be revalidated, or an
         // upgraded node keeps serving the previous dashboard from cache.
@@ -88,7 +94,8 @@ fn mounted<E: RustEmbed>(req: &Req, prefix: &str, immutable: bool) -> HandlerRes
         return Err(ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed"));
     }
     let relative = normalize(req.param("path")).filter(|path| !path.is_empty());
-    let found = relative.and_then(|path| E::get(&format!("{prefix}{path}")).map(|data| (path, data)));
+    let found =
+        relative.and_then(|path| E::get(&format!("{prefix}{path}")).map(|data| (path, data)));
     match found {
         Some((path, data)) => file(req, &path, data, immutable),
         None => Err(ApiError::not_found("Not Found")),

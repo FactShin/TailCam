@@ -119,17 +119,23 @@ impl AppContext {
         // leftovers from a crash or a power cut.
         match self.store.close_stale_motion_events() {
             Ok(0) => {}
-            Ok(count) => tracing::info!("Closed {count} orphaned motion event(s) from a previous run"),
+            Ok(count) => {
+                tracing::info!("Closed {count} orphaned motion event(s) from a previous run")
+            }
             Err(err) => tracing::warn!("could not close stale motion events: {err}"),
         }
         match self.store.interrupt_active_timelapses() {
             Ok(0) => {}
-            Ok(count) => tracing::info!("Marked {count} timelapse(s) interrupted (encode them to finish)"),
+            Ok(count) => {
+                tracing::info!("Marked {count} timelapse(s) interrupted (encode them to finish)")
+            }
             Err(err) => tracing::warn!("could not mark interrupted timelapses: {err}"),
         }
         match self.store.interrupt_active_runs() {
             Ok(0) => {}
-            Ok(count) => tracing::info!("Marked {count} training run(s) interrupted (re-run to finish)"),
+            Ok(count) => {
+                tracing::info!("Marked {count} training run(s) interrupted (re-run to finish)")
+            }
             Err(err) => tracing::warn!("could not mark interrupted training runs: {err}"),
         }
         let (auto_serve, port, serve_port) = {
@@ -140,7 +146,9 @@ impl AppContext {
             let served = self.tailscale.serve(port, serve_port);
             self.served.store(served, Ordering::Relaxed);
             if served {
-                tracing::info!("Tailscale serve enabled: tailnet :{serve_port} -> localhost:{port}");
+                tracing::info!(
+                    "Tailscale serve enabled: tailnet :{serve_port} -> localhost:{port}"
+                );
             }
         }
     }

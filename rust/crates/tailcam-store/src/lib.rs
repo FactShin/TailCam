@@ -288,8 +288,9 @@ impl Store {
                 }
             }
         }
-        let has_version: Option<i64> =
-            tx.query_row("SELECT version FROM schema_version LIMIT 1", [], |r| r.get(0)).optional()?;
+        let has_version: Option<i64> = tx
+            .query_row("SELECT version FROM schema_version LIMIT 1", [], |r| r.get(0))
+            .optional()?;
         if has_version.is_some() {
             tx.execute("UPDATE schema_version SET version=?1", [SCHEMA_VERSION])?;
         } else {
@@ -307,7 +308,9 @@ impl Store {
             [Uuid::new_v4().to_string()],
         )?;
         let raw: String =
-            conn.query_row("SELECT node_id FROM node_identity WHERE singleton=1", [], |r| r.get(0))?;
+            conn.query_row("SELECT node_id FROM node_identity WHERE singleton=1", [], |r| {
+                r.get(0)
+            })?;
         Uuid::parse_str(&raw).map(|id| id.to_string()).map_err(|_| StoreError::BadNodeId(raw))
     }
 
@@ -342,7 +345,9 @@ impl Store {
     }
 
     pub fn set_camera_name(&self, camera_id: &str, name: &str) -> Result<()> {
-        self.conn.lock().execute("UPDATE cameras SET name=?1 WHERE id=?2", params![name, camera_id])?;
+        self.conn
+            .lock()
+            .execute("UPDATE cameras SET name=?1 WHERE id=?2", params![name, camera_id])?;
         Ok(())
     }
 
@@ -417,10 +422,11 @@ impl Store {
     }
 
     pub fn total_media_bytes(&self) -> Result<i64> {
-        Ok(self
-            .conn
-            .lock()
-            .query_row("SELECT COALESCE(SUM(size_bytes), 0) FROM media", [], |r| r.get(0))?)
+        Ok(self.conn.lock().query_row(
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM media",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn count_media(&self) -> Result<i64> {
@@ -465,9 +471,10 @@ impl Store {
     }
 
     pub fn set_event_thumb(&self, event_id: i64, thumb_path: &str) -> Result<()> {
-        self.conn
-            .lock()
-            .execute("UPDATE motion_events SET thumb_path=?1 WHERE id=?2", params![thumb_path, event_id])?;
+        self.conn.lock().execute(
+            "UPDATE motion_events SET thumb_path=?1 WHERE id=?2",
+            params![thumb_path, event_id],
+        )?;
         Ok(())
     }
 
@@ -533,7 +540,10 @@ impl Store {
             "UPDATE timelapses SET state='interrupted' WHERE state IN ('capturing', 'encoding')",
             [],
         )?;
-        conn.execute("UPDATE timelapses SET smooth_state='error' WHERE smooth_state='processing'", [])?;
+        conn.execute(
+            "UPDATE timelapses SET smooth_state='error' WHERE smooth_state='processing'",
+            [],
+        )?;
         Ok(changed)
     }
 
@@ -673,7 +683,8 @@ mod tests {
                         assert!(have.iter().any(|c| c == name), "{table}.{name}");
                     }
                 }
-                let version: i64 = conn.query_row("SELECT version FROM schema_version", [], |r| r.get(0))?;
+                let version: i64 =
+                    conn.query_row("SELECT version FROM schema_version", [], |r| r.get(0))?;
                 assert_eq!(version, SCHEMA_VERSION);
                 Ok(())
             })
@@ -700,7 +711,10 @@ mod tests {
             })
             .unwrap();
         let entry = &store.list_audit_events(10, 0).unwrap()[0];
-        assert_eq!(entry.metadata_json, r#"{"configured_roles":["capture"],"restart_required":true}"#);
+        assert_eq!(
+            entry.metadata_json,
+            r#"{"configured_roles":["capture"],"restart_required":true}"#
+        );
         cleanup(&path);
     }
 

@@ -100,10 +100,7 @@ pub fn parse_peers(json: &str) -> Vec<TailscalePeer> {
 impl TailscaleClient {
     pub fn new() -> Self {
         let binary = proc::which("tailscale").or_else(|| {
-            KNOWN_BINARIES
-                .iter()
-                .map(PathBuf::from)
-                .find(|path| proc::is_executable(path))
+            KNOWN_BINARIES.iter().map(PathBuf::from).find(|path| proc::is_executable(path))
         });
         Self { binary, app_capabilities: Mutex::new(None), status: Mutex::new(None) }
     }

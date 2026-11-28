@@ -90,7 +90,9 @@ fn is_loopback(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.is_loopback(),
         // A dual-stack listener reports an IPv4 loopback peer in mapped form.
-        IpAddr::V6(v6) => v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+        IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
     }
 }
 
@@ -159,7 +161,8 @@ fn decode_header(value: Option<String>) -> Option<String> {
         let word = &rest[start + 2..];
         let mut parts = word.splitn(3, '?');
         let (charset, encoding, tail) = (parts.next(), parts.next(), parts.next());
-        let decoded = match (charset, encoding, tail.and_then(|t| t.find("?=").map(|end| (t, end)))) {
+        let decoded = match (charset, encoding, tail.and_then(|t| t.find("?=").map(|end| (t, end))))
+        {
             (Some(charset), Some(encoding), Some((tail, end))) => {
                 decode_word(charset, encoding, &tail[..end]).map(|text| (text, &tail[end + 2..]))
             }
@@ -312,7 +315,10 @@ mod tests {
     fn a_non_loopback_peer_is_never_verified() {
         let who = from_request(&req(
             "100.64.0.9",
-            &[("tailscale-user-login", "wayne@example.com"), ("tailscale-app-capabilities", &grant(r#"["admin"]"#))],
+            &[
+                ("tailscale-user-login", "wayne@example.com"),
+                ("tailscale-app-capabilities", &grant(r#"["admin"]"#)),
+            ],
         ));
         assert_eq!(who, Principal::unverified());
         // Forwarding headers never move the anchor.
@@ -330,13 +336,19 @@ mod tests {
 
     #[test]
     fn a_user_without_a_grant_is_admin_but_a_grant_is_never_widened() {
-        let personal = from_request(&req("127.0.0.1", &[("tailscale-user-login", " w@example.com ")]));
+        let personal =
+            from_request(&req("127.0.0.1", &[("tailscale-user-login", " w@example.com ")]));
         assert_eq!(personal.actor, "w@example.com");
         assert_eq!(personal.roles.len(), 3);
-        for (roles, expected) in [(r#"["viewer"]"#, vec!["viewer"]), ("[]", vec![]), (r#"["admin"]"#, vec!["admin"])] {
+        for (roles, expected) in
+            [(r#"["viewer"]"#, vec!["viewer"]), ("[]", vec![]), (r#"["admin"]"#, vec!["admin"])]
+        {
             let who = from_request(&req(
                 "127.0.0.1",
-                &[("tailscale-user-login", "w@example.com"), ("tailscale-app-capabilities", &grant(roles))],
+                &[
+                    ("tailscale-user-login", "w@example.com"),
+                    ("tailscale-app-capabilities", &grant(roles)),
+                ],
             ));
             assert!(who.verified);
             assert_eq!(who.role_names(), expected, "{roles}");
@@ -355,7 +367,10 @@ mod tests {
 
     #[test]
     fn a_tagged_node_needs_a_non_empty_grant() {
-        let node = from_request(&req("127.0.0.1", &[("tailscale-app-capabilities", &grant(r#"["operator","viewer"]"#))]));
+        let node = from_request(&req(
+            "127.0.0.1",
+            &[("tailscale-app-capabilities", &grant(r#"["operator","viewer"]"#))],
+        ));
         assert_eq!((node.actor.as_str(), node.source), ("tailscale-node", "tailscale-node"));
         // An empty grant and no login falls through to the host check.
         let empty = from_request(&req(
@@ -367,7 +382,10 @@ mod tests {
 
     #[test]
     fn a_tailnet_host_without_identity_is_unverified() {
-        assert_eq!(from_request(&req("127.0.0.1", &[("host", "cam.tail1234.ts.net")])), Principal::unverified());
+        assert_eq!(
+            from_request(&req("127.0.0.1", &[("host", "cam.tail1234.ts.net")])),
+            Principal::unverified()
+        );
         assert!(from_request(&req("127.0.0.1", &[("host", "LOCALHOST:8088")])).verified);
         assert!(from_request(&req("127.0.0.1", &[("host", "localhost.")])).verified);
         assert!(from_request(&req("127.0.0.1", &[("host", "[::1]:8088")])).verified);
@@ -389,8 +407,14 @@ mod tests {
     #[test]
     fn display_names_are_decoded() {
         assert_eq!(decode_header(Some("=?utf-8?q?Wayne_S?=".into())).as_deref(), Some("Wayne S"));
-        assert_eq!(decode_header(Some("=?UTF-8?B?SsO8cmdlbg==?=".into())).as_deref(), Some("Jürgen"));
-        assert_eq!(decode_header(Some("=?utf-8?q?A?= =?utf-8?q?B?=".into())).as_deref(), Some("AB"));
+        assert_eq!(
+            decode_header(Some("=?UTF-8?B?SsO8cmdlbg==?=".into())).as_deref(),
+            Some("Jürgen")
+        );
+        assert_eq!(
+            decode_header(Some("=?utf-8?q?A?= =?utf-8?q?B?=".into())).as_deref(),
+            Some("AB")
+        );
         assert_eq!(decode_header(Some("Plain Name".into())).as_deref(), Some("Plain Name"));
         assert_eq!(decode_header(Some("=?broken".into())).as_deref(), Some("=?broken"));
         assert_eq!(decode_header(None), None);

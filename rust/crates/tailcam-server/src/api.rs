@@ -34,7 +34,11 @@ pub struct Req {
 impl Req {
     /// A path parameter the route pattern guarantees is present.
     pub fn param(&self, name: &str) -> &str {
-        self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str()).unwrap_or("")
+        self.params
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+            .unwrap_or("")
     }
 
     /// A header value decoded as Latin-1, as the Python server reads headers.
@@ -84,7 +88,12 @@ impl ApiError {
         Self::coded(status, detail, code, None)
     }
 
-    fn coded(status: StatusCode, detail: impl Into<String>, code: &str, role: Option<String>) -> Self {
+    fn coded(
+        status: StatusCode,
+        detail: impl Into<String>,
+        code: &str,
+        role: Option<String>,
+    ) -> Self {
         Self::Http(Box::new(HttpError {
             status,
             detail: Value::String(detail.into()),
@@ -169,7 +178,12 @@ impl ApiError {
 /// disabled destination must be rejected, not adopted as a running session.
 impl From<RoleDisabledError> for ApiError {
     fn from(err: RoleDisabledError) -> Self {
-        Self::coded(StatusCode::SERVICE_UNAVAILABLE, err.to_string(), "role_disabled", Some(err.role))
+        Self::coded(
+            StatusCode::SERVICE_UNAVAILABLE,
+            err.to_string(),
+            "role_disabled",
+            Some(err.role),
+        )
     }
 }
 
@@ -195,7 +209,9 @@ pub fn json_status<T: Serialize>(status: StatusCode, value: &T) -> Response {
         Ok(body) => bytes(status, "application/json", body),
         // A NaN or other unrepresentable value: the Python server answers 500
         // here rather than emitting invalid JSON.
-        Err(err) => ApiError::Internal(format!("response is not valid JSON: {err}")).into_response(),
+        Err(err) => {
+            ApiError::Internal(format!("response is not valid JSON: {err}")).into_response()
+        }
     }
 }
 

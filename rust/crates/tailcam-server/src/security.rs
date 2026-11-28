@@ -134,12 +134,19 @@ mod tests {
 
     #[test]
     fn supported_hosts() {
-        for host in
-            ["localhost:8088", "127.0.0.1:8088", "[::1]:8088", "cam.tail1.ts.net:8443", "192.168.1.10:8088", "LOCALHOST"]
-        {
+        for host in [
+            "localhost:8088",
+            "127.0.0.1:8088",
+            "[::1]:8088",
+            "cam.tail1.ts.net:8443",
+            "192.168.1.10:8088",
+            "LOCALHOST",
+        ] {
             assert!(host_allowed(host), "{host}");
         }
-        for host in ["", "evil.example", "localhost.evil.example", "ts.net.evil.example", "foo.ts.net.evil"] {
+        for host in
+            ["", "evil.example", "localhost.evil.example", "ts.net.evil.example", "foo.ts.net.evil"]
+        {
             assert!(!host_allowed(host), "{host}");
         }
     }
@@ -152,12 +159,21 @@ mod tests {
 
     #[test]
     fn foreign_origins_cannot_mutate() {
-        for origin in ["https://evil.example", "null", "chrome-extension://abcdefgh", "http://10.0.0.9:8088"] {
-            assert_eq!(request(Method::POST, "127.0.0.1:8088", Some(origin)), Some(CROSS_ORIGIN), "{origin}");
-        }
         for origin in
-            ["http://localhost:3000", "https://cam.tail1.ts.net", "https://cam.tail1.ts.net:8443", "http://127.0.0.1:8088"]
+            ["https://evil.example", "null", "chrome-extension://abcdefgh", "http://10.0.0.9:8088"]
         {
+            assert_eq!(
+                request(Method::POST, "127.0.0.1:8088", Some(origin)),
+                Some(CROSS_ORIGIN),
+                "{origin}"
+            );
+        }
+        for origin in [
+            "http://localhost:3000",
+            "https://cam.tail1.ts.net",
+            "https://cam.tail1.ts.net:8443",
+            "http://127.0.0.1:8088",
+        ] {
             assert_eq!(request(Method::POST, "127.0.0.1:8088", Some(origin)), None, "{origin}");
         }
         assert_eq!(request(Method::DELETE, "127.0.0.1:8088", None), None);
@@ -178,6 +194,9 @@ mod tests {
         apply_headers(&mut headers);
         assert_eq!(headers["x-frame-options"], "DENY");
         assert_eq!(headers["x-content-type-options"], "nosniff");
-        assert!(headers["content-security-policy"].to_str().unwrap().ends_with("object-src 'none'"));
+        assert!(headers["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .ends_with("object-src 'none'"));
     }
 }

@@ -14,9 +14,9 @@ use http::header::{HeaderValue, ALLOW};
 use http::{Method, Request, StatusCode};
 use percent_encoding::percent_decode_str;
 
+pub mod api;
 pub mod context;
 pub mod health;
-pub mod api;
 pub mod principal;
 pub mod readiness;
 pub mod router;
@@ -25,8 +25,8 @@ pub mod security;
 pub mod spa;
 pub mod validate;
 
-use crate::context::AppContext;
 use crate::api::{ApiError, Req, Response};
+use crate::context::AppContext;
 use crate::router::{Matched, Router};
 
 /// Largest request body accepted. The Python server had no limit at all; the
@@ -47,7 +47,8 @@ impl App {
 /// Split a raw query string the way Python's `parse_qsl` does with
 /// `keep_blank_values=True`.
 pub fn parse_query(raw: &str) -> Vec<(String, String)> {
-    let decode = |part: &str| percent_decode_str(&part.replace('+', " ")).decode_utf8_lossy().into_owned();
+    let decode =
+        |part: &str| percent_decode_str(&part.replace('+', " ")).decode_utf8_lossy().into_owned();
     raw.split('&')
         .filter(|pair| !pair.is_empty())
         .map(|pair| match pair.split_once('=') {
@@ -84,7 +85,8 @@ async fn dispatch(app: &App, peer: SocketAddr, request: Request<Body>) -> Respon
     let body = match axum::body::to_bytes(body, MAX_BODY_BYTES).await {
         Ok(body) => body,
         Err(_) => {
-            return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large").into_response()
+            return ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large")
+                .into_response()
         }
     };
     let req = Req {

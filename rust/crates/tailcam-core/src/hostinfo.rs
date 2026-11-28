@@ -32,7 +32,8 @@ impl HostProfile {
 #[cfg(unix)]
 fn total_ram() -> u64 {
     // SAFETY: sysconf takes no pointers and returns -1 on error.
-    let (pages, page) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
+    let (pages, page) =
+        unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
     if pages > 0 && page > 0 {
         return pages as u64 * page as u64;
     }

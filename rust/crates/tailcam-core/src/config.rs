@@ -619,7 +619,8 @@ impl AppConfig {
         }
         let invalid = |reason: String| ConfigError::Invalid { path: path.to_path_buf(), reason };
         let text = fs::read_to_string(path).map_err(|err| invalid(err.to_string()))?;
-        let raw: toml::Table = text.parse().map_err(|err: toml::de::Error| invalid(err.to_string()))?;
+        let raw: toml::Table =
+            text.parse().map_err(|err: toml::de::Error| invalid(err.to_string()))?;
         Self::from_table(&raw, path).map_err(invalid)
     }
 

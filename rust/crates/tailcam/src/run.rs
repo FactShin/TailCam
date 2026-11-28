@@ -28,7 +28,8 @@ pub struct RunArgs {
 const PORTED_ROLES: [&str; 0] = [];
 
 fn setup_logging() {
-    let level = std::env::var("TAILCAM_LOG_LEVEL").unwrap_or_else(|_| "info".to_string()).to_lowercase();
+    let level =
+        std::env::var("TAILCAM_LOG_LEVEL").unwrap_or_else(|_| "info".to_string()).to_lowercase();
     let filter = tracing_subscriber::EnvFilter::try_new(&level)
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt()
@@ -91,8 +92,13 @@ pub fn command(args: RunArgs) -> ExitCode {
         config.tailscale.auto_serve = false;
     }
 
-    let unported: Vec<&str> =
-        config.node.roles.iter().map(String::as_str).filter(|role| !PORTED_ROLES.contains(role)).collect();
+    let unported: Vec<&str> = config
+        .node
+        .roles
+        .iter()
+        .map(String::as_str)
+        .filter(|role| !PORTED_ROLES.contains(role))
+        .collect();
     if !unported.is_empty() && std::env::var("TAILCAM_UNFINISHED").as_deref() != Ok("1") {
         eprintln!(
             "This TailCam {} build cannot run the {} role(s) yet, and will not start with less \
@@ -140,7 +146,8 @@ pub fn command(args: RunArgs) -> ExitCode {
         let starting = ctx.clone();
         let _ = tokio::task::spawn_blocking(move || starting.startup()).await;
         tracing::info!("TailCam {} listening on http://{host}:{port}/", tailcam_core::VERSION);
-        let result = tailcam_server::serve(App::new(ctx.clone()), listener, shutdown_signal()).await;
+        let result =
+            tailcam_server::serve(App::new(ctx.clone()), listener, shutdown_signal()).await;
         let stopping = ctx.clone();
         let _ = tokio::task::spawn_blocking(move || stopping.shutdown()).await;
         match result {

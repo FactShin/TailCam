@@ -94,7 +94,8 @@ pub fn configure(paths: &Paths, options: &Options<'_>) -> Result<Summary, String
             name: node_name.unwrap_or_else(|| config.node.name.clone()),
             roles: selected.unwrap_or_else(|| config.node.roles.clone()),
         };
-        changed = node != config.node || options.port.is_some_and(|port| port != config.server.port);
+        changed =
+            node != config.node || options.port.is_some_and(|port| port != config.server.port);
         config.node = node;
         if let Some(port) = options.port {
             config.server.port = port;
@@ -173,8 +174,11 @@ pub fn command(args: SetupArgs) -> ExitCode {
     if args.json {
         println!("{}", tailcam_core::pyjson::dumps(&result));
     } else if !args.quiet {
-        let workloads =
-            if result.roles.is_empty() { "hub (fleet view only)".to_string() } else { result.roles.join(", ") };
+        let workloads = if result.roles.is_empty() {
+            "hub (fleet view only)".to_string()
+        } else {
+            result.roles.join(", ")
+        };
         println!(
             "TAILCAM {}  /  Setup {}",
             result.version,
@@ -200,7 +204,9 @@ mod tests {
     fn rand_id() -> u64 {
         use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        nanos as u64 ^ (std::process::id() as u64) << 32 ^ std::thread::current().id().as_u64_fallback()
+        nanos as u64
+            ^ (std::process::id() as u64) << 32
+            ^ std::thread::current().id().as_u64_fallback()
     }
 
     trait ThreadIdExt {
@@ -216,11 +222,16 @@ mod tests {
     #[test]
     fn a_dry_run_validates_without_writing() {
         let (root, paths) = scratch();
-        let preview =
-            configure(&paths, &Options { preset: Some("hub"), port: Some(9100), dry_run: true, ..Default::default() })
-                .unwrap();
+        let preview = configure(
+            &paths,
+            &Options { preset: Some("hub"), port: Some(9100), dry_run: true, ..Default::default() },
+        )
+        .unwrap();
         assert_eq!(preview.roles, Vec::<String>::new());
-        assert_eq!((preview.port, preview.url.as_str(), preview.changed), (9100, "http://127.0.0.1:9100/", false));
+        assert_eq!(
+            (preview.port, preview.url.as_str(), preview.changed),
+            (9100, "http://127.0.0.1:9100/", false)
+        );
         assert!(!paths.config_file().exists());
         let _ = std::fs::remove_dir_all(root);
     }
@@ -230,7 +241,11 @@ mod tests {
         let (root, paths) = scratch();
         let first = configure(
             &paths,
-            &Options { roles: Some("storage, capture"), node_name: Some(" Garage "), ..Default::default() },
+            &Options {
+                roles: Some("storage, capture"),
+                node_name: Some(" Garage "),
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!((first.name.as_str(), first.changed), ("Garage", true));
@@ -239,8 +254,11 @@ mod tests {
         let again = configure(&paths, &Options::default()).unwrap();
         assert_eq!((again.name.as_str(), again.changed), ("Garage", false));
         assert_eq!(again.roles, ["capture", "storage"]);
-        let kept =
-            configure(&paths, &Options { preset: Some("hub"), if_missing: true, ..Default::default() }).unwrap();
+        let kept = configure(
+            &paths,
+            &Options { preset: Some("hub"), if_missing: true, ..Default::default() },
+        )
+        .unwrap();
         assert_eq!(kept.roles, ["capture", "storage"]);
         // An empty role list is a hub.
         let hub = configure(&paths, &Options { roles: Some(""), ..Default::default() }).unwrap();

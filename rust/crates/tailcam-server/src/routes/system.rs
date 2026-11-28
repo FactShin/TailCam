@@ -6,8 +6,8 @@ use http::StatusCode;
 use serde::Serialize;
 use tailcam_core::hostinfo;
 
-use crate::context::AppContext;
 use crate::api::{bytes, json, redirect, ApiError, HandlerResult, Req};
+use crate::context::AppContext;
 
 #[derive(Serialize)]
 pub struct SystemInfo {

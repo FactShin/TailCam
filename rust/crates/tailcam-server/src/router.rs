@@ -25,8 +25,8 @@ use std::sync::Arc;
 use http::Method;
 use regex::Regex;
 
-use crate::context::AppContext;
 use crate::api::{ApiError, HandlerResult, Req};
+use crate::context::AppContext;
 
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 pub type Handler = Arc<dyn Fn(Arc<AppContext>, Req) -> BoxFuture<HandlerResult> + Send + Sync>;
@@ -87,7 +87,8 @@ impl Pattern {
         regex.push('$');
         // Templates are compile-time constants; an invalid one is a bug that
         // the route table test catches.
-        let regex = Regex::new(&regex).unwrap_or_else(|_| Regex::new("$^").expect("static pattern"));
+        let regex =
+            Regex::new(&regex).unwrap_or_else(|_| Regex::new("$^").expect("static pattern"));
         Self { template, regex, names }
     }
 
@@ -101,7 +102,10 @@ impl Pattern {
             self.names
                 .iter()
                 .map(|name| {
-                    (name.clone(), captures.name(name).map(|m| m.as_str()).unwrap_or("").to_string())
+                    (
+                        name.clone(),
+                        captures.name(name).map(|m| m.as_str()).unwrap_or("").to_string(),
+                    )
                 })
                 .collect(),
         )
@@ -142,7 +146,12 @@ impl Router {
         Self::default()
     }
 
-    pub fn route(&mut self, methods: &[Method], template: &'static str, handler: Handler) -> &mut Self {
+    pub fn route(
+        &mut self,
+        methods: &[Method],
+        template: &'static str,
+        handler: Handler,
+    ) -> &mut Self {
         self.entries.push(Entry::Route(Route {
             methods: methods.to_vec(),
             pattern: Pattern::new(template),
@@ -194,9 +203,13 @@ impl Router {
                 }
                 Entry::Mount(mount) => {
                     // A mount owns "/prefix/..." but not "/prefix" itself.
-                    let below = path.strip_prefix(mount.prefix).and_then(|rest| rest.strip_prefix('/'));
+                    let below =
+                        path.strip_prefix(mount.prefix).and_then(|rest| rest.strip_prefix('/'));
                     if let Some(rest) = below {
-                        return Matched::Handler(&mount.handler, vec![("path".to_string(), rest.to_string())]);
+                        return Matched::Handler(
+                            &mount.handler,
+                            vec![("path".to_string(), rest.to_string())],
+                        );
                     }
                 }
             }
@@ -223,10 +236,20 @@ mod tests {
 
     #[test]
     fn path_parameters_swallow_slashes_and_keep_suffixes() {
-        assert_eq!(one("/stream/{camera_id:path}.mjpg", "/stream//dev/video0.mjpg").as_deref(), Some("/dev/video0"));
-        assert_eq!(one("/stream/{camera_id:path}.mjpg", "/stream/synthetic-0.mjpg").as_deref(), Some("synthetic-0"));
         assert_eq!(
-            one("/api/cameras/{camera_id:path}/recording/start", "/api/cameras//dev/video0/recording/start").as_deref(),
+            one("/stream/{camera_id:path}.mjpg", "/stream//dev/video0.mjpg").as_deref(),
+            Some("/dev/video0")
+        );
+        assert_eq!(
+            one("/stream/{camera_id:path}.mjpg", "/stream/synthetic-0.mjpg").as_deref(),
+            Some("synthetic-0")
+        );
+        assert_eq!(
+            one(
+                "/api/cameras/{camera_id:path}/recording/start",
+                "/api/cameras//dev/video0/recording/start"
+            )
+            .as_deref(),
             Some("/dev/video0")
         );
         assert_eq!(one("/{full_path:path}", "/").as_deref(), Some(""));

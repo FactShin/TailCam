@@ -93,7 +93,9 @@ fn int_from_str(text: &str) -> Option<i64> {
     let text = text.trim();
     // "5.0" is an integer to pydantic; "5.5" is not.
     let whole = match text.split_once('.') {
-        Some((whole, fraction)) if !fraction.is_empty() && fraction.bytes().all(|b| b == b'0') => whole,
+        Some((whole, fraction)) if !fraction.is_empty() && fraction.bytes().all(|b| b == b'0') => {
+            whole
+        }
         Some(_) => return None,
         None => text,
     };
@@ -124,7 +126,10 @@ fn to_int(value: &Value) -> Result<i64, Fault> {
             }
         }
         Value::String(text) => int_from_str(text).ok_or_else(|| {
-            fault("int_parsing", "Input should be a valid integer, unable to parse string as an integer")
+            fault(
+                "int_parsing",
+                "Input should be a valid integer, unable to parse string as an integer",
+            )
         }),
         _ => Err(fault("int_type", "Input should be a valid integer")),
     }
@@ -137,14 +142,18 @@ fn to_float(value: &Value) -> Result<f64, Fault> {
             number.as_f64().ok_or_else(|| fault("float_type", "Input should be a valid number"))
         }
         Value::String(text) => text.trim().parse::<f64>().map_err(|_| {
-            fault("float_parsing", "Input should be a valid number, unable to parse string as a number")
+            fault(
+                "float_parsing",
+                "Input should be a valid number, unable to parse string as a number",
+            )
         }),
         _ => Err(fault("float_type", "Input should be a valid number")),
     }
 }
 
 fn to_bool(value: &Value) -> Result<bool, Fault> {
-    let unclear = || fault("bool_parsing", "Input should be a valid boolean, unable to interpret input");
+    let unclear =
+        || fault("bool_parsing", "Input should be a valid boolean, unable to interpret input");
     match value {
         Value::Bool(flag) => Ok(*flag),
         Value::Number(number) => match number.as_f64() {
@@ -404,8 +413,11 @@ pub fn read_body(req: &Req) -> Result<Body, ApiError> {
     serde_json::from_slice(&req.body).map(Body::Json).map_err(|err| {
         // Python reports a character offset; rebuild one from line and column.
         let text = String::from_utf8_lossy(&req.body);
-        let before: usize =
-            text.split('\n').take(err.line().saturating_sub(1)).map(|line| line.chars().count() + 1).sum();
+        let before: usize = text
+            .split('\n')
+            .take(err.line().saturating_sub(1))
+            .map(|line| line.chars().count() + 1)
+            .sum();
         let offset = before + err.column().saturating_sub(1);
         ApiError::Validation(vec![Problem {
             kind: "json_invalid".to_string(),
@@ -449,7 +461,8 @@ impl<'a> Fields<'a> {
             other => Err(ApiError::Validation(vec![Problem {
                 kind: "model_attributes_type".to_string(),
                 loc: vec![Loc::from("body")],
-                msg: "Input should be a valid dictionary or object to extract fields from".to_string(),
+                msg: "Input should be a valid dictionary or object to extract fields from"
+                    .to_string(),
                 input: match other {
                     Body::Json(value) => value.clone(),
                     Body::Other(raw) => Value::String(raw.clone()),
@@ -540,7 +553,12 @@ impl<'a> Fields<'a> {
         }
     }
 
-    fn read<T>(&self, name: &str, nullable: bool, parse: impl Fn(&Value) -> Result<T, Fault>) -> Option<T> {
+    fn read<T>(
+        &self,
+        name: &str,
+        nullable: bool,
+        parse: impl Fn(&Value) -> Result<T, Fault>,
+    ) -> Option<T> {
         match self.map.get(name) {
             None => None,
             Some(Value::Null) if nullable => None,
@@ -738,7 +756,8 @@ mod tests {
     #[test]
     fn numeric_strings_are_accepted_as_pydantic_accepts_them() {
         let problems = Problems::new();
-        let body = fields(json!({"a": "9", "b": 7.0, "c": true, "d": " 12 ", "e": "3.0"}), &problems);
+        let body =
+            fields(json!({"a": "9", "b": 7.0, "c": true, "d": " 12 ", "e": "3.0"}), &problems);
         assert_eq!(body.opt_int("a", int()), Some(9));
         assert_eq!(body.opt_int("b", int()), Some(7));
         assert_eq!(body.opt_int("c", int()), Some(1));
@@ -814,7 +833,11 @@ mod tests {
     #[test]
     fn literals_list_their_members() {
         let problems = Problems::new();
-        fields(json!({"scope": "everything"}), &problems).literal_or("scope", "all", &["local", "all"]);
+        fields(json!({"scope": "everything"}), &problems).literal_or(
+            "scope",
+            "all",
+            &["local", "all"],
+        );
         let problem = only(&problems);
         assert_eq!(problem["type"], "literal_error");
         assert_eq!(problem["msg"], "Input should be 'local' or 'all'");
@@ -841,10 +864,13 @@ mod tests {
     #[test]
     fn a_missing_body_and_a_non_object_body_are_reported_at_body() {
         let problems = Problems::new();
-        let Err(ApiError::Validation(list)) = Fields::body(&Body::Missing, &problems) else { panic!() };
+        let Err(ApiError::Validation(list)) = Fields::body(&Body::Missing, &problems) else {
+            panic!()
+        };
         assert_eq!(list[0].kind, "missing");
         assert_eq!(list[0].loc, vec![Loc::from("body")]);
-        let Err(ApiError::Validation(list)) = Fields::body(&Body::Json(json!([1])), &problems) else {
+        let Err(ApiError::Validation(list)) = Fields::body(&Body::Json(json!([1])), &problems)
+        else {
             panic!()
         };
         assert_eq!(list[0].kind, "model_attributes_type");

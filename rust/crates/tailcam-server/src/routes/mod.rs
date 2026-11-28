@@ -6,8 +6,8 @@
 
 use http::Method;
 
-use crate::context::AppContext;
 use crate::api::{ApiError, HandlerResult, Req};
+use crate::context::AppContext;
 use crate::router::{sync, Handler, Router};
 use crate::spa;
 
@@ -17,7 +17,9 @@ pub mod system;
 
 /// A route that exists in 1.x and is not served by this build yet.
 fn todo(what: &'static str) -> Handler {
-    std::sync::Arc::new(move |_ctx, _req| Box::pin(async move { Err(ApiError::not_implemented(what)) }))
+    std::sync::Arc::new(move |_ctx, _req| {
+        Box::pin(async move { Err(ApiError::not_implemented(what)) })
+    })
 }
 
 fn gone(_ctx: &AppContext, _req: &Req) -> HandlerResult {
@@ -110,10 +112,19 @@ pub fn table() -> Router {
     r.post("/api/active-learning/runs/{run_id}/stop", todo("Active learning"));
 
     // Recording on behalf of another node.
-    r.post("/api/remote/{source_key}/cameras/{camera_id:path}/recording/start", todo("Remote recording"));
-    r.post("/api/remote/{source_key}/cameras/{camera_id:path}/recording/stop", todo("Remote recording"));
+    r.post(
+        "/api/remote/{source_key}/cameras/{camera_id:path}/recording/start",
+        todo("Remote recording"),
+    );
+    r.post(
+        "/api/remote/{source_key}/cameras/{camera_id:path}/recording/stop",
+        todo("Remote recording"),
+    );
     r.get("/api/remote/{source_key}/cameras/{camera_id:path}/recording", todo("Remote recording"));
-    r.post("/api/remote/{source_key}/cameras/{camera_id:path}/timelapse/start", todo("Remote timelapse"));
+    r.post(
+        "/api/remote/{source_key}/cameras/{camera_id:path}/timelapse/start",
+        todo("Remote timelapse"),
+    );
 
     // Cameras.
     r.get("/api/cameras", sync(cameras::list));
@@ -225,7 +236,8 @@ mod tests {
     #[test]
     fn the_table_is_the_python_route_table_in_order() {
         let golden: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../../contract/golden/routes.json")).unwrap();
+            serde_json::from_str(include_str!("../../../../../contract/golden/routes.json"))
+                .unwrap();
         let golden: Vec<String> = golden
             .as_array()
             .unwrap()
@@ -233,8 +245,12 @@ mod tests {
             .map(|entry| match entry["kind"].as_str().unwrap() {
                 "mount" => format!("MOUNT {}", entry["path"].as_str().unwrap()),
                 _ => {
-                    let methods: Vec<&str> =
-                        entry["methods"].as_array().unwrap().iter().map(|m| m.as_str().unwrap()).collect();
+                    let methods: Vec<&str> = entry["methods"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|m| m.as_str().unwrap())
+                        .collect();
                     format!("{} {}", methods.join(","), entry["path"].as_str().unwrap())
                 }
             })
