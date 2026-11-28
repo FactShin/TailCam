@@ -15,6 +15,7 @@ pub mod cameras;
 pub mod fleet;
 pub mod media;
 pub mod node_v1;
+pub mod remote;
 pub mod storage;
 pub mod stream;
 pub mod system;
@@ -118,13 +119,16 @@ pub fn table() -> Router {
     // Recording on behalf of another node.
     r.post(
         "/api/remote/{source_key}/cameras/{camera_id:path}/recording/start",
-        todo("Remote recording"),
+        asynch(remote::recording_start),
     );
     r.post(
         "/api/remote/{source_key}/cameras/{camera_id:path}/recording/stop",
-        todo("Remote recording"),
+        sync(remote::recording_stop),
     );
-    r.get("/api/remote/{source_key}/cameras/{camera_id:path}/recording", todo("Remote recording"));
+    r.get(
+        "/api/remote/{source_key}/cameras/{camera_id:path}/recording",
+        sync(remote::recording_status),
+    );
     r.post(
         "/api/remote/{source_key}/cameras/{camera_id:path}/timelapse/start",
         todo("Remote timelapse"),
@@ -140,9 +144,9 @@ pub fn table() -> Router {
     r.patch("/api/cameras/{camera_id:path}", sync(cameras::update));
     r.post("/api/cameras/{camera_id:path}/restart", sync(cameras::restart));
     r.delete("/api/cameras/{camera_id:path}", sync(cameras::delete));
-    r.post("/api/cameras/{camera_id:path}/snapshot", todo("Snapshots"));
-    r.post("/api/cameras/{camera_id:path}/recording/start", todo("Recording"));
-    r.post("/api/cameras/{camera_id:path}/recording/stop", todo("Recording"));
+    r.post("/api/cameras/{camera_id:path}/snapshot", sync(cameras::snapshot));
+    r.post("/api/cameras/{camera_id:path}/recording/start", sync(cameras::start_recording));
+    r.post("/api/cameras/{camera_id:path}/recording/stop", sync(cameras::stop_recording));
     r.post("/api/cameras/{camera_id:path}/detect", sync(cameras::detect));
     r.post("/api/detect-image", todo("Object detection"));
     r.get("/api/detection", todo("Object detection"));

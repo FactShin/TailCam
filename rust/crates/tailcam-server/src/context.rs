@@ -12,10 +12,12 @@ use tailcam_core::config::AppConfig;
 use tailcam_core::node::{self, NodeConfigError, RoleDisabledError, ROLE_NAMES};
 use tailcam_core::paths::Paths;
 use tailcam_fleet::{cluster, ClusterService, TailscaleClient};
+use tailcam_media::{RecordingService, SnapshotService};
 use tailcam_store::Store;
 
 use crate::capture::CaptureRouter;
 use crate::readiness::ReadinessState;
+use crate::remote_feed::RemoteFeedRegistry;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
@@ -28,13 +30,19 @@ pub enum StartError {
 }
 
 pub struct AppContext {
-    pub paths: Paths,
+    pub paths: Arc<Paths>,
     /// The live configuration. Settings handlers change it and save; a
     /// handler that only reads takes a short read lock.
     pub config: Arc<RwLock<AppConfig>>,
     pub store: Arc<Store>,
     pub node_id: String,
-    pub manager: CameraManager,
+    pub manager: Arc<CameraManager>,
+    pub recorder: Arc<RecordingService>,
+    pub snapshots: SnapshotService,
+    /// Streams pulled from peers, when this node captures on their behalf.
+    pub remote_feeds: RemoteFeedRegistry,
+    /// The async runtime, for blocking code that has to make a network call.
+    pub runtime: tokio::runtime::Handle,
     /// The roles this process was started with, in canonical order. Changing
     /// `[node] roles` takes a restart; these never change while running.
     active_roles: Vec<String>,
@@ -89,8 +97,16 @@ impl AppContext {
         paths.ensure_dirs()?;
         let store = Arc::new(Store::open(paths.database_file())?);
         let node_id = store.node_id()?;
-        let manager =
-            CameraManager::new(store.clone(), active_roles.iter().any(|role| role == "capture"));
+        let paths = Arc::new(paths);
+        let manager = Arc::new(CameraManager::new(
+            store.clone(),
+            active_roles.iter().any(|role| role == "capture"),
+        ));
+        let recorder =
+            Arc::new(RecordingService::new(manager.clone(), store.clone(), paths.clone()));
+        let snapshots = SnapshotService::new(manager.clone(), store.clone(), paths.clone());
+        let runtime = tokio::runtime::Handle::current();
+        let remote_feeds = RemoteFeedRegistry::new(runtime.clone());
         let tailscale = Arc::new(TailscaleClient::new());
         let local_host = tailcam_fleet::resolve_local_host(&tailscale);
         let config = Arc::new(RwLock::new(config));
@@ -104,6 +120,10 @@ impl AppContext {
             store,
             node_id,
             manager,
+            recorder,
+            snapshots,
+            remote_feeds,
+            runtime,
             active_roles,
             local_host,
             tailscale,
@@ -239,6 +259,8 @@ impl AppContext {
     }
 
     pub fn shutdown(&self) {
+        self.capture.stop_all(self);
+        self.remote_feeds.shutdown();
         self.manager.stop_all();
     }
 }

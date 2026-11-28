@@ -22,6 +22,7 @@ pub mod files;
 pub mod health;
 pub mod principal;
 pub mod readiness;
+pub mod remote_feed;
 pub mod router;
 pub mod routes;
 pub mod security;

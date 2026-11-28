@@ -76,7 +76,7 @@ pub fn info(ctx: &AppContext, camera: &CameraSnapshot) -> CameraInfo {
         fps: camera.fps,
         width: camera.properties.width,
         height: camera.properties.height,
-        recording: false,
+        recording: ctx.capture.is_recording(ctx, &camera.descriptor.id),
         motion_enabled: camera.motion_enabled,
         properties: serde_json::to_value(&camera.properties).unwrap_or(Value::Null),
         transform: Transform {
@@ -121,7 +121,10 @@ pub fn counts(ctx: &AppContext) -> CameraCounts {
         online: count(CameraStatus::Online),
         offline: count(CameraStatus::Offline),
         degraded: count(CameraStatus::Degraded),
-        recording: 0,
+        recording: cameras
+            .iter()
+            .filter(|camera| ctx.capture.is_recording(ctx, &camera.descriptor.id))
+            .count(),
     }
 }
 
@@ -323,6 +326,40 @@ pub fn delete(ctx: &AppContext, req: &Req) -> HandlerResult {
         config.save().map_err(ApiError::internal)?;
     }
     done("camera removed")
+}
+
+/// `POST /api/cameras/{id}/snapshot`: save the camera's current frame.
+pub fn snapshot(ctx: &AppContext, req: &Req) -> HandlerResult {
+    ctx.require_role("capture")?;
+    ctx.require_role("storage")?;
+    let record = ctx
+        .snapshots
+        .capture(req.param("camera_id"), "manual")?
+        .ok_or_else(|| ApiError::unavailable("could not capture snapshot"))?;
+    Ok(reply(&json!({ "ok": true, "media_id": record.id })))
+}
+
+/// `POST /api/cameras/{id}/recording/start`: record this camera, here or on
+/// the configured storage node.
+pub fn start_recording(ctx: &AppContext, req: &Req) -> HandlerResult {
+    ctx.require_role("capture")?;
+    if !ctx.capture.start_recording(ctx, req.param("camera_id"), "manual")? {
+        return Err(ApiError::conflict("already recording or camera unavailable"));
+    }
+    let place = match ctx.capture.target(ctx) {
+        Some(_) => ctx.capture.configured_node(ctx),
+        None => "this device".to_string(),
+    };
+    done(&format!("recording started on {place}"))
+}
+
+/// `POST /api/cameras/{id}/recording/stop`
+pub fn stop_recording(ctx: &AppContext, req: &Req) -> HandlerResult {
+    let stopped = ctx
+        .capture
+        .stop_recording(ctx, req.param("camera_id"))?
+        .ok_or_else(|| ApiError::conflict("not recording"))?;
+    Ok(reply(&json!({ "ok": true, "media_id": stopped.media_id })))
 }
 
 /// Bounding boxes for the camera's latest frame. Polled about every 1.5 s by

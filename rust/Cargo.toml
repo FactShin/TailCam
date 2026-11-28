@@ -15,6 +15,7 @@ tailcam-store = { path = "crates/tailcam-store" }
 tailcam-capture = { path = "crates/tailcam-capture" }
 tailcam-fleet = { path = "crates/tailcam-fleet" }
 tailcam-imaging = { path = "crates/tailcam-imaging" }
+tailcam-media = { path = "crates/tailcam-media" }
 tailcam-server = { path = "crates/tailcam-server" }
 
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

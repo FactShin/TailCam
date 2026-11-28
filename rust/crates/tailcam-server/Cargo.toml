@@ -11,6 +11,7 @@ tailcam-capture.workspace = true
 tailcam-core.workspace = true
 tailcam-fleet.workspace = true
 tailcam-imaging.workspace = true
+tailcam-media.workspace = true
 tailcam-store.workspace = true
 axum.workspace = true
 bytes.workspace = true
