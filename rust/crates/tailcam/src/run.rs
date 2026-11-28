@@ -1,7 +1,6 @@
 //! `tailcam run`: start the web server.
 
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use clap::Args;
 use tailcam_core::config::AppConfig;
@@ -133,7 +132,7 @@ pub fn command(args: RunArgs) -> ExitCode {
             }
         };
         let ctx = match tokio::task::spawn_blocking(move || AppContext::new(config, paths)).await {
-            Ok(Ok(ctx)) => Arc::new(ctx),
+            Ok(Ok(ctx)) => ctx.shared(),
             Ok(Err(err)) => {
                 eprintln!("TailCam could not start: {err}");
                 return ExitCode::FAILURE;

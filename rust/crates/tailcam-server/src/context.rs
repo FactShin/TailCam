@@ -2,8 +2,9 @@
 //!
 //! Ported from `src/tailcam/web/context.py`.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Instant;
 
 use parking_lot::{Mutex, RwLock};
@@ -16,6 +17,7 @@ use tailcam_media::{RecordingService, SnapshotService};
 use tailcam_store::Store;
 
 use crate::capture::CaptureRouter;
+use crate::motion::MotionWorker;
 use crate::readiness::ReadinessState;
 use crate::remote_feed::RemoteFeedRegistry;
 
@@ -58,6 +60,9 @@ pub struct AppContext {
     pub readiness: ReadinessState,
     /// Decides whether a capture is made here or on the storage node.
     pub capture: CaptureRouter,
+    motion_workers: Mutex<HashMap<String, MotionWorker>>,
+    /// This context, for workers that outlive the call that starts them.
+    me: OnceLock<Weak<AppContext>>,
 }
 
 /// The base URLs worth probing for peers: the configured list, the
@@ -133,6 +138,8 @@ impl AppContext {
             node_config_lock: Mutex::new(()),
             readiness: ReadinessState::default(),
             capture: CaptureRouter::default(),
+            motion_workers: Mutex::new(HashMap::new()),
+            me: OnceLock::new(),
         })
     }
 
@@ -205,6 +212,56 @@ impl AppContext {
         })
     }
 
+    /// Share the context. Workers started later hold their own reference.
+    pub fn shared(self) -> Arc<Self> {
+        let shared = Arc::new(self);
+        let _ = shared.me.set(Arc::downgrade(&shared));
+        shared
+    }
+
+    fn arc(&self) -> Option<Arc<Self>> {
+        self.me.get().and_then(Weak::upgrade)
+    }
+
+    // -- motion ----------------------------------------------------------
+    pub fn motion_enabled(&self, camera_id: &str) -> bool {
+        self.motion_workers.lock().contains_key(camera_id)
+    }
+
+    /// Start motion detection on a camera. With `persist`, remember the
+    /// choice so it is restored after a restart. False if there is no such
+    /// camera.
+    pub fn enable_motion(&self, camera_id: &str, persist: bool) -> Result<bool, RoleDisabledError> {
+        self.require_role("capture")?;
+        if persist {
+            self.manager.set_motion_enabled(camera_id, true);
+        }
+        let mut workers = self.motion_workers.lock();
+        if workers.contains_key(camera_id) {
+            return Ok(true);
+        }
+        let (Some(buffer), Some(me)) = (self.manager.get_buffer(camera_id), self.arc()) else {
+            return Ok(false);
+        };
+        match MotionWorker::start(me, camera_id, buffer) {
+            Some(worker) => {
+                workers.insert(camera_id.to_string(), worker);
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    pub fn disable_motion(&self, camera_id: &str, persist: bool) {
+        if persist {
+            self.manager.set_motion_enabled(camera_id, false);
+        }
+        let worker = self.motion_workers.lock().remove(camera_id);
+        if let Some(worker) = worker {
+            worker.stop();
+        }
+    }
+
     /// Work that must happen before the first request is served.
     pub fn startup(&self) {
         let host = tailcam_core::hostinfo::profile();
@@ -243,6 +300,16 @@ impl AppContext {
             // first poll: the dashboard only streams cameras that report online.
             self.rescan_cameras();
         }
+        // Re-arm motion detection on the cameras it was enabled for.
+        let restored = self
+            .manager
+            .motion_enabled_ids()
+            .into_iter()
+            .filter(|camera_id| matches!(self.enable_motion(camera_id, false), Ok(true)))
+            .count();
+        if restored > 0 {
+            tracing::info!("Motion detection restored on {restored} camera(s)");
+        }
         let (auto_serve, port, serve_port) = {
             let config = self.config.read();
             (config.tailscale.auto_serve, config.server.port, config.tailscale.serve_port)
@@ -259,6 +326,11 @@ impl AppContext {
     }
 
     pub fn shutdown(&self) {
+        let workers: Vec<MotionWorker> =
+            self.motion_workers.lock().drain().map(|(_, worker)| worker).collect();
+        for worker in workers {
+            worker.stop();
+        }
         self.capture.stop_all(self);
         self.remote_feeds.shutdown();
         self.manager.stop_all();

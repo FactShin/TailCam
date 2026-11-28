@@ -9,8 +9,10 @@ conformance/test_router.py
 conformance/test_cameras.py
 conformance/test_stream.py
 conformance/test_media.py
+conformance/test_motion.py
 # Phase 6 (unified storage): GET /api/v1/storage/policy.
 --deselect=test_identity.py::test_viewer_can_read_storage_but_not_change_it
 --deselect=test_identity.py::test_http_role_checks_are_set_membership_not_a_hierarchy
 # Training: dataset sample images.
 --deselect=test_media.py::test_missing_files_are_json_404
+--deselect=test_motion.py::test_motion_thumbnails_become_labelled_training_samples

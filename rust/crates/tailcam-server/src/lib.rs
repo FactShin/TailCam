@@ -20,6 +20,7 @@ pub mod context;
 pub mod contract;
 pub mod files;
 pub mod health;
+pub mod motion;
 pub mod principal;
 pub mod readiness;
 pub mod remote_feed;

@@ -114,8 +114,8 @@ impl From<CaptureError> for ApiError {
 #[derive(Debug, PartialEq)]
 pub struct Stopped {
     pub media_id: Option<i64>,
-    /// The node that holds the clip.
-    pub host: String,
+    /// The peer that holds the clip; empty when it is on this node.
+    pub remote_host: String,
 }
 
 #[derive(Default)]
@@ -365,10 +365,8 @@ impl CaptureRouter {
         let remote = self.state.lock().remote_recordings.remove(camera_id);
         let Some(key) = remote else {
             let record = ctx.recorder.stop(camera_id)?;
-            return Ok(record.map(|record| Stopped {
-                media_id: Some(record.id),
-                host: ctx.local_host.clone(),
-            }));
+            return Ok(record
+                .map(|record| Stopped { media_id: Some(record.id), remote_host: String::new() }));
         };
         let base = ctx
             .resolve_node_base(&key)
@@ -388,7 +386,7 @@ impl CaptureRouter {
             let host = ctx.cluster.peer(&key).map_or(key, |peer| peer.host);
             return Ok(Some(Stopped {
                 media_id: data.get("media_id").and_then(Value::as_i64),
-                host,
+                remote_host: host,
             }));
         }
         if status == 409 {

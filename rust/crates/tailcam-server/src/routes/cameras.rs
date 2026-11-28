@@ -77,7 +77,7 @@ pub fn info(ctx: &AppContext, camera: &CameraSnapshot) -> CameraInfo {
         width: camera.properties.width,
         height: camera.properties.height,
         recording: ctx.capture.is_recording(ctx, &camera.descriptor.id),
-        motion_enabled: camera.motion_enabled,
+        motion_enabled: ctx.motion_enabled(&camera.descriptor.id),
         properties: serde_json::to_value(&camera.properties).unwrap_or(Value::Null),
         transform: Transform {
             rotation: camera.transform.rotation,
@@ -293,9 +293,12 @@ pub fn update(ctx: &AppContext, req: &Req) -> HandlerResult {
     if !settings.is_empty() {
         ctx.manager.update_settings(camera_id, &Value::Object(settings));
     }
-    if let Some(enabled) = motion {
-        ctx.require_role("capture")?;
-        ctx.manager.set_motion_enabled(camera_id, enabled);
+    match motion {
+        Some(true) => {
+            ctx.enable_motion(camera_id, true)?;
+        }
+        Some(false) => ctx.disable_motion(camera_id, true),
+        None => {}
     }
     Ok(reply(&info(ctx, &find(ctx, req)?)))
 }
@@ -317,6 +320,7 @@ pub fn restart(ctx: &AppContext, req: &Req) -> HandlerResult {
 /// phantom devices stay gone. "Restore hidden" brings it back.
 pub fn delete(ctx: &AppContext, req: &Req) -> HandlerResult {
     let camera_id = req.param("camera_id");
+    ctx.disable_motion(camera_id, true);
     if !ctx.manager.remove(camera_id) {
         return Err(ApiError::not_found("camera not found"));
     }
