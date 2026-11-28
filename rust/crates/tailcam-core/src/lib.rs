@@ -1,0 +1,12 @@
+//! Configuration, on-disk locations, workload roles and the host profile.
+//!
+//! Ported from `src/tailcam/{config,paths,node,hostinfo}.py`. Nothing here
+//! touches the network, the database or a camera.
+
+pub mod config;
+pub mod hostinfo;
+pub mod node;
+pub mod paths;
+
+/// The version this build reports everywhere a version is shown.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
