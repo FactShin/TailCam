@@ -20,10 +20,13 @@ use crate::api::{ApiError, HandlerResult, Req, Response};
 
 const CHUNK: usize = 64 * 1024;
 
+/// A `Range` header that names bytes the file does not have.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Unsatisfiable;
+
 /// The byte range a `Range` header asks for, as an inclusive pair.
-/// `Ok(None)` when there is no usable single range (serve the whole file);
-/// `Err(())` when the range cannot be satisfied.
-pub fn parse_range(header: &str, length: u64) -> Result<Option<(u64, u64)>, ()> {
+/// `Ok(None)` when there is no usable single range (serve the whole file).
+pub fn parse_range(header: &str, length: u64) -> Result<Option<(u64, u64)>, Unsatisfiable> {
     let Some(spec) = header.trim().strip_prefix("bytes=") else { return Ok(None) };
     if spec.contains(',') {
         return Ok(None); // several ranges: answer with the whole file
@@ -32,22 +35,22 @@ pub fn parse_range(header: &str, length: u64) -> Result<Option<(u64, u64)>, ()> 
     let (start, end) = (start.trim(), end.trim());
     let range = if start.is_empty() {
         // "-N": the last N bytes.
-        let suffix: u64 = end.parse().map_err(|_| ())?;
+        let suffix: u64 = end.parse().map_err(|_| Unsatisfiable)?;
         if suffix == 0 {
-            return Err(());
+            return Err(Unsatisfiable);
         }
         (length.saturating_sub(suffix), length.saturating_sub(1))
     } else {
-        let first: u64 = start.parse().map_err(|_| ())?;
+        let first: u64 = start.parse().map_err(|_| Unsatisfiable)?;
         let last = if end.is_empty() {
             length.saturating_sub(1)
         } else {
-            end.parse::<u64>().map_err(|_| ())?
+            end.parse::<u64>().map_err(|_| Unsatisfiable)?
         };
         (first, last.min(length.saturating_sub(1)))
     };
     if length == 0 || range.0 >= length || range.0 > range.1 {
-        return Err(());
+        return Err(Unsatisfiable);
     }
     Ok(Some(range))
 }
@@ -85,7 +88,7 @@ pub async fn serve(
     let range = match req.headers.get(RANGE).and_then(|value| value.to_str().ok()) {
         Some(value) => match parse_range(value, length) {
             Ok(range) => range,
-            Err(()) => {
+            Err(Unsatisfiable) => {
                 let mut response =
                     ApiError::new(StatusCode::RANGE_NOT_SATISFIABLE, "range not satisfiable")
                         .into_response();
@@ -150,11 +153,11 @@ mod tests {
         assert_eq!(parse_range("items=0-5", 100), Ok(None));
         assert_eq!(parse_range("bytes=0-1,5-6", 100), Ok(None));
         // Unsatisfiable.
-        assert_eq!(parse_range("bytes=100-", 100), Err(()));
-        assert_eq!(parse_range("bytes=5-2", 100), Err(()));
-        assert_eq!(parse_range("bytes=-0", 100), Err(()));
-        assert_eq!(parse_range("bytes=a-b", 100), Err(()));
-        assert_eq!(parse_range("bytes=0-", 0), Err(()));
+        assert_eq!(parse_range("bytes=100-", 100), Err(Unsatisfiable));
+        assert_eq!(parse_range("bytes=5-2", 100), Err(Unsatisfiable));
+        assert_eq!(parse_range("bytes=-0", 100), Err(Unsatisfiable));
+        assert_eq!(parse_range("bytes=a-b", 100), Err(Unsatisfiable));
+        assert_eq!(parse_range("bytes=0-", 0), Err(Unsatisfiable));
     }
 
     #[test]
