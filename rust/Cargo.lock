@@ -1586,7 +1586,7 @@ dependencies = [
  "futures-util",
  "http",
  "http-body-util",
- "libc",
+ "httpdate",
  "mime_guess",
  "parking_lot",
  "percent-encoding",

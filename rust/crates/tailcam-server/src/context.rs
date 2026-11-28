@@ -14,6 +14,7 @@ use tailcam_core::paths::Paths;
 use tailcam_fleet::{cluster, ClusterService, TailscaleClient};
 use tailcam_store::Store;
 
+use crate::capture::CaptureRouter;
 use crate::readiness::ReadinessState;
 
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +48,8 @@ pub struct AppContext {
     /// Serializes node-configuration saves against each other.
     pub node_config_lock: Mutex<()>,
     pub readiness: ReadinessState,
+    /// Decides whether a capture is made here or on the storage node.
+    pub capture: CaptureRouter,
 }
 
 /// The base URLs worth probing for peers: the configured list, the
@@ -109,6 +112,7 @@ impl AppContext {
             started: Instant::now(),
             node_config_lock: Mutex::new(()),
             readiness: ReadinessState::default(),
+            capture: CaptureRouter::default(),
         })
     }
 

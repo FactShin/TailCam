@@ -15,8 +15,10 @@ use http::{Method, Request, StatusCode};
 use percent_encoding::percent_decode_str;
 
 pub mod api;
+pub mod capture;
 pub mod context;
 pub mod contract;
+pub mod files;
 pub mod health;
 pub mod principal;
 pub mod readiness;

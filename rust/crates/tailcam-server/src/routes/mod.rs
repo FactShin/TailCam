@@ -13,7 +13,9 @@ use crate::spa;
 
 pub mod cameras;
 pub mod fleet;
+pub mod media;
 pub mod node_v1;
+pub mod storage;
 pub mod stream;
 pub mod system;
 
@@ -44,13 +46,13 @@ pub fn table() -> Router {
     // Streams and files.
     r.get("/stream/{camera_id:path}.mjpg", asynch(stream::mjpeg));
     r.get("/stream/{camera_id:path}/snapshot.jpg", asynch(stream::snapshot));
-    r.get("/media/{media_id}/file", todo("Media playback"));
-    r.get("/media/{media_id}/thumbnail", todo("Media thumbnails"));
-    r.get("/events/{event_id}/thumbnail", todo("Event thumbnails"));
-    r.get("/timelapse/{tl_id}/file", todo("Timelapse playback"));
-    r.get("/timelapse/{tl_id}/thumbnail", todo("Timelapse thumbnails"));
-    r.get("/timelapse/{tl_id}/smooth", todo("Timelapse playback"));
-    r.get("/timelapse/{tl_id}/frame/{frame_number}", todo("Timelapse frames"));
+    r.get("/media/{media_id}/file", asynch(media::media_file));
+    r.get("/media/{media_id}/thumbnail", asynch(media::media_thumbnail));
+    r.get("/events/{event_id}/thumbnail", asynch(media::event_thumbnail));
+    r.get("/timelapse/{tl_id}/file", asynch(media::timelapse_file));
+    r.get("/timelapse/{tl_id}/thumbnail", asynch(media::timelapse_thumbnail));
+    r.get("/timelapse/{tl_id}/smooth", asynch(media::timelapse_smooth));
+    r.get("/timelapse/{tl_id}/frame/{frame_number}", asynch(media::timelapse_frame));
     r.get("/datasets/sample/{sample_id}/thumbnail", todo("Dataset samples"));
     r.get("/datasets/sample/{sample_id}/image", todo("Dataset samples"));
 
@@ -147,16 +149,16 @@ pub fn table() -> Router {
     r.post("/api/detection", todo("Object detection"));
 
     // Media, events, timelapse.
-    r.get("/api/media", todo("The gallery"));
-    r.get("/api/media/{media_id}", todo("The gallery"));
-    r.delete("/api/media/{media_id}", todo("The gallery"));
-    r.get("/api/events", todo("Motion events"));
+    r.get("/api/media", asynch(media::list_media));
+    r.get("/api/media/{media_id}", sync(media::get_media));
+    r.delete("/api/media/{media_id}", sync(media::delete_media));
+    r.get("/api/events", asynch(media::list_events));
     r.get("/api/timelapse-presets", todo("Timelapse"));
     r.get("/api/timelapse-capabilities", todo("Timelapse"));
-    r.get("/api/timelapse", todo("Timelapse"));
+    r.get("/api/timelapse", asynch(media::list_timelapses));
     r.post("/api/cameras/{camera_id:path}/timelapse/start", todo("Timelapse"));
     r.get("/api/timelapse/{tl_id}/analysis-events", todo("Timelapse"));
-    r.get("/api/timelapse/{tl_id}", todo("Timelapse"));
+    r.get("/api/timelapse/{tl_id}", sync(media::get_timelapse));
     r.post("/api/timelapse/{tl_id}/stop", todo("Timelapse"));
     r.post("/api/timelapse/{tl_id}/encode", todo("Timelapse"));
     r.post("/api/timelapse/{tl_id}/smooth", todo("Timelapse"));
@@ -214,10 +216,10 @@ pub fn table() -> Router {
     r.post("/api/integrations/homekit", todo("Integrations"));
     r.post("/api/integrations/homekit/reset", todo("Integrations"));
     r.post("/api/integrations/homeassistant", todo("Integrations"));
-    r.get("/api/storage", todo("Storage settings"));
-    r.post("/api/storage", todo("Storage settings"));
-    r.get("/api/fs/browse", todo("The folder browser"));
-    r.get("/api/update", todo("Update checks"));
+    r.get("/api/storage", asynch(storage::info));
+    r.post("/api/storage", asynch(storage::update));
+    r.get("/api/fs/browse", sync(storage::browse));
+    r.get("/api/update", sync(storage::update_check));
 
     // Agents.
     r.get("/mcp", sync(system::mcp_get));

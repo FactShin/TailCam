@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use serde::Serialize;
-use tailcam_core::{hostinfo, proc};
+use tailcam_core::{disk, hostinfo, proc};
 
 use crate::context::AppContext;
 
@@ -58,41 +58,6 @@ pub fn ffmpeg_present() -> bool {
     proc::which("ffmpeg").is_some()
         || KNOWN_FFMPEG.iter().any(|path| proc::is_executable(Path::new(path)))
         || std::env::var("IMAGEIO_FFMPEG_EXE").ok().is_some_and(|path| proc::which(&path).is_some())
-}
-
-/// Free and total bytes of the filesystem holding `path`.
-#[cfg(unix)]
-pub fn disk_usage(path: &Path) -> Option<(u64, u64)> {
-    use std::os::unix::ffi::OsStrExt;
-    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: `c_path` is a valid NUL-terminated string and `stat` is plain
-    // data that statvfs fills in; it is read only after a zero return.
-    unsafe {
-        let mut stat: libc::statvfs = std::mem::zeroed();
-        if libc::statvfs(c_path.as_ptr(), &mut stat) != 0 {
-            return None;
-        }
-        let block = stat.f_frsize as u64;
-        Some((stat.f_bavail as u64 * block, stat.f_blocks as u64 * block))
-    }
-}
-
-#[cfg(not(unix))]
-pub fn disk_usage(_path: &Path) -> Option<(u64, u64)> {
-    None
-}
-
-#[cfg(unix)]
-fn writable(path: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return false };
-    // SAFETY: `c_path` is a valid NUL-terminated string.
-    unsafe { libc::access(c_path.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
-}
-
-#[cfg(not(unix))]
-fn writable(path: &Path) -> bool {
-    std::fs::metadata(path).map(|meta| !meta.permissions().readonly()).unwrap_or(false)
 }
 
 pub fn snapshot(ctx: &AppContext, _probe: bool) -> ReadinessSnapshot {
@@ -159,8 +124,9 @@ pub fn snapshot(ctx: &AppContext, _probe: bool) -> ReadinessSnapshot {
                 "media_directory_missing",
                 "The media directory is missing. Check the configured drive or mount.",
             );
-        } else if let Some((free_bytes, total_bytes)) = disk_usage(&media) {
-            let is_writable = writable(&media);
+        } else if let Some(usage) = disk::usage(&media) {
+            let (free_bytes, total_bytes) = (usage.free, usage.total);
+            let is_writable = disk::writable_dir(&media);
             (free, total, can_write) = (Some(free_bytes), Some(total_bytes), Some(is_writable));
             if !is_writable || free_bytes == 0 {
                 task(

@@ -4,6 +4,7 @@
 //! touches the network, the database or a camera.
 
 pub mod config;
+pub mod disk;
 pub mod hostinfo;
 pub mod node;
 pub mod paths;
