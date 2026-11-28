@@ -1,7 +1,5 @@
 //! `/api/system`, the API schema, and the browser redirect on `/mcp`.
 
-use std::sync::OnceLock;
-
 use http::StatusCode;
 use serde::Serialize;
 use tailcam_core::hostinfo;
@@ -60,16 +58,7 @@ pub fn info(ctx: &AppContext, _req: &Req) -> HandlerResult {
 
 /// The OpenAPI document this build is checked against, with its own version.
 pub fn openapi(_ctx: &AppContext, _req: &Req) -> HandlerResult {
-    static DOCUMENT: OnceLock<Vec<u8>> = OnceLock::new();
-    let document = DOCUMENT.get_or_init(|| {
-        let raw = include_str!("../../../../../contract/openapi.json");
-        let mut value: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
-        if let Some(info) = value.get_mut("info").and_then(|info| info.as_object_mut()) {
-            info.insert("version".to_string(), tailcam_core::VERSION.into());
-        }
-        serde_json::to_vec(&value).unwrap_or_default()
-    });
-    Ok(bytes(StatusCode::OK, "application/json", document.clone()))
+    Ok(bytes(StatusCode::OK, "application/json", crate::contract::openapi_json().to_vec()))
 }
 
 /// `/mcp` is the protocol endpoint; a person who types it into a browser

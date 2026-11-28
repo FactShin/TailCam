@@ -12,6 +12,7 @@ use crate::router::{asynch, sync, Handler, Router};
 use crate::spa;
 
 pub mod cameras;
+pub mod fleet;
 pub mod node_v1;
 pub mod stream;
 pub mod system;
@@ -93,11 +94,11 @@ pub fn table() -> Router {
     r.post("/api/v1/storage/migrations/{migration_id}/{action}", todo("Storage migration"));
 
     // Fleet management and the reverse proxy.
-    r.get("/api/v1/fleet/nodes/{node_key}/capabilities", todo("Fleet management"));
-    r.get("/api/v1/fleet/nodes/{node_key}/health", todo("Fleet management"));
-    r.get("/api/v1/fleet/nodes/{node_key}/audit", todo("Fleet management"));
-    r.post("/api/v1/fleet/nodes/{node_key}/actions/reload", todo("Fleet management"));
-    r.route(&proxy_methods, "/proxy/{key}/{path:path}", todo("The fleet proxy"));
+    r.get("/api/v1/fleet/nodes/{node_key}/capabilities", asynch(fleet::capabilities));
+    r.get("/api/v1/fleet/nodes/{node_key}/health", asynch(fleet::health));
+    r.get("/api/v1/fleet/nodes/{node_key}/audit", asynch(fleet::audit));
+    r.post("/api/v1/fleet/nodes/{node_key}/actions/reload", asynch(fleet::reload));
+    r.route(&proxy_methods, "/proxy/{key}/{path:path}", asynch(fleet::proxy));
 
     // Active learning.
     r.get("/api/active-learning", todo("Active learning"));
@@ -128,10 +129,10 @@ pub fn table() -> Router {
     );
 
     // Cameras.
-    r.get("/api/cameras", sync(cameras::list));
-    r.post("/api/cameras/refresh", sync(cameras::refresh));
-    r.post("/api/cameras/restore-hidden", sync(cameras::restore_hidden));
-    r.get("/api/hosts", todo("The fleet view"));
+    r.get("/api/cameras", asynch(cameras::list));
+    r.post("/api/cameras/refresh", asynch(cameras::refresh));
+    r.post("/api/cameras/restore-hidden", asynch(cameras::restore_hidden));
+    r.get("/api/hosts", asynch(fleet::hosts));
     r.get("/api/cameras/{camera_id:path}/timelapse/preflight", todo("Timelapse"));
     r.get("/api/cameras/{camera_id:path}", sync(cameras::get));
     r.patch("/api/cameras/{camera_id:path}", sync(cameras::update));
@@ -190,7 +191,7 @@ pub fn table() -> Router {
     r.get("/api/system", sync(system::info));
     r.get("/api/streaming", sync(cameras::streaming));
     r.post("/api/streaming", sync(cameras::update_streaming));
-    r.post("/api/system/reload", sync(cameras::system_reload));
+    r.post("/api/system/reload", asynch(cameras::system_reload));
     r.get("/api/ai", todo("AI settings"));
     r.post("/api/ai", todo("AI settings"));
     r.post("/api/ai/test", todo("AI settings"));

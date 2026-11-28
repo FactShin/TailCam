@@ -11,7 +11,7 @@ use tailcam_capture::{CameraManager, StreamDefaults};
 use tailcam_core::config::AppConfig;
 use tailcam_core::node::{self, NodeConfigError, RoleDisabledError, ROLE_NAMES};
 use tailcam_core::paths::Paths;
-use tailcam_fleet::TailscaleClient;
+use tailcam_fleet::{cluster, ClusterService, TailscaleClient};
 use tailcam_store::Store;
 
 use crate::readiness::ReadinessState;
@@ -30,7 +30,7 @@ pub struct AppContext {
     pub paths: Paths,
     /// The live configuration. Settings handlers change it and save; a
     /// handler that only reads takes a short read lock.
-    pub config: RwLock<AppConfig>,
+    pub config: Arc<RwLock<AppConfig>>,
     pub store: Arc<Store>,
     pub node_id: String,
     pub manager: CameraManager,
@@ -39,13 +39,42 @@ pub struct AppContext {
     active_roles: Vec<String>,
     /// This node's name on the fleet.
     pub local_host: String,
-    pub tailscale: TailscaleClient,
+    pub tailscale: Arc<TailscaleClient>,
+    pub cluster: ClusterService,
     /// Whether `tailscale serve` is publishing this node.
     served: AtomicBool,
     pub started: Instant,
     /// Serializes node-configuration saves against each other.
     pub node_config_lock: Mutex<()>,
     pub readiness: ReadinessState,
+}
+
+/// The base URLs worth probing for peers: the configured list, the
+/// `TAILCAM_PEERS` variable, an explicitly configured storage node, and every
+/// online device on the tailnet. Explicit storage URLs need discovery too:
+/// media routes use the destination's node key, never the URL itself.
+fn peer_candidates(
+    config: Arc<RwLock<AppConfig>>,
+    tailscale: Arc<TailscaleClient>,
+) -> cluster::Candidates {
+    Arc::new(move || {
+        let (mut urls, auto_discover, serve_port) = {
+            let config = config.read();
+            let mut urls = config.peers.static_peers.clone();
+            urls.extend(cluster::env_static_peers());
+            let storage = config.storage.node.trim();
+            if storage.starts_with("http://") || storage.starts_with("https://") {
+                urls.push(storage.to_string());
+            }
+            (urls, config.peers.auto_discover, config.tailscale.serve_port)
+        };
+        if auto_discover {
+            for peer in tailscale.peers().into_iter().filter(|peer| peer.online) {
+                urls.push(format!("https://{}:{serve_port}", peer.dns_name));
+            }
+        }
+        urls
+    })
 }
 
 impl AppContext {
@@ -59,17 +88,23 @@ impl AppContext {
         let node_id = store.node_id()?;
         let manager =
             CameraManager::new(store.clone(), active_roles.iter().any(|role| role == "capture"));
-        let tailscale = TailscaleClient::new();
+        let tailscale = Arc::new(TailscaleClient::new());
         let local_host = tailcam_fleet::resolve_local_host(&tailscale);
+        let config = Arc::new(RwLock::new(config));
+        let cluster = ClusterService::new(
+            local_host.clone(),
+            peer_candidates(config.clone(), tailscale.clone()),
+        );
         Ok(Self {
             paths,
-            config: RwLock::new(config),
+            config,
             store,
             node_id,
             manager,
             active_roles,
             local_host,
             tailscale,
+            cluster,
             served: AtomicBool::new(false),
             started: Instant::now(),
             node_config_lock: Mutex::new(()),
@@ -126,6 +161,24 @@ impl AppContext {
         let hidden = self.config.read().cameras.hidden.clone();
         self.manager.discover(&hidden);
         self.manager.start_all();
+    }
+
+    /// The base URL of a configured node reference: a peer key, a hostname
+    /// (full or short), or a full URL. `None` while it is not known.
+    pub fn resolve_node_base(&self, node: &str) -> Option<String> {
+        let reference = node.trim().trim_end_matches('/');
+        if reference.is_empty() {
+            return None;
+        }
+        if reference.starts_with("http://") || reference.starts_with("https://") {
+            return Some(reference.to_string());
+        }
+        let wanted = reference.to_lowercase();
+        self.cluster.cached_peers().into_iter().find_map(|peer| {
+            let host = peer.host.to_lowercase();
+            let short = host.split('.').next().unwrap_or("").to_string();
+            (wanted == peer.key || wanted == host || wanted == short).then_some(peer.base_url)
+        })
     }
 
     /// Work that must happen before the first request is served.

@@ -2,12 +2,15 @@
 //!
 //! Ported from `src/tailcam/web/routes_api.py`.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use tailcam_capture::{CameraSnapshot, CameraStatus, StreamSettings};
 
 use crate::api::{json as reply, ApiError, HandlerResult, Req};
 use crate::context::AppContext;
+use crate::contract::conform_all;
 use crate::validate::{float, int, text, Fields, Problems};
 
 #[derive(Serialize)]
@@ -145,36 +148,67 @@ fn scope(req: &Req) -> Result<String, ApiError> {
     Ok(scope)
 }
 
-/// `scope=local` lists only this node's cameras (peers ask this way, to
-/// avoid aggregating recursively); `all`, the default, includes peers.
-pub fn list(ctx: &AppContext, req: &Req) -> HandlerResult {
-    scope(req)?;
-    Ok(reply(&local(ctx)))
+/// This node's cameras, then (unless `scope` is `local`) every peer's.
+async fn aggregate(ctx: &AppContext, scope: &str) -> Vec<Value> {
+    let mut cameras: Vec<Value> =
+        local(ctx).iter().filter_map(|camera| serde_json::to_value(camera).ok()).collect();
+    if scope != "local" {
+        // Peer cameras arrive already tagged with their host and the prefix
+        // that reaches them through this node.
+        cameras
+            .extend(conform_all("CameraInfo", ctx.cluster.remote_items("/api/cameras", &[]).await));
+    }
+    cameras
 }
 
-pub fn refresh(ctx: &AppContext, req: &Req) -> HandlerResult {
-    scope(req)?;
-    ctx.rescan_cameras();
-    Ok(reply(&local(ctx)))
+async fn blocking<T: Send + 'static>(
+    ctx: &Arc<AppContext>,
+    work: impl FnOnce(&AppContext) -> T + Send + 'static,
+) -> Result<T, ApiError> {
+    let ctx = ctx.clone();
+    tokio::task::spawn_blocking(move || work(&ctx)).await.map_err(ApiError::internal)
+}
+
+/// `scope=local` lists only this node's cameras (peers ask this way, to
+/// avoid aggregating recursively); `all`, the default, includes peers.
+pub async fn list(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
+    let scope = scope(&req)?;
+    Ok(reply(&aggregate(&ctx, &scope).await))
+}
+
+pub async fn refresh(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
+    let scope = scope(&req)?;
+    // Discovery opens devices, which can take seconds.
+    blocking(&ctx, AppContext::rescan_cameras).await?;
+    if scope != "local" {
+        ctx.cluster.refresh(true).await;
+    }
+    Ok(reply(&aggregate(&ctx, &scope).await))
 }
 
 /// Un-hide every removed camera and scan again.
-pub fn restore_hidden(ctx: &AppContext, _req: &Req) -> HandlerResult {
-    {
-        let mut config = ctx.config.write();
-        if !config.cameras.hidden.is_empty() {
-            config.cameras.hidden.clear();
-            config.save().map_err(ApiError::internal)?;
+pub async fn restore_hidden(ctx: Arc<AppContext>, _req: Req) -> HandlerResult {
+    blocking(&ctx, |ctx| {
+        {
+            let mut config = ctx.config.write();
+            if !config.cameras.hidden.is_empty() {
+                config.cameras.hidden.clear();
+                config.save().map_err(ApiError::internal)?;
+            }
         }
-    }
-    ctx.rescan_cameras();
-    Ok(reply(&local(ctx)))
+        ctx.rescan_cameras();
+        Ok::<(), ApiError>(())
+    })
+    .await??;
+    Ok(reply(&aggregate(&ctx, "all").await))
 }
 
 /// Re-scan devices and restart every local capture worker.
-pub fn system_reload(ctx: &AppContext, _req: &Req) -> HandlerResult {
-    reload(ctx)?;
-    Ok(reply(&local(ctx)))
+pub async fn system_reload(ctx: Arc<AppContext>, _req: Req) -> HandlerResult {
+    // Each restart joins a capture thread, for up to five seconds.
+    blocking(&ctx, reload).await??;
+    ctx.cluster.refresh(true).await;
+    Ok(reply(&aggregate(&ctx, "all").await))
 }
 
 fn find(ctx: &AppContext, req: &Req) -> Result<CameraSnapshot, ApiError> {

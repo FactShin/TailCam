@@ -25,6 +25,8 @@ pub struct Req {
     pub path: String,
     pub params: Vec<(String, String)>,
     pub query: Vec<(String, String)>,
+    /// The query string exactly as it arrived, for forwarding.
+    pub raw_query: String,
     pub headers: HeaderMap,
     /// The socket peer. Never taken from a forwarding header.
     pub peer: Option<IpAddr>,

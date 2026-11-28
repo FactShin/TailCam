@@ -14,9 +14,8 @@
 //! Handlers read fields through [`Fields`], which records every problem
 //! instead of stopping at the first, then call [`Problems::finish`].
 
-use std::cell::RefCell;
-
 use http::header::CONTENT_TYPE;
+use parking_lot::Mutex;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -50,7 +49,8 @@ pub struct Problem {
 /// Collects problems across every field of a request.
 #[derive(Default)]
 pub struct Problems {
-    list: RefCell<Vec<Problem>>,
+    // A mutex rather than a cell so validation can be held across an await.
+    list: Mutex<Vec<Problem>>,
 }
 
 impl Problems {
@@ -59,16 +59,16 @@ impl Problems {
     }
 
     pub fn push(&self, problem: Problem) {
-        self.list.borrow_mut().push(problem);
+        self.list.lock().push(problem);
     }
 
     pub fn is_empty(&self) -> bool {
-        self.list.borrow().is_empty()
+        self.list.lock().is_empty()
     }
 
     /// 422 if anything was recorded.
     pub fn finish(&self) -> Result<(), ApiError> {
-        let list = std::mem::take(&mut *self.list.borrow_mut());
+        let list = std::mem::take(&mut *self.list.lock());
         if list.is_empty() {
             Ok(())
         } else {

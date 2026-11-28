@@ -301,6 +301,7 @@ mod tests {
             path: "/".into(),
             params: vec![],
             query: vec![],
+            raw_query: String::new(),
             headers: map,
             peer: Some(peer.parse().unwrap()),
             body: Bytes::new(),

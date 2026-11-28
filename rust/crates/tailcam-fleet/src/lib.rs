@@ -2,8 +2,10 @@
 //!
 //! Ported from `src/tailcam/tailscale/` and `src/tailcam/cluster/`.
 
+pub mod cluster;
 pub mod tailscale;
 
+pub use cluster::{ClusterService, Peer};
 pub use tailscale::{TailscaleClient, TailscalePeer, TailscaleStatus, TAILCAM_APP_CAPABILITY};
 
 /// This node's identity: the `TAILCAM_HOST` override, else its MagicDNS name,

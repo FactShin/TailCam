@@ -16,6 +16,7 @@ use percent_encoding::percent_decode_str;
 
 pub mod api;
 pub mod context;
+pub mod contract;
 pub mod health;
 pub mod principal;
 pub mod readiness;
@@ -94,6 +95,7 @@ async fn dispatch(app: &App, peer: SocketAddr, request: Request<Body>) -> Respon
         path,
         params,
         query: parse_query(parts.uri.query().unwrap_or("")),
+        raw_query: parts.uri.query().unwrap_or("").to_string(),
         headers: parts.headers,
         peer: Some(peer.ip()),
         body,
