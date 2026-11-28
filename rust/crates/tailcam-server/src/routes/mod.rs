@@ -19,6 +19,7 @@ pub mod remote;
 pub mod storage;
 pub mod stream;
 pub mod system;
+pub mod timelapse;
 
 /// A route that exists in 1.x and is not served by this build yet.
 fn todo(what: &'static str) -> Handler {
@@ -131,7 +132,7 @@ pub fn table() -> Router {
     );
     r.post(
         "/api/remote/{source_key}/cameras/{camera_id:path}/timelapse/start",
-        todo("Remote timelapse"),
+        asynch(timelapse::remote_start),
     );
 
     // Cameras.
@@ -139,7 +140,7 @@ pub fn table() -> Router {
     r.post("/api/cameras/refresh", asynch(cameras::refresh));
     r.post("/api/cameras/restore-hidden", asynch(cameras::restore_hidden));
     r.get("/api/hosts", asynch(fleet::hosts));
-    r.get("/api/cameras/{camera_id:path}/timelapse/preflight", todo("Timelapse"));
+    r.get("/api/cameras/{camera_id:path}/timelapse/preflight", asynch(timelapse::preflight));
     r.get("/api/cameras/{camera_id:path}", sync(cameras::get));
     r.patch("/api/cameras/{camera_id:path}", sync(cameras::update));
     r.post("/api/cameras/{camera_id:path}/restart", sync(cameras::restart));
@@ -157,18 +158,18 @@ pub fn table() -> Router {
     r.get("/api/media/{media_id}", sync(media::get_media));
     r.delete("/api/media/{media_id}", sync(media::delete_media));
     r.get("/api/events", asynch(media::list_events));
-    r.get("/api/timelapse-presets", todo("Timelapse"));
-    r.get("/api/timelapse-capabilities", todo("Timelapse"));
+    r.get("/api/timelapse-presets", sync(timelapse::presets));
+    r.get("/api/timelapse-capabilities", sync(timelapse::capabilities));
     r.get("/api/timelapse", asynch(media::list_timelapses));
-    r.post("/api/cameras/{camera_id:path}/timelapse/start", todo("Timelapse"));
-    r.get("/api/timelapse/{tl_id}/analysis-events", todo("Timelapse"));
+    r.post("/api/cameras/{camera_id:path}/timelapse/start", asynch(timelapse::start));
+    r.get("/api/timelapse/{tl_id}/analysis-events", sync(timelapse::analysis_events));
     r.get("/api/timelapse/{tl_id}", sync(media::get_timelapse));
-    r.post("/api/timelapse/{tl_id}/stop", todo("Timelapse"));
-    r.post("/api/timelapse/{tl_id}/encode", todo("Timelapse"));
-    r.post("/api/timelapse/{tl_id}/smooth", todo("Timelapse"));
-    r.delete("/api/timelapse/{tl_id}", todo("Timelapse"));
-    r.get("/api/postprocess", todo("Timelapse post-processing"));
-    r.post("/api/postprocess", todo("Timelapse post-processing"));
+    r.post("/api/timelapse/{tl_id}/stop", sync(timelapse::stop));
+    r.post("/api/timelapse/{tl_id}/encode", sync(timelapse::encode));
+    r.post("/api/timelapse/{tl_id}/smooth", sync(timelapse::smooth));
+    r.delete("/api/timelapse/{tl_id}", sync(timelapse::delete));
+    r.get("/api/postprocess", sync(timelapse::postprocess));
+    r.post("/api/postprocess", sync(timelapse::set_postprocess));
 
     // Training.
     r.get("/api/training", todo("Training"));

@@ -13,7 +13,7 @@ use tailcam_core::config::AppConfig;
 use tailcam_core::node::{self, NodeConfigError, RoleDisabledError, ROLE_NAMES};
 use tailcam_core::paths::Paths;
 use tailcam_fleet::{cluster, ClusterService, TailscaleClient};
-use tailcam_media::{RecordingService, SnapshotService};
+use tailcam_media::{RecordingService, SnapshotService, TimelapseService};
 use tailcam_store::Store;
 
 use crate::capture::CaptureRouter;
@@ -41,6 +41,7 @@ pub struct AppContext {
     pub manager: Arc<CameraManager>,
     pub recorder: Arc<RecordingService>,
     pub snapshots: SnapshotService,
+    pub timelapse: Arc<TimelapseService>,
     /// Streams pulled from peers, when this node captures on their behalf.
     pub remote_feeds: RemoteFeedRegistry,
     /// The async runtime, for blocking code that has to make a network call.
@@ -115,6 +116,15 @@ impl AppContext {
         let tailscale = Arc::new(TailscaleClient::new());
         let local_host = tailcam_fleet::resolve_local_host(&tailscale);
         let config = Arc::new(RwLock::new(config));
+        let timelapse = {
+            let config = config.clone();
+            TimelapseService::new(
+                manager.clone(),
+                store.clone(),
+                paths.clone(),
+                Arc::new(move || config.read().timelapse.clone()),
+            )
+        };
         let cluster = ClusterService::new(
             local_host.clone(),
             peer_candidates(config.clone(), tailscale.clone()),
@@ -127,6 +137,7 @@ impl AppContext {
             manager,
             recorder,
             snapshots,
+            timelapse,
             remote_feeds,
             runtime,
             active_roles,
@@ -332,6 +343,7 @@ impl AppContext {
             worker.stop();
         }
         self.capture.stop_all(self);
+        self.timelapse.shutdown();
         self.remote_feeds.shutdown();
         self.manager.stop_all();
     }

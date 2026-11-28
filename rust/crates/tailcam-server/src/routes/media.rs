@@ -365,7 +365,8 @@ pub async fn list_timelapses(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
     let limit = query.limit;
     let mut merged = blocking(&ctx, move |ctx| -> Result<Vec<Value>, ApiError> {
         let mut summaries = ctx.store.timelapse_analysis_summaries()?;
-        let records = ctx.store.list_timelapses(camera_id.as_deref(), limit, 0)?;
+        // Through the service, so a capture in progress shows its live count.
+        let records = ctx.timelapse.list(camera_id.as_deref(), limit);
         Ok(values(
             records
                 .into_iter()
@@ -391,8 +392,7 @@ pub async fn list_timelapses(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
 /// `GET /api/timelapse/{tl_id}`
 pub fn get_timelapse(ctx: &AppContext, req: &Req) -> HandlerResult {
     let id = id_param(req, "tl_id")?;
-    let record =
-        ctx.store.get_timelapse(id)?.ok_or_else(|| ApiError::not_found("timelapse not found"))?;
+    let record = ctx.timelapse.get(id).ok_or_else(|| ApiError::not_found("timelapse not found"))?;
     let summary = ctx.store.timelapse_analysis_summary(id)?;
     Ok(reply(&timelapse_info(ctx, record, summary)))
 }

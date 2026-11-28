@@ -14,7 +14,8 @@ use http::StatusCode;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use tailcam_fleet::cluster::key_for;
-use tailcam_media::{MediaError, StartOptions};
+use tailcam_media::{MediaError, StartOptions, TimelapseStart};
+use tailcam_store::TimelapseRecord;
 
 use crate::api::ApiError;
 use crate::context::AppContext;
@@ -108,6 +109,17 @@ impl From<CaptureError> for ApiError {
             CaptureError::Media(error) => error.into(),
         }
     }
+}
+
+/// What starting a timelapse produced.
+pub enum TimelapseOutcome {
+    /// Capturing on this node.
+    Local(Box<TimelapseRecord>),
+    /// Capturing on the storage node: its answer, with the owner and the
+    /// route to it filled in for this node's dashboard.
+    Remote(Value),
+    /// No such camera.
+    Unavailable,
 }
 
 /// What stopping a recording produced.
@@ -397,6 +409,120 @@ impl CaptureRouter {
         tracing::warn!("could not stop remote recording {camera_id} on {key}; will retry");
         self.state.lock().pending_stops.insert(camera_id.to_string(), key);
         Ok(None)
+    }
+
+    /// Start a timelapse, here or on the configured storage node.
+    ///
+    /// It runs here only when the storage node cannot be resolved or
+    /// connected to. A refusal, or an answer that leaves the outcome unknown,
+    /// must never create a second capture on this node.
+    pub fn start_timelapse(
+        &self,
+        ctx: &AppContext,
+        camera_id: &str,
+        options: TimelapseStart,
+    ) -> Result<TimelapseOutcome, CaptureError> {
+        let Some(camera) = ctx.manager.get(camera_id) else {
+            return Ok(TimelapseOutcome::Unavailable);
+        };
+        if let Some((key, base)) = self.target(ctx) {
+            let mut body = serde_json::Map::new();
+            let mut put = |name: &str, value: Option<Value>| {
+                if let Some(value) = value.filter(|value| !value.is_null()) {
+                    body.insert(name.to_string(), value);
+                }
+            };
+            put("name", options.name.clone().map(Value::from));
+            put("interval_seconds", options.interval_seconds.map(Value::from));
+            put("output_fps", options.output_fps.map(Value::from));
+            put("duration_seconds", Some(options.duration_seconds.into()));
+            put("jpeg_quality", options.jpeg_quality.map(Value::from));
+            put("max_frames", options.max_frames.map(Value::from));
+            put("auto_smooth", options.auto_smooth.map(Value::from));
+            put("smooth_target_fps", options.smooth_target_fps.map(Value::from));
+            put("smooth_interpolate", options.smooth_interpolate.map(Value::from));
+            put("smooth_deflicker", options.smooth_deflicker.map(Value::from));
+            put("smooth_engine", options.smooth_engine.clone().map(Value::from));
+            put("smooth_quality", options.smooth_quality.clone().map(Value::from));
+            put("analysis_enabled", options.analysis_enabled.map(Value::from));
+            put("analysis_cadence_seconds", options.analysis_cadence_seconds.map(Value::from));
+            put("camera_name", Some(camera.name.clone().into()));
+            put("source_host", Some(ctx.local_host.clone().into()));
+            put("source_fps", Some(self.stream_fps(ctx, camera_id).into()));
+            let path = self.remote_path(ctx, camera_id, "timelapse/start");
+            let (status, data) =
+                self.post(ctx, &base, &path, &Value::Object(body), TIMEOUT, true)?;
+            if status != 0 {
+                let uncertain = |detail: &str| RoutingError {
+                    status: 502,
+                    detail: detail.to_string(),
+                    code: None,
+                    role: None,
+                };
+                if key.starts_with("http://") || key.starts_with("https://") {
+                    return Err(uncertain(
+                        "Timelapse may have started, but the storage node's identity could not be resolved. \
+                         Check that node before retrying. No local capture was started.",
+                    )
+                    .into());
+                }
+                let invalid = || {
+                    uncertain(
+                        "Storage node returned an invalid timelapse response; it may have started there. \
+                         Check that node before retrying. No local capture was started.",
+                    )
+                };
+                let mut info = data
+                    .as_ref()
+                    .filter(|_| status == 200)
+                    .and_then(|data| crate::contract::conform("TimelapseInfo", data))
+                    .filter(|info| {
+                        info["id"].as_i64().unwrap_or(0) >= 1
+                            && info["camera_id"].as_str() == Some(camera_id)
+                    })
+                    .ok_or_else(invalid)?;
+                let reported = info["host"].as_str().unwrap_or("").to_string();
+                let host = ctx
+                    .cluster
+                    .peer(&key)
+                    .map(|peer| peer.host)
+                    .unwrap_or(if reported.is_empty() { key.clone() } else { reported });
+                info["host"] = host.into();
+                info["source_host"] = ctx.local_host.clone().into();
+                info["proxy_prefix"] = format!("/proxy/{key}").into();
+                tracing::info!("timelapse for {camera_id} started on storage node {key}");
+                return Ok(TimelapseOutcome::Remote(info));
+            }
+        }
+        ctx.require_role("storage")?;
+        let (config, ai_enabled) = {
+            let config = ctx.config.read();
+            (config.timelapse.clone(), config.ai.enabled)
+        };
+        let analysis = options.analysis_enabled.unwrap_or(config.analysis_enabled);
+        let smooth = options.auto_smooth.unwrap_or(config.auto_smooth);
+        let engine = options
+            .smooth_engine
+            .clone()
+            .filter(|engine| !engine.is_empty())
+            .unwrap_or(config.smooth_engine);
+        if analysis || (smooth && engine == "rife") {
+            ctx.require_role("analysis")?;
+        }
+        if analysis && !ai_enabled {
+            return Err(RoutingError {
+                status: 409,
+                detail: "Enable and configure Ollama on the capture node's Models page before printer analysis"
+                    .to_string(),
+                code: None,
+                role: None,
+            }
+            .into());
+        }
+        Ok(match ctx.timelapse.start(camera_id, options)? {
+            Some(record) => TimelapseOutcome::Local(Box::new(record)),
+            None => TimelapseOutcome::Unavailable,
+        })
     }
 
     /// Send again the stops the storage node did not acknowledge. Returns

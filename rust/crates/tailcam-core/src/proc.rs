@@ -42,13 +42,15 @@ pub fn hidden<S: AsRef<OsStr>>(program: S) -> Command {
 /// Run to completion, capturing output. `None` when the program cannot be
 /// started or does not finish within `timeout` (it is killed).
 pub fn run<S: AsRef<OsStr>>(program: S, args: &[&str], timeout: Duration) -> Option<Output> {
-    let mut child = hidden(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
+    let mut command = hidden(program);
+    command.args(args).stdin(Stdio::null());
+    run_command(command, timeout)
+}
+
+/// [`run`] for a command built by the caller (a working directory, say).
+/// Build it with [`hidden`] so it opens no console window.
+pub fn run_command(mut command: Command, timeout: Duration) -> Option<Output> {
+    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     // Drain both pipes on their own threads: a child that fills one pipe while
     // we wait on the other would otherwise block forever.
     let mut stdout = child.stdout.take()?;

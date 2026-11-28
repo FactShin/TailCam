@@ -110,11 +110,12 @@ pub enum Patch {
 
 /// The columns a patch may name. Names are compile-time constants in every
 /// caller; this list is the second lock on that door.
-const PATCHABLE: [&str; 13] = [
+const PATCHABLE: [&str; 18] = [
     "name",
     "state",
     "frames_captured",
     "end_ts",
+    "frames_dir",
     "video_path",
     "thumb_path",
     "size_bytes",
@@ -124,6 +125,10 @@ const PATCHABLE: [&str; 13] = [
     "smooth_path",
     "smooth_size_bytes",
     "smooth_engine",
+    "smooth_target_fps",
+    "smooth_interpolate",
+    "smooth_deflicker",
+    "smooth_quality",
 ];
 
 fn timelapse(row: &Row<'_>) -> rusqlite::Result<TimelapseRecord> {

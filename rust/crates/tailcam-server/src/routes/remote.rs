@@ -37,7 +37,7 @@ fn session_key(req: &Req) -> Result<String, ApiError> {
 }
 
 /// The base URL of the source node, which has to be a peer this node knows.
-async fn source_base(ctx: &AppContext, source_key: &str) -> Result<String, ApiError> {
+pub async fn source_base(ctx: &AppContext, source_key: &str) -> Result<String, ApiError> {
     if let Some(base) = ctx.cluster.peer_base(source_key) {
         return Ok(base);
     }
