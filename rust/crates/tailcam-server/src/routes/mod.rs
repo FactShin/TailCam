@@ -1,0 +1,259 @@
+//! The route table, in the order the Python server tries its routes.
+//!
+//! Order is behaviour: when two patterns fit one URL the earlier wins. Keep
+//! this list in the order of `contract/golden/routes.json`; a test compares
+//! them entry by entry.
+
+use http::Method;
+
+use crate::context::AppContext;
+use crate::api::{ApiError, HandlerResult, Req};
+use crate::router::{sync, Handler, Router};
+use crate::spa;
+
+pub mod cameras;
+pub mod node_v1;
+pub mod system;
+
+/// A route that exists in 1.x and is not served by this build yet.
+fn todo(what: &'static str) -> Handler {
+    std::sync::Arc::new(move |_ctx, _req| Box::pin(async move { Err(ApiError::not_implemented(what)) }))
+}
+
+fn gone(_ctx: &AppContext, _req: &Req) -> HandlerResult {
+    Err(ApiError::not_found("Not Found"))
+}
+
+pub fn table() -> Router {
+    let mut r = Router::new();
+    let proxy_methods = [Method::DELETE, Method::GET, Method::PATCH, Method::POST, Method::PUT];
+
+    // Interactive API documentation. The schema is served; the two viewer
+    // pages loaded their scripts from a CDN that the content security policy
+    // blocks, so they never rendered and are not reproduced.
+    r.get("/openapi.json", sync(system::openapi));
+    r.get("/api-docs", sync(gone));
+    r.get("/docs/oauth2-redirect", sync(gone));
+    r.get("/api-redoc", sync(gone));
+    r.mount("/static", sync(spa::statics));
+
+    // Streams and files.
+    r.get("/stream/{camera_id:path}.mjpg", todo("Live streaming"));
+    r.get("/stream/{camera_id:path}/snapshot.jpg", todo("Live snapshots"));
+    r.get("/media/{media_id}/file", todo("Media playback"));
+    r.get("/media/{media_id}/thumbnail", todo("Media thumbnails"));
+    r.get("/events/{event_id}/thumbnail", todo("Event thumbnails"));
+    r.get("/timelapse/{tl_id}/file", todo("Timelapse playback"));
+    r.get("/timelapse/{tl_id}/thumbnail", todo("Timelapse thumbnails"));
+    r.get("/timelapse/{tl_id}/smooth", todo("Timelapse playback"));
+    r.get("/timelapse/{tl_id}/frame/{frame_number}", todo("Timelapse frames"));
+    r.get("/datasets/sample/{sample_id}/thumbnail", todo("Dataset samples"));
+    r.get("/datasets/sample/{sample_id}/image", todo("Dataset samples"));
+
+    // Node management.
+    r.get("/api/v1/node/capabilities", sync(node_v1::capabilities));
+    r.get("/api/v1/node/config", sync(node_v1::config));
+    r.patch("/api/v1/node/config", sync(node_v1::update_config));
+    r.get("/api/v1/node/health", sync(node_v1::health));
+    r.get("/api/v1/node/audit", sync(node_v1::audit));
+    r.post("/api/v1/node/actions/reload", sync(node_v1::reload));
+
+    // Unified storage.
+    r.get("/api/v1/storage/policy", todo("Unified storage"));
+    r.patch("/api/v1/storage/policy", todo("Unified storage"));
+    r.get("/api/v1/storage/locations", todo("Unified storage"));
+    r.get("/api/v1/storage/destinations", todo("Unified storage"));
+    r.post("/api/v1/storage/peer-identities/{node_id}/reset", todo("Unified storage"));
+    r.post("/api/v1/storage/locations", todo("Unified storage"));
+    r.patch("/api/v1/storage/locations/{location_id}", todo("Unified storage"));
+    r.post("/api/v1/storage/admission", todo("Unified storage"));
+    r.get("/api/v1/artifacts/changes", todo("Unified storage"));
+    r.get("/api/v1/fleet/artifacts", todo("Unified storage"));
+    r.get("/api/v1/artifacts", todo("Unified storage"));
+    r.get("/api/v1/artifacts/{artifact_id}", todo("Unified storage"));
+    r.get("/api/v1/artifacts/{artifact_id}/file", todo("Unified storage"));
+    r.get("/api/v1/artifacts/{artifact_id}/content", todo("Unified storage"));
+    r.delete("/api/v1/artifacts/{artifact_id}", todo("Unified storage"));
+    r.patch("/api/v1/artifacts/{artifact_id}/retention", todo("Unified storage"));
+    r.post("/api/v1/artifacts/{artifact_id}/transfer", todo("Unified storage"));
+    r.get("/api/v1/transfers", todo("Unified storage"));
+    r.post("/api/v1/transfers", todo("Unified storage"));
+    r.get("/api/v1/transfers/{transfer_id}", todo("Unified storage"));
+    r.put("/api/v1/transfers/{transfer_id}/chunks", todo("Unified storage"));
+    r.post("/api/v1/transfers/{transfer_id}/commit", todo("Unified storage"));
+    r.post("/api/v1/transfers/{transfer_id}/cancel", todo("Unified storage"));
+    r.post("/api/v1/transfers/{transfer_id}/retry", todo("Unified storage"));
+    r.post("/api/v1/storage/migrations/preview", todo("Storage migration"));
+    r.post("/api/v1/storage/migrations", todo("Storage migration"));
+    r.get("/api/v1/storage/migrations", todo("Storage migration"));
+    r.get("/api/v1/storage/migrations/{migration_id}", todo("Storage migration"));
+    r.post("/api/v1/storage/migrations/{migration_id}/{action}", todo("Storage migration"));
+
+    // Fleet management and the reverse proxy.
+    r.get("/api/v1/fleet/nodes/{node_key}/capabilities", todo("Fleet management"));
+    r.get("/api/v1/fleet/nodes/{node_key}/health", todo("Fleet management"));
+    r.get("/api/v1/fleet/nodes/{node_key}/audit", todo("Fleet management"));
+    r.post("/api/v1/fleet/nodes/{node_key}/actions/reload", todo("Fleet management"));
+    r.route(&proxy_methods, "/proxy/{key}/{path:path}", todo("The fleet proxy"));
+
+    // Active learning.
+    r.get("/api/active-learning", todo("Active learning"));
+    r.post("/api/active-learning/settings", todo("Active learning"));
+    r.post("/api/active-learning/start", todo("Active learning"));
+    r.post("/api/active-learning/stop", todo("Active learning"));
+    r.get("/api/active-learning/backends", todo("Active learning"));
+    r.get("/api/active-learning/finetune-backends", todo("Active learning"));
+    r.post("/api/active-learning/labelstudio/test", todo("Active learning"));
+    r.get("/api/active-learning/labelstudio/projects", todo("Active learning"));
+    r.post("/api/active-learning/sync", todo("Active learning"));
+    r.post("/api/active-learning/train", todo("Active learning"));
+    r.post("/api/active-learning/runs/{run_id}/stop", todo("Active learning"));
+
+    // Recording on behalf of another node.
+    r.post("/api/remote/{source_key}/cameras/{camera_id:path}/recording/start", todo("Remote recording"));
+    r.post("/api/remote/{source_key}/cameras/{camera_id:path}/recording/stop", todo("Remote recording"));
+    r.get("/api/remote/{source_key}/cameras/{camera_id:path}/recording", todo("Remote recording"));
+    r.post("/api/remote/{source_key}/cameras/{camera_id:path}/timelapse/start", todo("Remote timelapse"));
+
+    // Cameras.
+    r.get("/api/cameras", sync(cameras::list));
+    r.post("/api/cameras/refresh", sync(cameras::refresh));
+    r.post("/api/cameras/restore-hidden", todo("Camera management"));
+    r.get("/api/hosts", todo("The fleet view"));
+    r.get("/api/cameras/{camera_id:path}/timelapse/preflight", todo("Timelapse"));
+    r.get("/api/cameras/{camera_id:path}", todo("Camera management"));
+    r.patch("/api/cameras/{camera_id:path}", todo("Camera management"));
+    r.post("/api/cameras/{camera_id:path}/restart", todo("Camera management"));
+    r.delete("/api/cameras/{camera_id:path}", todo("Camera management"));
+    r.post("/api/cameras/{camera_id:path}/snapshot", todo("Snapshots"));
+    r.post("/api/cameras/{camera_id:path}/recording/start", todo("Recording"));
+    r.post("/api/cameras/{camera_id:path}/recording/stop", todo("Recording"));
+    r.post("/api/cameras/{camera_id:path}/detect", todo("Object detection"));
+    r.post("/api/detect-image", todo("Object detection"));
+    r.get("/api/detection", todo("Object detection"));
+    r.post("/api/detection", todo("Object detection"));
+
+    // Media, events, timelapse.
+    r.get("/api/media", todo("The gallery"));
+    r.get("/api/media/{media_id}", todo("The gallery"));
+    r.delete("/api/media/{media_id}", todo("The gallery"));
+    r.get("/api/events", todo("Motion events"));
+    r.get("/api/timelapse-presets", todo("Timelapse"));
+    r.get("/api/timelapse-capabilities", todo("Timelapse"));
+    r.get("/api/timelapse", todo("Timelapse"));
+    r.post("/api/cameras/{camera_id:path}/timelapse/start", todo("Timelapse"));
+    r.get("/api/timelapse/{tl_id}/analysis-events", todo("Timelapse"));
+    r.get("/api/timelapse/{tl_id}", todo("Timelapse"));
+    r.post("/api/timelapse/{tl_id}/stop", todo("Timelapse"));
+    r.post("/api/timelapse/{tl_id}/encode", todo("Timelapse"));
+    r.post("/api/timelapse/{tl_id}/smooth", todo("Timelapse"));
+    r.delete("/api/timelapse/{tl_id}", todo("Timelapse"));
+    r.get("/api/postprocess", todo("Timelapse post-processing"));
+    r.post("/api/postprocess", todo("Timelapse post-processing"));
+
+    // Training.
+    r.get("/api/training", todo("Training"));
+    r.post("/api/training/collection", todo("Training"));
+    r.get("/api/datasets", todo("Training"));
+    r.post("/api/datasets", todo("Training"));
+    r.get("/api/datasets/{dataset_id}", todo("Training"));
+    r.delete("/api/datasets/{dataset_id}", todo("Training"));
+    r.post("/api/datasets/{dataset_id}/import-events", todo("Training"));
+    r.get("/api/datasets/{dataset_id}/samples", todo("Training"));
+    r.patch("/api/samples/{sample_id}", todo("Training"));
+    r.delete("/api/samples/{sample_id}", todo("Training"));
+    r.get("/api/samples/{sample_id}/annotations", todo("Training"));
+    r.put("/api/samples/{sample_id}/annotations", todo("Training"));
+    r.get("/api/models", todo("Training"));
+    r.post("/api/models", todo("Training"));
+    r.post("/api/models/{model_id}/activate", todo("Training"));
+    r.post("/api/models/deactivate", todo("Training"));
+    r.delete("/api/models/{model_id}", todo("Training"));
+    r.post("/api/training/runs", todo("Training"));
+    r.get("/api/training/runs", todo("Training"));
+    r.get("/api/training/runs/{run_id}", todo("Training"));
+    r.post("/api/training/runs/{run_id}/stop", todo("Training"));
+
+    // Settings.
+    r.get("/api/system", sync(system::info));
+    r.get("/api/streaming", todo("Stream settings"));
+    r.post("/api/streaming", todo("Stream settings"));
+    r.post("/api/system/reload", todo("Camera management"));
+    r.get("/api/ai", todo("AI settings"));
+    r.post("/api/ai", todo("AI settings"));
+    r.post("/api/ai/test", todo("AI settings"));
+    r.get("/api/ai/models", todo("AI settings"));
+    r.post("/api/ai/pull", todo("AI settings"));
+    r.get("/api/ai/pull", todo("AI settings"));
+    r.post("/api/ai/load", todo("AI settings"));
+    r.get("/api/notifications", todo("Notifications"));
+    r.post("/api/notifications", todo("Notifications"));
+    r.post("/api/notifications/test", todo("Notifications"));
+    r.get("/api/plugins", todo("Plugins"));
+    r.get("/api/mcp", todo("Agent access"));
+    r.post("/api/mcp", todo("Agent access"));
+    r.get("/api/plugins/market", todo("Plugins"));
+    r.post("/api/plugins/market/install", todo("Plugins"));
+    r.delete("/api/plugins/installed/{stem}", todo("Plugins"));
+    r.post("/api/plugins/installed/{stem}/toggle", todo("Plugins"));
+    r.post("/api/plugins/reload", todo("Plugins"));
+    r.get("/api/integrations", todo("Integrations"));
+    r.post("/api/integrations/homekit", todo("Integrations"));
+    r.post("/api/integrations/homekit/reset", todo("Integrations"));
+    r.post("/api/integrations/homeassistant", todo("Integrations"));
+    r.get("/api/storage", todo("Storage settings"));
+    r.post("/api/storage", todo("Storage settings"));
+    r.get("/api/fs/browse", todo("The folder browser"));
+    r.get("/api/update", todo("Update checks"));
+
+    // Agents.
+    r.get("/mcp", sync(system::mcp_get));
+    r.delete("/mcp", todo("Agent access"));
+    r.post("/mcp", todo("Agent access"));
+
+    // The dashboard.
+    r.mount("/assets", sync(spa::assets));
+    r.get("/{full_path:path}", sync(spa::fallback));
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::router::Entry;
+
+    #[test]
+    fn the_table_is_the_python_route_table_in_order() {
+        let golden: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../contract/golden/routes.json")).unwrap();
+        let golden: Vec<String> = golden
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| match entry["kind"].as_str().unwrap() {
+                "mount" => format!("MOUNT {}", entry["path"].as_str().unwrap()),
+                _ => {
+                    let methods: Vec<&str> =
+                        entry["methods"].as_array().unwrap().iter().map(|m| m.as_str().unwrap()).collect();
+                    format!("{} {}", methods.join(","), entry["path"].as_str().unwrap())
+                }
+            })
+            .collect();
+        let ours: Vec<String> = table()
+            .entries()
+            .iter()
+            .map(|entry| match entry {
+                Entry::Mount(mount) => format!("MOUNT {}", mount.prefix),
+                Entry::Route(route) => {
+                    let mut methods: Vec<&str> = route.methods.iter().map(|m| m.as_str()).collect();
+                    methods.sort_unstable();
+                    format!("{} {}", methods.join(","), route.pattern.template())
+                }
+            })
+            .collect();
+        for (index, (expected, actual)) in golden.iter().zip(&ours).enumerate() {
+            assert_eq!(expected, actual, "route {index}");
+        }
+        assert_eq!(golden.len(), ours.len());
+    }
+}

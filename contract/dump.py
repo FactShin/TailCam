@@ -79,6 +79,46 @@ def openapi() -> str:
         context.shutdown()
 
 
+# -- route table -----------------------------------------------------------
+def routes() -> str:
+    """Every route in matching order, with its path convertors.
+
+    OpenAPI drops two things a second implementation needs: the convertor on a
+    path parameter (``{camera_id:path}`` swallows slashes) and the order routes
+    are tried in, which decides the winner when two patterns fit one URL.
+    """
+    from starlette.routing import Mount
+
+    from tailcam.config import AppConfig
+    from tailcam.web.app import create_app
+    from tailcam.web.context import AppContext
+
+    config = AppConfig()
+    config.tailscale.auto_serve = False
+    config.peers.auto_discover = False
+    context = AppContext(config)
+    try:
+        table: list[dict[str, Any]] = []
+
+        def add(path: str, methods: Any) -> None:
+            names = sorted(set(methods or ()) - {"HEAD"})
+            table.append({"kind": "route", "methods": names, "path": path})
+
+        for route in create_app(config, context=context).routes:
+            if isinstance(route, Mount):
+                table.append({"kind": "mount", "path": route.path})
+            elif hasattr(route, "effective_route_contexts"):
+                # Newer FastAPI keeps an included router as one nested entry.
+                # Matching is still first-full-match in this flattened order.
+                for nested in route.effective_route_contexts():
+                    add(nested.path, nested.methods)
+            else:
+                add(route.path, route.methods)
+        return _json(table)
+    finally:
+        context.shutdown()
+
+
 # -- storage models --------------------------------------------------------
 def storage_schemas() -> str:
     from pydantic import BaseModel
@@ -481,6 +521,7 @@ def versions() -> str:
 def build() -> dict[str, str]:
     outputs = {
         "openapi.json": openapi(),
+        "golden/routes.json": routes(),
         "schemas/storage.json": storage_schemas(),
         "golden/mcp.json": mcp(),
         "golden/cli.json": cli(),

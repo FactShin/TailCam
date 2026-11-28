@@ -1,0 +1,30 @@
+[package]
+name = "tailcam-server"
+description = "TailCam HTTP server: routing, security, the management API and the embedded dashboard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tailcam-core.workspace = true
+tailcam-fleet.workspace = true
+tailcam-store.workspace = true
+axum.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+mime_guess.workspace = true
+parking_lot.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

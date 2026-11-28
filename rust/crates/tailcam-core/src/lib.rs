@@ -7,6 +7,8 @@ pub mod config;
 pub mod hostinfo;
 pub mod node;
 pub mod paths;
+pub mod proc;
+pub mod pyjson;
 
 /// The version this build reports everywhere a version is shown.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
