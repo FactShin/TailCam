@@ -2384,9 +2384,14 @@ name = "tailcam"
 version = "2.0.0-alpha.1"
 dependencies = [
  "clap",
+ "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tailcam-capture",
  "tailcam-core",
+ "tailcam-fleet",
+ "tailcam-media",
  "tailcam-server",
  "tailcam-store",
  "tokio",

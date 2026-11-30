@@ -64,12 +64,15 @@ pub struct Options<'a> {
     pub dry_run: bool,
 }
 
-pub fn configure(paths: &Paths, options: &Options<'_>) -> Result<Summary, String> {
-    let invalid = |NodeConfigError(message)| message;
-    if options.preset.is_some() && options.roles.is_some() {
-        return Err("Use either a preset or roles, not both".to_string());
-    }
-    let selected = match (options.preset, options.roles) {
+/// The roles a `--preset` or a comma-separated `--roles` value selects, in
+/// canonical order; `None` when neither was given. A preset wins if both
+/// are passed, so callers that forbid the combination check it first.
+/// `tailcam config` reads its options through this too.
+pub fn selected_roles(
+    preset: Option<&str>,
+    roles: Option<&str>,
+) -> Result<Option<Vec<String>>, String> {
+    Ok(match (preset, roles) {
         (Some(preset), _) => Some(node::preset_roles(preset).ok_or_else(|| {
             let names: Vec<&str> = ROLE_PRESETS.iter().map(|(name, _)| *name).collect();
             format!("Unknown preset; choose {}", names.join(", "))
@@ -77,10 +80,18 @@ pub fn configure(paths: &Paths, options: &Options<'_>) -> Result<Summary, String
         (None, Some("")) => Some(Vec::new()),
         (None, Some(roles)) => {
             let names: Vec<&str> = roles.split(',').map(str::trim).collect();
-            Some(node::validate_roles(&names).map_err(invalid)?)
+            Some(node::validate_roles(&names).map_err(|NodeConfigError(message)| message)?)
         }
         (None, None) => None,
-    };
+    })
+}
+
+pub fn configure(paths: &Paths, options: &Options<'_>) -> Result<Summary, String> {
+    let invalid = |NodeConfigError(message)| message;
+    if options.preset.is_some() && options.roles.is_some() {
+        return Err("Use either a preset or roles, not both".to_string());
+    }
+    let selected = selected_roles(options.preset, options.roles)?;
     let node_name = options.node_name.map(node::validate_node_name).transpose().map_err(invalid)?;
 
     // Even --if-missing validates an existing file: never start defaults on a
@@ -125,11 +136,7 @@ pub fn configure(paths: &Paths, options: &Options<'_>) -> Result<Summary, String
 }
 
 fn usage_error(message: &str) -> ExitCode {
-    eprintln!("Usage: tailcam setup [OPTIONS]");
-    eprintln!("Try 'tailcam setup --help' for help.");
-    eprintln!();
-    eprintln!("Error: Invalid value: {message}");
-    ExitCode::from(2)
+    crate::term::usage_error("setup", message)
 }
 
 pub fn command(args: SetupArgs) -> ExitCode {

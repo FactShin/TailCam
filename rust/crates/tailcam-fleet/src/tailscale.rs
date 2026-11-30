@@ -110,6 +110,15 @@ impl TailscaleClient {
         Self { binary: None, app_capabilities: Mutex::new(None), status: Mutex::new(None) }
     }
 
+    /// A client for the CLI at `binary`, whatever `PATH` holds.
+    pub fn at(binary: impl Into<PathBuf>) -> Self {
+        Self {
+            binary: Some(binary.into()),
+            app_capabilities: Mutex::new(None),
+            status: Mutex::new(None),
+        }
+    }
+
     fn run(&self, args: &[&str]) -> Option<proc::Output> {
         let binary = self.binary.as_ref()?;
         let out = proc::run(binary, args, TIMEOUT);

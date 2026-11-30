@@ -37,7 +37,7 @@ the Rust binary is held to in CI.
 | Training, active learning, Python sidecar, HomeKit | Not started. |
 | `/api/v2`: one settings document per camera, device controls, and the AI setup view | **Done** on the server; the dashboard does not use it yet. Any node answers for any camera in the fleet; a camera on a 1.x node is listed and says why it cannot be changed. Linux device controls have not run on a physical camera. See `V2_API.md`. |
 | Windows and macOS capture | Not started. |
-| Remaining CLI commands, service install | In progress. |
+| Command line: `cameras`, `config`, `status`, `doctor`, `tailscale`, service install and control (systemd, launchd, Scheduled Task, same names as 1.x), `migrate`, `plugins` | **Done.** The CLI file passes. Service installation is checked by the text it generates; it has not been run against a real service manager. `update`, `mcp stdio` and `app` are still to come. |
 | Updater, installers, release pipeline | Not started. |
 
 Measured on the same machine with the synthetic camera (Python 1.10 against a release build):

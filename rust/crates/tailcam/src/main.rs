@@ -3,13 +3,31 @@
 //! Command names, options and the JSON that `setup --json` prints are
 //! contract: install scripts, service units and users' muscle memory depend
 //! on them. `contract/golden/cli.json` is the command tree of the 1.x CLI.
+//!
+//! This file is the dispatch table. Each command lives in its own module.
 
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
+use tailcam_core::paths::Paths;
 
+use crate::logging::Verbosity;
+use crate::term::finish;
+
+mod config_cmd;
+mod doctor;
+mod fleet;
+mod homekit;
+mod logging;
+mod migrate;
+mod plugins_cmd;
+mod probe;
 mod run;
+mod service;
 mod setup;
+mod status;
+mod tailscale_cmd;
+mod term;
 
 #[derive(Parser)]
 #[command(
@@ -41,7 +59,7 @@ enum Command {
     /// List detected cameras when this node has the capture role.
     Cameras,
     /// Show or configure this node. Workload role changes take effect after restart.
-    Config(ConfigArgs),
+    Config(config_cmd::ConfigArgs),
     /// Print the TailCam version.
     Version,
     /// Update TailCam to the latest version and restart the service.
@@ -72,59 +90,18 @@ enum Command {
     Homekit,
     /// Tailscale integration commands.
     #[command(subcommand, arg_required_else_help = true)]
-    Tailscale(TailscaleCommand),
+    Tailscale(tailscale_cmd::TailscaleCommand),
     /// Model Context Protocol server for agents.
     #[command(subcommand, arg_required_else_help = true)]
     Mcp(McpCommand),
     /// Desktop app: menu-bar/tray icon + dashboard window.
     App(AppArgs),
-}
-
-#[derive(Args)]
-struct ConfigArgs {
-    /// Write a default config file if none exists.
-    #[arg(long)]
-    init: bool,
-    /// Set the local port.
-    #[arg(long)]
-    port: Option<u16>,
-    /// Set the tailnet HTTPS port.
-    #[arg(long = "serve-port")]
-    serve_port: Option<u16>,
-    /// Set the bind address.
-    #[arg(long)]
-    host: Option<String>,
-    /// Comma-separated roles; empty means hub.
-    #[arg(long)]
-    roles: Option<String>,
-    /// hub, camera, storage, compute, all-in-one
-    #[arg(long)]
-    preset: Option<String>,
-    /// Display name for this node.
-    #[arg(long = "node-name")]
-    node_name: Option<String>,
-    /// Reset the configuration to defaults.
-    #[arg(long)]
-    reset: bool,
-    /// Open the config file in your editor.
-    #[arg(long)]
-    edit: bool,
-}
-
-#[derive(Subcommand)]
-enum TailscaleCommand {
-    /// Expose the TailCam web UI over HTTPS within your tailnet.
-    Serve {
-        #[arg(long = "https-port")]
-        https_port: Option<u16>,
-    },
-    /// Remove TailCam's tailnet handler on its HTTPS port (leaves other apps intact).
-    ServeOff {
-        #[arg(long = "https-port")]
-        https_port: Option<u16>,
-    },
-    /// Show Tailscale status.
-    Status,
+    /// Verify on loopback that the running server is this install.
+    ///
+    /// For installers, which ran `python -m tailcam.service.readiness` in 1.x.
+    /// Not part of the 1.x command tree, so it is left out of `--help`.
+    #[command(hide = true)]
+    ServiceReadiness(service::readiness::ReadinessArgs),
 }
 
 #[derive(Subcommand)]
@@ -172,11 +149,48 @@ fn unavailable(name: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// How much library logging a one-shot command lets through to the
+/// terminal, as 1.x chose per command. `None`: the command sets up its own.
+fn verbosity(command: &Command) -> Option<Verbosity> {
+    match command {
+        Command::Setup(_)
+        | Command::Run(_)
+        | Command::Version
+        | Command::Update { .. }
+        | Command::Mcp(_)
+        | Command::App(_) => None,
+        Command::InstallService | Command::UninstallService => Some(Verbosity::FromEnv),
+        Command::Doctor => Some(Verbosity::Errors),
+        _ => Some(Verbosity::Warnings),
+    }
+}
+
+/// Whether the one-time AnyCam migration may run before this command.
+///
+/// Setup owns its preflight and migration ordering: its dry-run must never
+/// move legacy configuration, media, or the database. `migrate` does the move
+/// itself so that it can report it, and the installers' startup check only
+/// reads.
+fn migrates_first(command: &Command) -> bool {
+    !matches!(command, Command::Setup(_) | Command::Migrate | Command::ServiceReadiness(_))
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     if cli.version {
         println!("{}", tailcam_core::VERSION);
         return ExitCode::SUCCESS;
+    }
+    if let Some(command) = &cli.command {
+        if let Some(verbosity) = verbosity(command) {
+            logging::setup(verbosity);
+        }
+        if migrates_first(command) {
+            if let Err(message) = migrate::run_automatically(&Paths::from_env(), false) {
+                eprintln!("{message}");
+                return ExitCode::FAILURE;
+            }
+        }
     }
     match cli.command {
         Some(Command::Version) => {
@@ -185,24 +199,29 @@ fn main() -> ExitCode {
         }
         Some(Command::Setup(args)) => setup::command(args),
         Some(Command::Run(args)) => run::command(args),
-        Some(Command::Status) => unavailable("status"),
-        Some(Command::Doctor) => unavailable("doctor"),
-        Some(Command::Cameras) => unavailable("cameras"),
-        Some(Command::Config(_)) => unavailable("config"),
+        Some(Command::Status) => finish(status::command()),
+        Some(Command::Doctor) => finish(doctor::command()),
+        Some(Command::Cameras) => finish(status::cameras_command()),
+        Some(Command::Config(args)) => config_cmd::command(args),
         Some(Command::Update { .. }) => unavailable("update"),
-        Some(Command::InstallService) => unavailable("install-service"),
-        Some(Command::UninstallService) => unavailable("uninstall-service"),
-        Some(Command::Start) => unavailable("start"),
-        Some(Command::Stop) => unavailable("stop"),
-        Some(Command::Restart) => unavailable("restart"),
-        Some(Command::Migrate) => unavailable("migrate"),
-        Some(Command::Plugins) => unavailable("plugins"),
-        Some(Command::PluginInstall { .. }) => unavailable("plugin-install"),
-        Some(Command::PluginRemove { .. }) => unavailable("plugin-remove"),
-        Some(Command::Homekit) => unavailable("homekit"),
-        Some(Command::Tailscale(_)) => unavailable("tailscale"),
+        Some(Command::InstallService) => service::install_command(),
+        Some(Command::UninstallService) => service::uninstall_command(),
+        Some(Command::Start) => service::start_command(),
+        Some(Command::Stop) => service::stop_command(),
+        Some(Command::Restart) => service::restart_command(),
+        Some(Command::Migrate) => migrate::command(),
+        Some(Command::Plugins) => finish(plugins_cmd::list_command()),
+        Some(Command::PluginInstall { plugin_id }) => {
+            finish(plugins_cmd::install_command(&plugin_id))
+        }
+        Some(Command::PluginRemove { plugin_id }) => {
+            finish(plugins_cmd::remove_command(&plugin_id))
+        }
+        Some(Command::Homekit) => finish(homekit::command()),
+        Some(Command::Tailscale(command)) => finish(tailscale_cmd::command(command)),
         Some(Command::Mcp(_)) => unavailable("mcp"),
         Some(Command::App(_)) => unavailable("app"),
+        Some(Command::ServiceReadiness(args)) => service::readiness::command(args),
         None => ExitCode::from(2),
     }
 }
