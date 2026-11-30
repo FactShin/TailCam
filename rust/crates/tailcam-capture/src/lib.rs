@@ -13,6 +13,8 @@
 pub mod enumerate;
 pub mod frame;
 pub mod manager;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod native;
 pub mod source;
 pub mod synthetic;
 #[cfg(target_os = "linux")]

@@ -8,8 +8,13 @@ Each item says what to do, what you should see, and what to send back if you do 
 
 ## Before you start
 
-Build the binary on the machine you are testing (Rust from <https://rustup.rs>, plus `ffmpeg` on
-the PATH for recordings):
+**The easy way:** on the pull request, add the label `binaries`. About fifteen minutes later the
+run under Actions › rust-binaries has a download for Linux (x86-64 and ARM), macOS (Apple silicon
+and Intel) and Windows. Unpack it and use the `tailcam` inside wherever the steps below say
+`./target/release/tailcam`.
+
+**Or build it yourself** on the machine you are testing (Rust from <https://rustup.rs>). Either
+way you need `ffmpeg` on the PATH for recordings:
 
 ```bash
 git fetch origin claude/rust-conversion-strategy-ken81r
@@ -126,7 +131,17 @@ Only on a machine you are happy to experiment on.
 | `tailcam status`, `tailcam stop`, `tailcam start`. | Each does what it says. |
 | `tailcam uninstall-service`. | The service is gone; your data is untouched. |
 
-## 9. Windows and macOS cameras
+## 9. A camera on Windows or macOS
 
-Not built yet. The binary runs on both and serves the test camera, the dashboard and the fleet
-view; physical cameras on those two systems are still to come.
+Written but never run on a real camera, so this is as valuable as item 1.
+
+| Do | Expect |
+|---|---|
+| Start the server with a webcam attached (on a Mac, the built-in one counts). | On macOS, a prompt asking to allow camera access the first time. Allow it, then press **Re-scan** on the dashboard. |
+| Open the dashboard. | The camera is listed under its own name, online, with a live picture in the right colours. |
+| Look at **Capture** on the camera page. | "delivering MJPG" on most USB webcams; built-in Mac cameras deliver uncompressed. |
+| Look at **Picture**. | The controls the system reports. Move one; the picture changes. |
+| Record ten seconds and play it back. | A clip of the right length. |
+
+If the picture is green, purple or striped, send a snapshot and the "delivering" line: that is a
+pixel-format mix-up I can fix from that information alone.

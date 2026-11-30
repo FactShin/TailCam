@@ -244,6 +244,13 @@ pub trait CameraSource: Send {
         None
     }
 
+    /// What the open device offers, for a device that can only be asked
+    /// through the handle that is streaming from it. `None` where it can be
+    /// asked separately, or not at all.
+    fn capabilities(&mut self) -> Option<DeviceCapabilities> {
+        None
+    }
+
     /// Open the device and start it streaming. Success means frames can be
     /// read, not merely that the device opened.
     fn open(&mut self) -> bool;

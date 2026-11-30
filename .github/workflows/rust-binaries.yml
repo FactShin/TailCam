@@ -1,0 +1,99 @@
+name: rust-binaries
+
+# Release builds of the Rust binary for every platform it supports, as
+# downloadable artifacts: a build to try on real hardware without installing
+# Rust. Nothing is published: see docs/rust-port/PLAN.md, "Branching and
+# cutover".
+#
+# Two ways to start it:
+# - on a pull request, add the label `binaries` (remove and add it again for
+#   a fresh build);
+# - once this file is on the default branch, Actions > rust-binaries > Run
+#   workflow.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+# The label is part of the group so that adding some other label to the pull
+# request does not cancel a build in progress.
+concurrency:
+  group: rust-binaries-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'binaries'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An older Ubuntu on purpose: the binary then runs on any
+          # distribution with that C library or newer.
+          - { name: linux-x86_64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          # 64-bit Raspberry Pi OS and other ARM Linux.
+          - { name: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: rust-release-${{ matrix.target }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-release-${{ matrix.target }}-
+      - name: Build
+        run: cargo build --release -p tailcam --target ${{ matrix.target }}
+      - name: The binary runs and reports its version
+        # The x86_64 macOS build is made on an ARM runner and cannot run there.
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: ./target/${{ matrix.target }}/release/tailcam --version
+      - name: Package
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          package="tailcam-${version}-${{ matrix.name }}"
+          mkdir -p "dist/${package}"
+          cp ../LICENSE "dist/${package}/" 2>/dev/null || true
+          cp ../docs/rust-port/HARDWARE_CHECKLIST.md "dist/${package}/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "target/${{ matrix.target }}/release/tailcam.exe" "target/${{ matrix.target }}/release/tailcamw.exe" "dist/${package}/"
+          else
+            cp "target/${{ matrix.target }}/release/tailcam" "dist/${package}/"
+          fi
+          (cd dist && tar -czf "${package}.tar.gz" "${package}")
+          if command -v sha256sum >/dev/null; then
+            (cd dist && sha256sum "${package}.tar.gz" > "${package}.tar.gz.sha256")
+          else
+            (cd dist && shasum -a 256 "${package}.tar.gz" > "${package}.tar.gz.sha256")
+          fi
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tailcam-${{ matrix.name }}
+          path: |
+            rust/dist/*.tar.gz
+            rust/dist/*.sha256
+          retention-days: 30
+          if-no-files-found: error

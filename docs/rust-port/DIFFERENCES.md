@@ -68,3 +68,12 @@ a bug.
 | Camera page | Three fixed resolutions, and brightness and contrast on a made-up 0 to 100 scale | The sizes and rates the device lists, and its own controls with their real ranges; motion and detection settings per camera. A camera on a 1.x node keeps the older controls |
 | AI Studio overview | A status card, a test panel and a checklist | One view: where boxes and labels come from, the state of each source, the next step for anything not working, and a live check with timings |
 
+## Cameras on Windows and macOS
+
+| What | 1.10 | 2.0 |
+|---|---|---|
+| Windows backend | OpenCV over DirectShow, then Media Foundation. Cameras recorded as `dshow` | Media Foundation. Cameras recorded as `msmf`. With several cameras, the system may number them differently than DirectShow did, so camera "0" can be a different device after upgrading; names and settings follow the number |
+| Camera names on macOS | "Camera 0", "Camera 1" | The device's own name |
+| Controls on Windows and macOS | Brightness and contrast on a made-up scale | The controls the system reports, with their ranges. An automatic mode cannot be switched back on through this path yet |
+| macOS camera permission | Asked for by whichever program started Python | The executable carries its own usage description, so a background service can be granted access |
+

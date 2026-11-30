@@ -17,7 +17,8 @@ use tailcam_imaging::CameraTransform;
 
 use crate::frame::FrameBuffer;
 use crate::source::{
-    CameraDescriptor, CameraProperties, CameraSource, Delivering, FormatPreference,
+    CameraDescriptor, CameraProperties, CameraSource, Delivering, DeviceCapabilities,
+    FormatPreference,
 };
 
 const MAX_CONSECUTIVE_FAILURES: u32 = 10;
@@ -60,6 +61,9 @@ pub struct CameraState {
     pub transform: CameraTransform,
     /// The format and size the device is delivering, while it is open.
     pub delivering: Option<Delivering>,
+    /// What the device offers, as last reported by a source that can only
+    /// be asked while it is open.
+    pub capabilities: Option<Arc<DeviceCapabilities>>,
 }
 
 /// Device-level choices that outlive one open: they are applied again every
@@ -158,10 +162,14 @@ impl Shared {
             // forget them on every open.
             let controls = self.device.lock().controls.clone();
             source.apply_controls(&controls);
+            let offered = source.capabilities().map(Arc::new);
             {
                 let mut state = self.state.lock();
                 state.status = CameraStatus::Online;
                 state.delivering = source.delivering();
+                if offered.is_some() {
+                    state.capabilities = offered;
+                }
                 // A downgraded open keeps its note, so the camera page can
                 // say why the picture is smaller than asked for.
                 state.last_error = Some(source.last_error()).filter(|note| !note.is_empty());
@@ -180,8 +188,14 @@ impl Shared {
                     changed = true;
                 }
                 if changed {
-                    // Some sources change size without being reopened.
-                    self.state.lock().delivering = source.delivering();
+                    // Some sources change size without being reopened, and
+                    // a control that was set reports a new value.
+                    let offered = source.capabilities().map(Arc::new);
+                    let mut state = self.state.lock();
+                    state.delivering = source.delivering();
+                    if offered.is_some() {
+                        state.capabilities = offered;
+                    }
                 }
                 if source.needs_reopen() {
                     break; // a new frame size: open the device again with it
@@ -241,6 +255,7 @@ impl CameraWorker {
                     properties,
                     transform,
                     delivering: None,
+                    capabilities: None,
                 }),
                 device: Mutex::new(DeviceSettings::default()),
                 stop: AtomicBool::new(false),

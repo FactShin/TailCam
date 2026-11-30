@@ -36,7 +36,7 @@ the Rust binary is held to in CI.
 | MCP server | In progress. |
 | Training, active learning, Python sidecar, HomeKit | Not started. |
 | `/api/v2`: one settings document per camera, device controls, and the AI setup view | **Done**, server and dashboard. The camera page shows capture, the device's own controls, motion and detection per camera; AI Studio opens on the setup view. Any node answers for any camera in the fleet; a camera on a 1.x node is listed and says why it cannot be changed. Linux device controls have not run on a physical camera. See `V2_API.md`. |
-| Windows and macOS capture | Not started. |
+| Windows and macOS capture | Written, on the `nokhwa` library (Media Foundation and AVFoundation) behind the same interface as the Linux source: the camera's own JPEG first, formats and controls reported to the v2 API. It compiles and passes its unit tests on both systems in CI; **it has not run on a physical camera.** |
 | Command line: `cameras`, `config`, `status`, `doctor`, `tailscale`, service install and control (systemd, launchd, Scheduled Task, same names as 1.x), `migrate`, `plugins` | **Done.** The CLI file passes. Service installation is checked by the text it generates; it has not been run against a real service manager. `update`, `mcp stdio` and `app` are still to come. |
 | Updater, installers, release pipeline | Not started. |
 

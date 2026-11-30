@@ -29,7 +29,12 @@ fn physical() -> Vec<CameraDescriptor> {
     crate::v4l2::enumerate()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
+fn physical() -> Vec<CameraDescriptor> {
+    crate::native::enumerate()
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 fn physical() -> Vec<CameraDescriptor> {
     Vec::new()
 }
@@ -56,6 +61,10 @@ pub fn create_source(
     #[cfg(target_os = "linux")]
     if descriptor.backend == "v4l2" && !use_synthetic() {
         return Box::new(crate::v4l2::V4l2Source::new(descriptor, props));
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    if descriptor.backend != "synthetic" && !use_synthetic() {
+        return Box::new(crate::native::NativeSource::new(descriptor, props));
     }
     let _ = descriptor;
     Box::new(SyntheticSource::new(props.clone()))

@@ -565,13 +565,17 @@ impl CameraManager {
     /// What the camera's device offers: formats, sizes, and its controls
     /// with their present values. `None` if the device cannot be asked.
     pub fn capabilities(&self, camera_id: &str) -> Option<DeviceCapabilities> {
-        let (descriptor, controls) = {
+        let (descriptor, controls, reported) = {
             let cameras = self.cameras.lock();
             let camera = cameras.iter().find(|cam| cam.descriptor.id == camera_id)?;
-            (camera.descriptor.clone(), camera.controls.clone())
+            let reported = camera.state().and_then(|state| state.capabilities);
+            (camera.descriptor.clone(), camera.controls.clone(), reported)
         };
-        // Asking a device can take a moment: not under the lock.
+        // Asking a device can take a moment: not under the lock. A device
+        // that can only be asked through its open handle reported what it
+        // offers when it was opened.
         enumerate::capabilities(&descriptor, &controls)
+            .or_else(|| reported.map(|offered| (*offered).clone()))
     }
 
     /// Stop overriding a device control and put the device back to

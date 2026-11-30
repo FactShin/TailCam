@@ -23,3 +23,12 @@ libc.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
 uuid.workspace = true
+
+# Windows and macOS cameras go through nokhwa (Media Foundation and
+# AVFoundation). Its optional JPEG decoder is left out: frames are taken as
+# the device delivers them, and decoded by this workspace's own code.
+[target.'cfg(windows)'.dependencies]
+nokhwa = { version = "0.10.11", default-features = false, features = ["input-msmf", "camera-sync-impl"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nokhwa = { version = "0.10.11", default-features = false, features = ["input-avfoundation", "camera-sync-impl"] }
