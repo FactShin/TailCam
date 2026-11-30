@@ -10,14 +10,41 @@
   already know how to use. About a quarter of the port.
 - **Biggest traps:** almost no existing test can check a Rust server; `main` is the live update
   channel for every installed node; the database, config and fleet protocol must stay compatible.
-- **Where it stands:** Phase 0 (the contract kit) is done and changed no behaviour in `src/tailcam`.
+- **Where it stands:** see Status below. The Rust binary already works as any node of a three-node
+  fleet next to Python nodes; settings pages, analysis, agents, training and shipping remain.
 
 ## Status
 
-| Phase | State |
+Updated 2026-11-28. The gate for every row is `rust/conformance-gate.txt`: the conformance files
+the Rust binary is held to in CI.
+
+| Area | State |
 |---|---|
-| 0. Contract kit | **Done.** `contract/` and `conformance/` are in this repository. The suite passes against Python 1.10 and detects 22 of 22 deliberately broken variants. |
-| 1. Spine onward | In progress. Claude builds every phase (decision of 2026-11-28, replacing the earlier split with another tool). |
+| Contract kit | **Done.** `contract/` and `conformance/` are in this repository. The suite passes against Python 1.10 and detects 22 of 22 deliberately broken variants. |
+| Spine: config, database, router, security, identity, node management, embedded dashboard, `setup` and `run` | **Done.** Boot, security, identity and router files pass. |
+| Live video: capture pipeline, synthetic camera, V4L2, MJPEG stream, snapshots, camera settings | **Done** for the v1 API. Camera and stream files pass. V4L2 is written and unit-tested but has not run on a physical camera. |
+| Fleet: peer discovery, aggregation, reverse proxy, management relay | **Done.** |
+| Recording and snapshots, locally and delegated to a storage node | **Done.** Media file passes. |
+| Motion detection, event log, motion clips | **Done.** Events get a thumbnail, a clip, a label and an alert. |
+| Timelapse: capture, encode, smoothing, delegation, preflight | **Done.** Timelapse file passes. |
+| Three-node fleet | Passes with the Rust binary as the camera node, the storage node, the hub, or all three, next to Python 1.10 nodes. |
+| Unified storage (catalog, locations, transfers, migration) | In progress: the catalog crate exists, the routes are half wired. |
+| Notifications (Discord, Telegram, webhook) and Home Assistant over MQTT | **Done.** Request bodies and the MQTT packet sequence were compared byte for byte with what Python sends. Not yet tried against a real broker or a real Discord or Telegram. |
+| Settings pages | AI, detection, notifications and integrations **done**. Plugins and agent access wait for the CLI and MCP ports. HomeKit settings are kept, but the bridge itself is not in this build yet and says so. |
+| Analysis role (built-in detector, Ollama, detection node, inference routing) | **Done.** The built-in detector is YOLOv4-tiny from the official weights, checked against a pinned SHA-256 and run on a pure-Rust engine: no OpenCV. On sample photos it finds the same objects as OpenCV with boxes within about 1%. Trained `.pt` models wait for the Python add-on. |
+| Housekeeping loop: camera and node up/down alerts, retention cleanup, stale remote recordings, replug discovery | **Done.** |
+| MCP server | In progress. |
+| Training, active learning, Python sidecar, HomeKit | Not started. |
+| `/api/v2` per-camera settings and device controls | In progress. The capture layer is done: device controls and format choice are stored per camera and applied again on every reconnect. The routes are written and being wired. See `V2_API.md`. |
+| Windows and macOS capture | Not started. |
+| Remaining CLI commands, service install | In progress. |
+| Updater, installers, release pipeline | Not started. |
+
+Measured on the same machine with the synthetic camera (Python 1.10 against a release build):
+ready 0.9 s against 0.04 s after launch; 104 MB against 13 MB resident when idle; 16 viewers at
+480 px cost 65% of a core and reach 12 fps each, against 9% and a steady 15 fps.
+
+Deliberate differences from 1.10 are listed in [DIFFERENCES.md](DIFFERENCES.md).
 
 Read next: [HAZARDS.md](HAZARDS.md) (behaviour a port is likely to lose), [MODULE_MAP.md](MODULE_MAP.md)
 (every Python file, where it goes, in which phase), [CRAFT_ANYTHING_BRIEF.md](CRAFT_ANYTHING_BRIEF.md)

@@ -69,6 +69,8 @@ pub struct HttpError {
 #[derive(Debug)]
 pub enum ApiError {
     Http(Box<HttpError>),
+    /// A status and a complete JSON body, passed on as they are.
+    Raw(StatusCode, Value),
     /// 422 with one entry per invalid field.
     Validation(Vec<Problem>),
     /// A bug or an unexpected failure: logged, and answered without detail.
@@ -165,6 +167,7 @@ impl ApiError {
                 }
                 response
             }
+            Self::Raw(status, body) => json_status(status, &body),
             Self::Validation(problems) => {
                 json_status(StatusCode::UNPROCESSABLE_ENTITY, &json!({ "detail": problems }))
             }

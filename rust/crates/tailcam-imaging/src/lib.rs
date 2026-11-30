@@ -4,6 +4,7 @@
 //! buffers; nothing touches a device, a file or the network.
 
 pub mod jpeg;
+pub mod motion;
 pub mod ops;
 pub mod transform;
 pub mod yuv;

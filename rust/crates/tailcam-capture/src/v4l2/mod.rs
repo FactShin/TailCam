@@ -7,6 +7,7 @@
 pub mod device;
 pub mod sys;
 
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,10 @@ use bytes::Bytes;
 use tailcam_imaging::{jpeg, yuv};
 
 use crate::frame::Pixels;
-use crate::source::{CameraDescriptor, CameraProperties, CameraSource};
+use crate::source::{
+    control_key, CameraDescriptor, CameraProperties, CameraSource, ControlOption, Delivering,
+    DeviceCapabilities, DeviceControl, DeviceFormat, DeviceSize, FormatPreference,
+};
 use device::{Control, Device, Format, Mode};
 use sys::*;
 
@@ -40,10 +44,19 @@ type Attempt = (Option<u32>, Option<(u32, u32)>);
 /// Motion JPEG at the wanted size needs a tenth of the bandwidth; if even
 /// that is refused, step down to 640x480 rather than leave the camera
 /// offline.
-fn attempts(props: &CameraProperties, raw_only: bool) -> Vec<Attempt> {
+fn attempts(
+    props: &CameraProperties,
+    raw_only: bool,
+    preference: FormatPreference,
+) -> Vec<Attempt> {
     let size = (props.width > 0 && props.height > 0).then_some((props.width, props.height));
     if raw_only {
         return vec![(None, size), (None, None)];
+    }
+    if preference == FormatPreference::Raw {
+        // Uncompressed was asked for. The camera's JPEG stays as the last
+        // resort: a camera that cannot do raw at this size should still work.
+        return vec![(None, size), (Some(PIX_FMT_MJPEG), size), (None, None)];
     }
     let mut ladder = vec![(Some(PIX_FMT_MJPEG), size)];
     if size != Some((640, 480)) {
@@ -86,8 +99,11 @@ fn to_pixels(format: &Format, data: &[u8]) -> Option<Pixels> {
 pub struct V4l2Source {
     path: PathBuf,
     props: CameraProperties,
+    preference: FormatPreference,
     device: Option<Device>,
     format: Option<Format>,
+    /// The open device's controls by key: `(id, is an integer)`.
+    controls: HashMap<String, (u32, bool)>,
     last_error: String,
     reopen: bool,
 }
@@ -97,8 +113,10 @@ impl V4l2Source {
         Self {
             path: PathBuf::from(&descriptor.id),
             props: props.clone(),
+            preference: FormatPreference::default(),
             device: None,
             format: None,
+            controls: HashMap::new(),
             last_error: String::new(),
             reopen: false,
         }
@@ -149,7 +167,7 @@ impl V4l2Source {
         None
     }
 
-    fn apply_controls(&self, device: &Device) {
+    fn apply_properties(&self, device: &Device) {
         for (id, value) in [
             (CID_BRIGHTNESS, self.props.brightness),
             (CID_CONTRAST, self.props.contrast),
@@ -181,7 +199,7 @@ impl CameraSource for V4l2Source {
         self.reopen = false;
         let raw_only = std::env::var("TAILCAM_RAW_V4L2").as_deref() == Ok("1");
         let wanted = (self.props.width, self.props.height);
-        for attempt in attempts(&self.props, raw_only) {
+        for attempt in attempts(&self.props, raw_only, self.preference) {
             let Some((device, format)) = self.try_open(attempt) else { continue };
             let name = fourcc_name(format.pixelformat);
             tracing::info!(
@@ -205,7 +223,11 @@ impl CameraSource for V4l2Source {
                     format.width, format.height, wanted.0, wanted.1
                 );
             }
-            self.apply_controls(&device);
+            self.apply_properties(&device);
+            self.controls = keyed(&device.controls())
+                .into_iter()
+                .map(|(key, control)| (key, (control.id, control.kind == "integer")))
+                .collect();
             self.device = Some(device);
             self.format = Some(format);
             return true;
@@ -245,6 +267,47 @@ impl CameraSource for V4l2Source {
 
     fn needs_reopen(&self) -> bool {
         self.reopen
+    }
+
+    fn set_format_preference(&mut self, preference: FormatPreference) {
+        if preference != self.preference {
+            self.preference = preference;
+            // Only a fresh negotiation can change the pixel format.
+            self.reopen = self.device.is_some();
+        }
+    }
+
+    fn set_control(&mut self, name: &str, value: i64) -> Result<(), String> {
+        let device = self.device.as_ref().ok_or("the camera is not open")?;
+        let (id, _) = *self.controls.get(name).ok_or("this camera has no such control")?;
+        let value = i32::try_from(value).map_err(|_| "value out of range".to_string())?;
+        device.set_control(id, value).map_err(|error| error.to_string())
+    }
+
+    fn apply_controls(&mut self, controls: &BTreeMap<String, i64>) {
+        // Modes and switches before numbers: a manual exposure or white
+        // balance value is refused while its "auto" mode is still on.
+        let integer = |name: &String| self.controls.get(name).is_some_and(|(_, integer)| *integer);
+        let mut ordered: Vec<(&String, &i64)> = controls.iter().collect();
+        ordered.sort_by_key(|(name, _)| integer(name));
+        let ordered: Vec<(String, i64)> =
+            ordered.into_iter().map(|(name, value)| (name.clone(), *value)).collect();
+        for (name, value) in ordered {
+            if let Err(error) = self.set_control(&name, value) {
+                tracing::debug!(
+                    "{}: control {name}={value} not applied: {error}",
+                    self.path.display()
+                );
+            }
+        }
+    }
+
+    fn delivering(&self) -> Option<Delivering> {
+        self.format.map(|format| Delivering {
+            format: fourcc_name(format.pixelformat),
+            width: format.width,
+            height: format.height,
+        })
     }
 
     fn last_error(&self) -> String {
@@ -373,6 +436,71 @@ pub struct Probe {
     pub controls: Vec<Control>,
 }
 
+/// Controls by their key. Two controls whose labels collapse to one key are
+/// told apart by a numeric suffix, in the driver's order.
+fn keyed(controls: &[Control]) -> Vec<(String, &Control)> {
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    controls
+        .iter()
+        .map(|control| {
+            let base = control_key(&control.name);
+            let count = seen.entry(base.clone()).or_insert(0);
+            *count += 1;
+            let key = if *count == 1 { base } else { format!("{base}_{count}") };
+            (key, control)
+        })
+        .collect()
+}
+
+/// What a probed device offers, in the terms the API uses.
+pub fn describe(probe: &Probe) -> DeviceCapabilities {
+    let mut formats: Vec<DeviceFormat> = Vec::new();
+    for mode in &probe.modes {
+        let code = fourcc_name(mode.pixelformat);
+        let size = DeviceSize { width: mode.width, height: mode.height, fps: mode.rates.clone() };
+        match formats.iter_mut().find(|format| format.format == code) {
+            Some(format) => format.sizes.push(size),
+            None => formats.push(DeviceFormat {
+                format: code,
+                description: mode.description.clone(),
+                compressed: is_jpeg(mode.pixelformat),
+                sizes: vec![size],
+            }),
+        }
+    }
+    for format in &mut formats {
+        // Largest first: the order a size picker wants.
+        format.sizes.sort_by_key(|size| std::cmp::Reverse((size.width, size.height)));
+        format.sizes.dedup_by_key(|size| (size.width, size.height));
+    }
+    let controls = keyed(&probe.controls)
+        .into_iter()
+        .filter(|(_, control)| control.kind != "button")
+        .map(|(name, control)| DeviceControl {
+            name,
+            label: control.name.clone(),
+            // An integer menu chooses among numbers; to a client it is a menu.
+            kind: if control.kind == "integer_menu" { "menu" } else { control.kind }.to_string(),
+            min: i64::from(control.minimum),
+            max: i64::from(control.maximum),
+            step: i64::from(control.step.max(1)),
+            default: i64::from(control.default),
+            value: control.value.map(i64::from),
+            active: control.active,
+            read_only: control.read_only,
+            options: control
+                .menu
+                .iter()
+                .map(|(value, label)| ControlOption {
+                    value: i64::from(*value),
+                    label: label.clone(),
+                })
+                .collect(),
+        })
+        .collect();
+    DeviceCapabilities { formats, controls }
+}
+
 /// Ask a camera what it offers, without starting it. Works while the camera
 /// is streaming: these queries do not need the stream.
 pub fn probe(path: &Path) -> std::io::Result<Probe> {
@@ -398,7 +526,7 @@ mod tests {
     #[test]
     fn the_ladder_asks_for_motion_jpeg_first_and_steps_down() {
         assert_eq!(
-            attempts(&props(1280, 720), false),
+            attempts(&props(1280, 720), false, FormatPreference::Auto),
             vec![
                 (Some(PIX_FMT_MJPEG), Some((1280, 720))),
                 (Some(PIX_FMT_MJPEG), Some((640, 480))),
@@ -407,13 +535,94 @@ mod tests {
             ]
         );
         // Already at the fallback size: do not try it twice.
-        assert_eq!(attempts(&props(640, 480), false).len(), 3);
+        assert_eq!(attempts(&props(640, 480), false, FormatPreference::Auto).len(), 3);
         // No size configured: the device's own.
-        assert_eq!(attempts(&props(0, 0), false)[0], (Some(PIX_FMT_MJPEG), None));
         assert_eq!(
-            attempts(&props(1280, 720), true),
+            attempts(&props(0, 0), false, FormatPreference::Auto)[0],
+            (Some(PIX_FMT_MJPEG), None)
+        );
+        assert_eq!(
+            attempts(&props(1280, 720), true, FormatPreference::Auto),
             vec![(None, Some((1280, 720))), (None, None)]
         );
+    }
+
+    #[test]
+    fn asking_for_raw_tries_uncompressed_first_and_keeps_a_fallback() {
+        assert_eq!(
+            attempts(&props(1920, 1080), false, FormatPreference::Raw),
+            vec![
+                (None, Some((1920, 1080))),
+                (Some(PIX_FMT_MJPEG), Some((1920, 1080))),
+                (None, None),
+            ]
+        );
+    }
+
+    fn control(name: &str, kind: &'static str) -> Control {
+        Control {
+            id: 1,
+            name: name.to_string(),
+            kind,
+            minimum: 0,
+            maximum: 255,
+            step: 0,
+            default: 128,
+            value: Some(100),
+            active: true,
+            read_only: false,
+            menu: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_probe_is_described_in_api_terms() {
+        let mode = |pixelformat, description: &str, width, height| Mode {
+            pixelformat,
+            description: description.to_string(),
+            width,
+            height,
+            rates: vec![30.0, 15.0],
+        };
+        let mut exposure = control("Exposure, Auto", "menu");
+        exposure.menu =
+            vec![(1, "Manual Mode".to_string()), (3, "Aperture Priority Mode".to_string())];
+        let probe = Probe {
+            card: "Cam".into(),
+            driver: "uvcvideo".into(),
+            bus_info: "usb-1".into(),
+            modes: vec![
+                mode(PIX_FMT_MJPEG, "Motion-JPEG", 640, 480),
+                mode(PIX_FMT_YUYV, "YUYV 4:2:2", 640, 480),
+                mode(PIX_FMT_MJPEG, "Motion-JPEG", 1920, 1080),
+            ],
+            controls: vec![
+                control("Brightness", "integer"),
+                exposure,
+                control("Brightness", "integer"),
+                control("Restore Factory Settings", "button"),
+            ],
+        };
+        let described = describe(&probe);
+        assert_eq!(described.formats.len(), 2);
+        let mjpg = &described.formats[0];
+        assert_eq!((mjpg.format.as_str(), mjpg.compressed), ("MJPG", true));
+        assert_eq!(
+            mjpg.sizes.iter().map(|s| (s.width, s.height)).collect::<Vec<_>>(),
+            vec![(1920, 1080), (640, 480)]
+        );
+        assert!(!described.formats[1].compressed);
+
+        let names: Vec<&str> = described.controls.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["brightness", "exposure_auto", "brightness_2"]);
+        let exposure = &described.controls[1];
+        assert_eq!(exposure.kind, "menu");
+        assert_eq!(
+            exposure.options[1],
+            ControlOption { value: 3, label: "Aperture Priority Mode".into() }
+        );
+        // A driver that reports no step means "any whole number".
+        assert_eq!(described.controls[0].step, 1);
     }
 
     #[test]

@@ -76,8 +76,8 @@ pub fn info(ctx: &AppContext, camera: &CameraSnapshot) -> CameraInfo {
         fps: camera.fps,
         width: camera.properties.width,
         height: camera.properties.height,
-        recording: false,
-        motion_enabled: camera.motion_enabled,
+        recording: ctx.capture.is_recording(ctx, &camera.descriptor.id),
+        motion_enabled: ctx.motion_enabled(&camera.descriptor.id),
         properties: serde_json::to_value(&camera.properties).unwrap_or(Value::Null),
         transform: Transform {
             rotation: camera.transform.rotation,
@@ -121,7 +121,10 @@ pub fn counts(ctx: &AppContext) -> CameraCounts {
         online: count(CameraStatus::Online),
         offline: count(CameraStatus::Offline),
         degraded: count(CameraStatus::Degraded),
-        recording: 0,
+        recording: cameras
+            .iter()
+            .filter(|camera| ctx.capture.is_recording(ctx, &camera.descriptor.id))
+            .count(),
     }
 }
 
@@ -290,9 +293,12 @@ pub fn update(ctx: &AppContext, req: &Req) -> HandlerResult {
     if !settings.is_empty() {
         ctx.manager.update_settings(camera_id, &Value::Object(settings));
     }
-    if let Some(enabled) = motion {
-        ctx.require_role("capture")?;
-        ctx.manager.set_motion_enabled(camera_id, enabled);
+    match motion {
+        Some(true) => {
+            ctx.enable_motion(camera_id, true)?;
+        }
+        Some(false) => ctx.disable_motion(camera_id, true),
+        None => {}
     }
     Ok(reply(&info(ctx, &find(ctx, req)?)))
 }
@@ -314,6 +320,7 @@ pub fn restart(ctx: &AppContext, req: &Req) -> HandlerResult {
 /// phantom devices stay gone. "Restore hidden" brings it back.
 pub fn delete(ctx: &AppContext, req: &Req) -> HandlerResult {
     let camera_id = req.param("camera_id");
+    ctx.disable_motion(camera_id, true);
     if !ctx.manager.remove(camera_id) {
         return Err(ApiError::not_found("camera not found"));
     }
@@ -325,17 +332,38 @@ pub fn delete(ctx: &AppContext, req: &Req) -> HandlerResult {
     done("camera removed")
 }
 
-/// Bounding boxes for the camera's latest frame. Polled about every 1.5 s by
-/// each open viewer, so "detection is off" must be a cheap 200.
-pub fn detect(ctx: &AppContext, req: &Req) -> HandlerResult {
+/// `POST /api/cameras/{id}/snapshot`: save the camera's current frame.
+pub fn snapshot(ctx: &AppContext, req: &Req) -> HandlerResult {
     ctx.require_role("capture")?;
-    Ok(reply(&json!({
-        "camera_id": req.param("camera_id"),
-        "detector_active": false,
-        "model_name": null,
-        "boxes": [],
-        "note": "",
-    })))
+    ctx.require_role("storage")?;
+    let record = ctx
+        .snapshots
+        .capture(req.param("camera_id"), "manual")?
+        .ok_or_else(|| ApiError::unavailable("could not capture snapshot"))?;
+    Ok(reply(&json!({ "ok": true, "media_id": record.id })))
+}
+
+/// `POST /api/cameras/{id}/recording/start`: record this camera, here or on
+/// the configured storage node.
+pub fn start_recording(ctx: &AppContext, req: &Req) -> HandlerResult {
+    ctx.require_role("capture")?;
+    if !ctx.capture.start_recording(ctx, req.param("camera_id"), "manual")? {
+        return Err(ApiError::conflict("already recording or camera unavailable"));
+    }
+    let place = match ctx.capture.target(ctx) {
+        Some(_) => ctx.capture.configured_node(ctx),
+        None => "this device".to_string(),
+    };
+    done(&format!("recording started on {place}"))
+}
+
+/// `POST /api/cameras/{id}/recording/stop`
+pub fn stop_recording(ctx: &AppContext, req: &Req) -> HandlerResult {
+    let stopped = ctx
+        .capture
+        .stop_recording(ctx, req.param("camera_id"))?
+        .ok_or_else(|| ApiError::conflict("not recording"))?;
+    Ok(reply(&json!({ "ok": true, "media_id": stopped.media_id })))
 }
 
 #[derive(Serialize)]

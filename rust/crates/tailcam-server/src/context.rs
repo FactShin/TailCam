@@ -2,8 +2,9 @@
 //!
 //! Ported from `src/tailcam/web/context.py`.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Instant;
 
 use parking_lot::{Mutex, RwLock};
@@ -12,10 +13,17 @@ use tailcam_core::config::AppConfig;
 use tailcam_core::node::{self, NodeConfigError, RoleDisabledError, ROLE_NAMES};
 use tailcam_core::paths::Paths;
 use tailcam_fleet::{cluster, ClusterService, TailscaleClient};
+use tailcam_media::{RecordingService, SnapshotService, TimelapseService};
 use tailcam_storage::{MigrationService, StoragePeerDirectory, StorageService};
 use tailcam_store::Store;
 
+use crate::ai::AiServices;
+use crate::alerts::Alerts;
+use crate::capture::CaptureRouter;
+use crate::monitor::Monitor;
+use crate::motion::MotionWorker;
 use crate::readiness::ReadinessState;
+use crate::remote_feed::RemoteFeedRegistry;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
@@ -28,13 +36,20 @@ pub enum StartError {
 }
 
 pub struct AppContext {
-    pub paths: Paths,
+    pub paths: Arc<Paths>,
     /// The live configuration. Settings handlers change it and save; a
     /// handler that only reads takes a short read lock.
     pub config: Arc<RwLock<AppConfig>>,
     pub store: Arc<Store>,
     pub node_id: String,
-    pub manager: CameraManager,
+    pub manager: Arc<CameraManager>,
+    pub recorder: Arc<RecordingService>,
+    pub snapshots: SnapshotService,
+    pub timelapse: Arc<TimelapseService>,
+    /// Streams pulled from peers, when this node captures on their behalf.
+    pub remote_feeds: RemoteFeedRegistry,
+    /// The async runtime, for blocking code that has to make a network call.
+    pub runtime: tokio::runtime::Handle,
     /// The roles this process was started with, in canonical order. Changing
     /// `[node] roles` takes a restart; these never change while running.
     active_roles: Vec<String>,
@@ -53,6 +68,16 @@ pub struct AppContext {
     /// Serializes node-configuration saves against each other.
     pub node_config_lock: Mutex<()>,
     pub readiness: ReadinessState,
+    /// Decides whether a capture is made here or on the storage node.
+    pub capture: CaptureRouter,
+    motion_workers: Mutex<HashMap<String, MotionWorker>>,
+    /// Detection, frame labelling and the model downloads behind them.
+    pub ai: AiServices,
+    /// Notification channels and the Home Assistant publisher.
+    pub alerts: Alerts,
+    monitor: Monitor,
+    /// This context, for workers that outlive the call that starts them.
+    me: Arc<OnceLock<Weak<AppContext>>>,
 }
 
 /// The base URLs worth probing for peers: the configured list, the
@@ -92,11 +117,28 @@ impl AppContext {
         paths.ensure_dirs()?;
         let store = Arc::new(Store::open(paths.database_file())?);
         let node_id = store.node_id()?;
-        let manager =
-            CameraManager::new(store.clone(), active_roles.iter().any(|role| role == "capture"));
+        let paths = Arc::new(paths);
+        let manager = Arc::new(CameraManager::new(
+            store.clone(),
+            active_roles.iter().any(|role| role == "capture"),
+        ));
+        let recorder =
+            Arc::new(RecordingService::new(manager.clone(), store.clone(), paths.clone()));
+        let snapshots = SnapshotService::new(manager.clone(), store.clone(), paths.clone());
+        let runtime = tokio::runtime::Handle::current();
+        let remote_feeds = RemoteFeedRegistry::new(runtime.clone());
         let tailscale = Arc::new(TailscaleClient::new());
         let local_host = tailcam_fleet::resolve_local_host(&tailscale);
         let config = Arc::new(RwLock::new(config));
+        let timelapse = {
+            let config = config.clone();
+            TimelapseService::new(
+                manager.clone(),
+                store.clone(),
+                paths.clone(),
+                Arc::new(move || config.read().timelapse.clone()),
+            )
+        };
         let cluster = Arc::new(ClusterService::new(
             local_host.clone(),
             peer_candidates(config.clone(), tailscale.clone()),
@@ -110,12 +152,33 @@ impl AppContext {
             peer_candidates(config.clone(), tailscale.clone()),
             &local_host,
         )?;
+        let me = Arc::new(OnceLock::new());
+        let ai = AiServices::new(
+            &config,
+            &store,
+            &paths,
+            runtime.clone(),
+            active_roles.iter().any(|role| role == "analysis"),
+            me.clone(),
+        );
+        let alerts = Alerts::new(
+            &config,
+            &manager,
+            &local_host,
+            runtime.clone(),
+            active_roles.iter().any(|role| role == "capture"),
+        );
         Ok(Self {
             paths,
             config,
             store,
             node_id,
             manager,
+            recorder,
+            snapshots,
+            timelapse,
+            remote_feeds,
+            runtime,
             active_roles,
             local_host,
             tailscale,
@@ -127,6 +190,12 @@ impl AppContext {
             started: Instant::now(),
             node_config_lock: Mutex::new(()),
             readiness: ReadinessState::default(),
+            capture: CaptureRouter::default(),
+            motion_workers: Mutex::new(HashMap::new()),
+            ai,
+            alerts,
+            monitor: Monitor::default(),
+            me,
         })
     }
 
@@ -199,6 +268,61 @@ impl AppContext {
         })
     }
 
+    /// Share the context. Workers started later hold their own reference.
+    pub fn shared(self) -> Arc<Self> {
+        let shared = Arc::new(self);
+        let _ = shared.me.set(Arc::downgrade(&shared));
+        shared
+    }
+
+    fn arc(&self) -> Option<Arc<Self>> {
+        self.me.get().and_then(Weak::upgrade)
+    }
+
+    /// The cell that will hold this context once it is shared.
+    pub(crate) fn me_cell(&self) -> Arc<OnceLock<Weak<AppContext>>> {
+        self.me.clone()
+    }
+
+    // -- motion ----------------------------------------------------------
+    pub fn motion_enabled(&self, camera_id: &str) -> bool {
+        self.motion_workers.lock().contains_key(camera_id)
+    }
+
+    /// Start motion detection on a camera. With `persist`, remember the
+    /// choice so it is restored after a restart. False if there is no such
+    /// camera.
+    pub fn enable_motion(&self, camera_id: &str, persist: bool) -> Result<bool, RoleDisabledError> {
+        self.require_role("capture")?;
+        if persist {
+            self.manager.set_motion_enabled(camera_id, true);
+        }
+        let mut workers = self.motion_workers.lock();
+        if workers.contains_key(camera_id) {
+            return Ok(true);
+        }
+        let (Some(buffer), Some(me)) = (self.manager.get_buffer(camera_id), self.arc()) else {
+            return Ok(false);
+        };
+        match MotionWorker::start(me, camera_id, buffer) {
+            Some(worker) => {
+                workers.insert(camera_id.to_string(), worker);
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    pub fn disable_motion(&self, camera_id: &str, persist: bool) {
+        if persist {
+            self.manager.set_motion_enabled(camera_id, false);
+        }
+        let worker = self.motion_workers.lock().remove(camera_id);
+        if let Some(worker) = worker {
+            worker.stop();
+        }
+    }
+
     /// Work that must happen before the first request is served.
     pub fn startup(&self) {
         let host = tailcam_core::hostinfo::profile();
@@ -237,7 +361,29 @@ impl AppContext {
             // first poll: the dashboard only streams cameras that report online.
             self.rescan_cameras();
         }
+        // Re-arm motion detection on the cameras it was enabled for.
+        let restored = self
+            .manager
+            .motion_enabled_ids()
+            .into_iter()
+            .filter(|camera_id| matches!(self.enable_motion(camera_id, false), Ok(true)))
+            .count();
+        if restored > 0 {
+            tracing::info!("Motion detection restored on {restored} camera(s)");
+        }
+        // Fetch the detection model now rather than on the first viewer, so
+        // boxes are there when someone opens a camera. The test pattern has
+        // nothing to detect.
+        if self.has_role("analysis") && !tailcam_capture::enumerate::use_synthetic() {
+            self.ai.detector.ensure_ready();
+        }
+        // The monitor's first pass enforces retention; queued deliveries
+        // start alongside it.
         crate::routes::storage_v1::startup(self);
+        if let Some(me) = self.arc() {
+            self.monitor.start(me);
+        }
+        self.alerts.apply_homeassistant_config();
         let (auto_serve, port, serve_port) = {
             let config = self.config.read();
             (config.tailscale.auto_serve, config.server.port, config.tailscale.serve_port)
@@ -254,7 +400,18 @@ impl AppContext {
     }
 
     pub fn shutdown(&self) {
+        self.monitor.stop();
         self.storage_migration.shutdown();
+        self.alerts.shutdown();
+        let workers: Vec<MotionWorker> =
+            self.motion_workers.lock().drain().map(|(_, worker)| worker).collect();
+        for worker in workers {
+            worker.stop();
+        }
+        self.capture.stop_all(self);
+        self.timelapse.shutdown();
+        self.remote_feeds.shutdown();
+        self.ai.inference.shutdown();
         self.manager.stop_all();
         self.storage_service.close();
     }

@@ -13,6 +13,12 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use thiserror::Error;
 use uuid::Uuid;
 
+mod timelapse;
+mod training;
+
+pub use timelapse::{Patch, TimelapseAnalysisEvent, TimelapseRecord};
+pub use training::ModelRecord;
+
 const SCHEMA: &str = include_str!("schema.sql");
 
 /// Written on every start, as Python does. Nothing reads it to make a

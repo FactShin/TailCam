@@ -20,6 +20,12 @@ pub mod v4l2;
 pub mod worker;
 
 pub use frame::{Frame, FrameBuffer, FrameConsumer, Pixels};
-pub use manager::{CameraManager, CameraSnapshot, StreamDefaults, StreamOverrides, StreamSettings};
-pub use source::{CameraDescriptor, CameraProperties, CameraSource};
-pub use worker::{CameraStatus, CameraWorker};
+pub use manager::{
+    CameraManager, CameraSnapshot, DetectionOverrides, MotionOverrides, StreamDefaults,
+    StreamOverrides, StreamSettings,
+};
+pub use source::{
+    CameraDescriptor, CameraProperties, CameraSource, ControlOption, Delivering,
+    DeviceCapabilities, DeviceControl, DeviceFormat, DeviceSize, FormatPreference,
+};
+pub use worker::{CameraStatus, CameraWorker, DeviceSettings};

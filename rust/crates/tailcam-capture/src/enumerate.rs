@@ -2,7 +2,9 @@
 //!
 //! Ported from `src/tailcam/camera/enumerate.py`.
 
-use crate::source::{CameraDescriptor, CameraProperties, CameraSource};
+use std::collections::BTreeMap;
+
+use crate::source::{CameraDescriptor, CameraProperties, CameraSource, DeviceCapabilities};
 use crate::synthetic::SyntheticSource;
 
 /// `TAILCAM_SYNTHETIC=1` replaces every real camera with the test pattern.
@@ -57,4 +59,20 @@ pub fn create_source(
     }
     let _ = descriptor;
     Box::new(SyntheticSource::new(props.clone()))
+}
+
+/// What a camera's device offers: formats, sizes and controls. `controls`
+/// are the values this node has set, for a device that cannot report its
+/// own. `None` if the device cannot be asked right now.
+pub fn capabilities(
+    descriptor: &CameraDescriptor,
+    controls: &BTreeMap<String, i64>,
+) -> Option<DeviceCapabilities> {
+    #[cfg(target_os = "linux")]
+    if descriptor.backend == "v4l2" && !use_synthetic() {
+        let probe = crate::v4l2::probe(std::path::Path::new(&descriptor.id)).ok()?;
+        return Some(crate::v4l2::describe(&probe));
+    }
+    (descriptor.backend == "synthetic" || use_synthetic())
+        .then(|| crate::synthetic::capabilities(controls))
 }

@@ -83,9 +83,167 @@ impl CameraProperties {
     }
 }
 
+/// One frame size a device offers in one format.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeviceSize {
+    pub width: u32,
+    pub height: u32,
+    /// Frames per second, highest first. Empty if the driver does not say.
+    pub fps: Vec<f64>,
+}
+
+/// One pixel format a device can deliver, with the sizes it offers in it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeviceFormat {
+    /// The four-character code: `MJPG`, `YUYV`, ...
+    pub format: String,
+    pub description: String,
+    /// The camera compresses the picture itself. Small on the wire, and
+    /// passed through to viewers untouched.
+    pub compressed: bool,
+    pub sizes: Vec<DeviceSize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ControlOption {
+    pub value: i64,
+    pub label: String,
+}
+
+/// One adjustable setting of the device itself: brightness, exposure mode,
+/// focus and the like.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeviceControl {
+    /// Stable key, e.g. `white_balance_temperature_auto`.
+    pub name: String,
+    /// The device's own wording.
+    pub label: String,
+    /// `integer`, `boolean`, `menu` or `button`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub min: i64,
+    pub max: i64,
+    pub step: i64,
+    pub default: i64,
+    /// What the device reports now; `None` if it cannot be read.
+    pub value: Option<i64>,
+    /// False while another setting (an "auto" mode) holds this one.
+    pub active: bool,
+    pub read_only: bool,
+    /// For a menu: the values that can be chosen.
+    pub options: Vec<ControlOption>,
+}
+
+impl DeviceControl {
+    /// Why `value` cannot be set on this control, if it cannot.
+    pub fn refuses(&self, value: i64) -> Option<String> {
+        if self.read_only {
+            return Some("this control is read-only".to_string());
+        }
+        if self.kind == "menu" {
+            if self.options.iter().any(|option| option.value == value) {
+                return None;
+            }
+            let choices: Vec<String> =
+                self.options.iter().map(|option| option.value.to_string()).collect();
+            return Some(format!("choose one of {}", choices.join(", ")));
+        }
+        if value < self.min || value > self.max {
+            return Some(format!("must be between {} and {}", self.min, self.max));
+        }
+        if self.step > 1 && (value - self.min) % self.step != 0 {
+            return Some(format!("must be {} plus a multiple of {}", self.min, self.step));
+        }
+        None
+    }
+}
+
+/// What a device offers.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct DeviceCapabilities {
+    pub formats: Vec<DeviceFormat>,
+    pub controls: Vec<DeviceControl>,
+}
+
+/// The key a control is stored and addressed by: its label in lower case
+/// with everything else collapsed to underscores (`"Exposure, Auto"` is
+/// `exposure_auto`), the convention of `v4l2-ctl`.
+pub fn control_key(label: &str) -> String {
+    let mut key = String::with_capacity(label.len());
+    for ch in label.chars() {
+        if ch.is_ascii_alphanumeric() {
+            key.push(ch.to_ascii_lowercase());
+        } else if !key.is_empty() && !key.ends_with('_') {
+            key.push('_');
+        }
+    }
+    key.trim_end_matches('_').to_string()
+}
+
+/// Which kind of frames to ask a device for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FormatPreference {
+    /// The camera's own JPEG first (it fits several cameras on one USB bus
+    /// and reaches viewers untouched), then uncompressed.
+    #[default]
+    Auto,
+    /// Uncompressed pixels first: no compression artefacts, at the cost of
+    /// USB bandwidth, so usually a lower frame rate at large sizes.
+    Raw,
+}
+
+impl FormatPreference {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FormatPreference::Auto => "auto",
+            FormatPreference::Raw => "raw",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "auto" => Some(FormatPreference::Auto),
+            "raw" => Some(FormatPreference::Raw),
+            _ => None,
+        }
+    }
+}
+
+/// What the device is delivering right now.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Delivering {
+    pub format: String,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// One open device. Every method is called on the camera's capture thread
 /// only, so an implementation never needs its own locking.
 pub trait CameraSource: Send {
+    /// Which kind of frames to ask for. Called before `open`.
+    fn set_format_preference(&mut self, _preference: FormatPreference) {}
+
+    /// Set one device control by its key. The error says why not, in words
+    /// for a log.
+    fn set_control(&mut self, _name: &str, _value: i64) -> Result<(), String> {
+        Err("this camera has no adjustable controls".to_string())
+    }
+
+    /// Apply stored controls after `open`. Order can matter: a manual value
+    /// is refused while its "auto" mode is still on.
+    fn apply_controls(&mut self, controls: &std::collections::BTreeMap<String, i64>) {
+        for (name, value) in controls {
+            if let Err(error) = self.set_control(name, *value) {
+                tracing::debug!("control {name}={value} not applied: {error}");
+            }
+        }
+    }
+
+    /// The format and size the open device is delivering.
+    fn delivering(&self) -> Option<Delivering> {
+        None
+    }
+
     /// Open the device and start it streaming. Success means frames can be
     /// read, not merely that the device opened.
     fn open(&mut self) -> bool;
@@ -119,6 +277,46 @@ pub trait CameraSource: Send {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_keys_follow_v4l2_ctl() {
+        assert_eq!(control_key("Brightness"), "brightness");
+        assert_eq!(
+            control_key("White Balance Temperature, Auto"),
+            "white_balance_temperature_auto"
+        );
+        assert_eq!(control_key("Exposure (Absolute)"), "exposure_absolute");
+        assert_eq!(control_key("  Zoom, Absolute "), "zoom_absolute");
+    }
+
+    #[test]
+    fn controls_refuse_values_they_cannot_take() {
+        let mut control = DeviceControl {
+            name: "focus".into(),
+            label: "Focus".into(),
+            kind: "integer".into(),
+            min: 0,
+            max: 250,
+            step: 5,
+            default: 0,
+            value: Some(0),
+            active: true,
+            read_only: false,
+            options: Vec::new(),
+        };
+        assert_eq!(control.refuses(125), None);
+        assert!(control.refuses(251).unwrap().contains("between 0 and 250"));
+        assert!(control.refuses(7).unwrap().contains("multiple of 5"));
+        control.kind = "menu".into();
+        control.options = vec![
+            ControlOption { value: 1, label: "Manual".into() },
+            ControlOption { value: 3, label: "Aperture priority".into() },
+        ];
+        assert_eq!(control.refuses(3), None);
+        assert!(control.refuses(2).unwrap().contains("1, 3"));
+        control.read_only = true;
+        assert!(control.refuses(3).is_some());
+    }
 
     #[test]
     fn properties_read_what_python_wrote() {

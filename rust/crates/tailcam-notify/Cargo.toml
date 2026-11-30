@@ -1,0 +1,30 @@
+[package]
+name = "tailcam-notify"
+description = "TailCam alerts (Discord, Telegram, webhook) and the Home Assistant MQTT publisher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tailcam-core.workspace = true
+parking_lot.workspace = true
+# Declared here rather than through the workspace table: an alert with a
+# thumbnail is a multipart upload, and nothing in this crate streams a body.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "multipart"] }
+# No default features: they add a second TLS crypto backend (aws-lc). The
+# broker connection uses the rustls + ring stack reqwest already brings.
+rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }
+# Both are already in the tree through rumqttc. Named here because the TLS
+# settings for the broker are built by hand: ring as the provider, and the
+# machine's own trust store as the roots.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+axum = { workspace = true, features = ["json"] }
+bytes.workspace = true
