@@ -13,11 +13,15 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use thiserror::Error;
 use uuid::Uuid;
 
+mod label_chars;
 mod timelapse;
 mod training;
 
 pub use timelapse::{Patch, TimelapseAnalysisEvent, TimelapseRecord};
-pub use training::ModelRecord;
+pub use training::{
+    class_label_is_safe, AnnotationRecord, ModelRecord, NewAnnotation, NewModel, NewReviewItem,
+    NewRun, NewSample, ReviewItemRecord, RunPatch, RunRecord, SampleRecord, UNLABELED,
+};
 
 const SCHEMA: &str = include_str!("schema.sql");
 
@@ -72,6 +76,9 @@ pub enum StoreError {
     /// stay stable even when a database needs repair.
     #[error("the stored node identity is not a UUID: {0}")]
     BadNodeId(String),
+    /// A class label that could not safely become a directory name.
+    #[error("Class labels must be safe names of at most 64 characters")]
+    UnsafeLabel,
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
@@ -551,34 +558,6 @@ impl Store {
             [],
         )?;
         Ok(changed)
-    }
-
-    /// Non-terminal training runs whose worker is gone become errors.
-    pub fn interrupt_active_runs(&self) -> Result<usize> {
-        Ok(self.conn.lock().execute(
-            "UPDATE training_runs SET status='error'
-             WHERE status IN ('queued', 'preparing', 'training')",
-            [],
-        )?)
-    }
-
-    // -- datasets (read side; the rest arrives with the training role) -----
-    pub fn list_datasets(&self) -> Result<Vec<DatasetRecord>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn.prepare("SELECT * FROM datasets ORDER BY created_ts DESC")?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok(DatasetRecord {
-                    id: row.get("id")?,
-                    name: row.get("name")?,
-                    task: row.get("task")?,
-                    created_ts: row.get("created_ts")?,
-                    note: row.get("note")?,
-                    version: row.get("version")?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
     }
 
     // -- audit -----------------------------------------------------------
