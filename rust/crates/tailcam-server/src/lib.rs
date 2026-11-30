@@ -32,6 +32,7 @@ pub mod router;
 pub mod routes;
 pub mod security;
 pub mod spa;
+mod training;
 pub mod validate;
 
 use crate::api::{ApiError, Req, Response};

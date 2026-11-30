@@ -13,25 +13,11 @@ conformance/test_motion.py
 conformance/test_timelapse.py
 conformance/test_fleet.py
 conformance/test_storage.py
-# Training: dataset sample images.
---deselect=test_media.py::test_missing_files_are_json_404
---deselect=test_motion.py::test_motion_thumbnails_become_labelled_training_samples
 conformance/test_settings.py
+conformance/test_training.py
 conformance/test_roles.py
 conformance/test_compat.py
 conformance/test_v2.py
 conformance/test_plugins.py
 conformance/test_cli.py
 conformance/test_mcp.py
-# Datasets, models, training runs and active learning.
---deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/training]
---deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/training/runs]
---deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/datasets]
---deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/models]
---deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/active-learning]
---deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/active-learning/backends]
---deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/active-learning/finetune-backends]
---deselect=test_settings.py::test_dataset_and_model_registry_without_a_training_engine
---deselect=test_settings.py::test_active_learning_reports_missing_prerequisites
---deselect=test_roles.py::test_hub_refuses_work_with_role_disabled
---deselect=test_compat.py::test_existing_database_is_opened_in_place

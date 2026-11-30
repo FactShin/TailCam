@@ -241,13 +241,25 @@ pub fn snapshot(ctx: &AppContext, _probe: bool) -> ReadinessSnapshot {
     }
 
     if !disabled!("training", "Model training", "training") {
-        task(
-            "training",
-            "Model training",
-            "unavailable",
-            "training_dependencies_missing",
-            "Training packages missing. Install the TailCam training extra.",
-        );
+        // Whether there is an engine is all that is known without training
+        // something: a present engine is "unchecked", never "ready".
+        if ctx.training.engine().info().available {
+            task(
+                "training",
+                "Model training",
+                "unchecked",
+                "training_untested",
+                "Training packages present; GPU support and available memory untested.",
+            );
+        } else {
+            task(
+                "training",
+                "Model training",
+                "unavailable",
+                "training_dependencies_missing",
+                "Training packages missing. Install the TailCam training extra.",
+            );
+        }
     }
 
     let host = hostinfo::profile();
