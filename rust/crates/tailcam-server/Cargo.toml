@@ -11,12 +11,16 @@ tailcam-capture.workspace = true
 tailcam-core.workspace = true
 tailcam-fleet.workspace = true
 tailcam-imaging.workspace = true
+tailcam-storage = { path = "../tailcam-storage" }
 tailcam-store.workspace = true
 axum.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
 http.workspace = true
 http-body-util.workspace = true
+httpdate.workspace = true
+# The ETag of a served file is the MD5 the Python server computes for it.
+md-5 = "0.11"
 mime_guess.workspace = true
 parking_lot.workspace = true
 percent-encoding.workspace = true

@@ -12,6 +12,7 @@ use tailcam_core::config::AppConfig;
 use tailcam_core::node::{self, NodeConfigError, RoleDisabledError, ROLE_NAMES};
 use tailcam_core::paths::Paths;
 use tailcam_fleet::{cluster, ClusterService, TailscaleClient};
+use tailcam_storage::{MigrationService, StoragePeerDirectory, StorageService};
 use tailcam_store::Store;
 
 use crate::readiness::ReadinessState;
@@ -40,7 +41,12 @@ pub struct AppContext {
     /// This node's name on the fleet.
     pub local_host: String,
     pub tailscale: Arc<TailscaleClient>,
-    pub cluster: ClusterService,
+    pub cluster: Arc<ClusterService>,
+    /// Unified storage: the artifact catalog and transfers, the peers that
+    /// can hold content, and reviewed migrations between locations.
+    pub storage_service: Arc<StorageService>,
+    pub storage_peers: Arc<StoragePeerDirectory>,
+    pub storage_migration: Arc<MigrationService>,
     /// Whether `tailscale serve` is publishing this node.
     served: AtomicBool,
     pub started: Instant,
@@ -91,10 +97,19 @@ impl AppContext {
         let tailscale = Arc::new(TailscaleClient::new());
         let local_host = tailcam_fleet::resolve_local_host(&tailscale);
         let config = Arc::new(RwLock::new(config));
-        let cluster = ClusterService::new(
+        let cluster = Arc::new(ClusterService::new(
             local_host.clone(),
             peer_candidates(config.clone(), tailscale.clone()),
-        );
+        ));
+        let storage = crate::routes::storage_v1::build(
+            &config,
+            &store,
+            &node_id,
+            active_roles.iter().any(|role| role == "storage"),
+            &cluster,
+            peer_candidates(config.clone(), tailscale.clone()),
+            &local_host,
+        )?;
         Ok(Self {
             paths,
             config,
@@ -105,6 +120,9 @@ impl AppContext {
             local_host,
             tailscale,
             cluster,
+            storage_service: storage.service,
+            storage_peers: storage.peers,
+            storage_migration: storage.migration,
             served: AtomicBool::new(false),
             started: Instant::now(),
             node_config_lock: Mutex::new(()),
@@ -219,6 +237,7 @@ impl AppContext {
             // first poll: the dashboard only streams cameras that report online.
             self.rescan_cameras();
         }
+        crate::routes::storage_v1::startup(self);
         let (auto_serve, port, serve_port) = {
             let config = self.config.read();
             (config.tailscale.auto_serve, config.server.port, config.tailscale.serve_port)
@@ -235,6 +254,8 @@ impl AppContext {
     }
 
     pub fn shutdown(&self) {
+        self.storage_migration.shutdown();
         self.manager.stop_all();
+        self.storage_service.close();
     }
 }

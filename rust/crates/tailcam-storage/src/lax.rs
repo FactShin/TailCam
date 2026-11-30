@@ -294,7 +294,7 @@ impl<'a> Fields<'a> {
 
 /// `repr(float)`: shortest digits that round-trip, fixed notation between
 /// 1e-4 and 1e16, otherwise an exponent of at least two digits.
-pub(crate) fn py_float_repr(value: f64) -> String {
+pub fn py_float_repr(value: f64) -> String {
     if value.is_nan() {
         return "nan".to_string();
     }
