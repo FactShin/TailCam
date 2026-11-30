@@ -8,12 +8,14 @@
 //! ([`python`]). Nothing here starts unless one of those features is used.
 
 pub mod homekit;
+pub mod ml;
 pub mod package;
 pub mod plugins;
 pub mod python;
 pub mod service;
 
 pub use homekit::HomeKit;
+pub use ml::Ml;
 pub use plugins::{HostInputs, PluginHost, Summary};
 pub use python::Python;
 pub use service::{AddonError, Launch, Launcher, Service};
@@ -50,13 +52,14 @@ pub fn paths_env(paths: &Paths) -> (String, String) {
 /// How to start a service: find a Python, write the package out, and pass
 /// the server's locations along. `system` allows a Python from the path.
 pub fn launcher(paths: Arc<Paths>, system: bool) -> Launcher {
-    Box::new(move || {
+    Arc::new(move || {
         let python = python::find(paths.data_dir(), system)?;
         let package = package::ensure(&package_dir(paths.data_dir()))
             .map_err(|err| format!("could not write the add-on's files: {err}"))?;
         Ok(Launch {
             python: python.path,
             package,
+            cwd: package_dir(paths.data_dir()).join("work"),
             env: vec![
                 paths_env(&paths),
                 ("TAILCAM_VERSION".to_string(), tailcam_core::VERSION.to_string()),

@@ -6,7 +6,7 @@
 //! [`BridgePlan`]; this module keeps the service running to that plan,
 //! starting it again with the same plan if the child process ever dies.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -122,15 +122,15 @@ struct State {
 
 pub struct HomeKit {
     service: Arc<Service>,
-    data_dir: PathBuf,
+    launcher: Launcher,
     state: Mutex<State>,
 }
 
 impl HomeKit {
-    pub fn new(launcher: Launcher, data_dir: &Path) -> Arc<Self> {
+    pub fn new(launcher: Launcher) -> Arc<Self> {
         Arc::new(Self {
-            service: Service::new("homekit", launcher, Arc::new(|_, _| {})),
-            data_dir: data_dir.to_path_buf(),
+            service: Service::new("homekit", launcher.clone(), Arc::new(|_, _| {})),
+            launcher,
             state: Mutex::new(State::default()),
         })
     }
@@ -144,8 +144,9 @@ impl HomeKit {
                 return answer;
             }
         }
-        let answer = python::find(&self.data_dir, true)
-            .map(|python| !python::importable(&python.path, &["pyhap"]).is_empty())
+        // Asked of the very Python the bridge would be started with.
+        let answer = (self.launcher)()
+            .map(|launch| !python::importable(&launch.python, &["pyhap"]).is_empty())
             .unwrap_or(false);
         state.available = Some((Instant::now(), answer));
         answer
@@ -247,6 +248,7 @@ impl HomeKit {
 mod tests {
     use super::*;
     use crate::service::tests::{launch, scratch};
+    use std::path::Path;
 
     #[test]
     fn the_stream_command_is_the_one_1x_gave_hap_python() {
@@ -300,7 +302,7 @@ mod tests {
     fn a_bridge_nobody_asked_for_is_not_running_and_starts_nothing() {
         let dir = scratch("homekit-idle");
         let Some(launch) = launch(&dir) else { return };
-        let homekit = HomeKit::new(Box::new(move || Ok(launch.clone())), &dir);
+        let homekit = HomeKit::new(Arc::new(move || Ok(launch.clone())));
         assert_eq!(homekit.status(), BridgeStatus::default());
         homekit.keep_running();
         assert!(!homekit.wanted());
@@ -313,7 +315,7 @@ mod tests {
         let dir = scratch("homekit-missing");
         let Some(launch) = launch(&dir) else { return };
         let has_library = !python::importable(&launch.python, &["pyhap"]).is_empty();
-        let homekit = HomeKit::new(Box::new(move || Ok(launch.clone())), &dir);
+        let homekit = HomeKit::new(Arc::new(move || Ok(launch.clone())));
         if has_library {
             // This machine could really run a bridge; binding ports and
             // announcing one is not something a unit test should do.

@@ -8,7 +8,7 @@ import sys
 
 from tailcam_addon.rpc import Server
 
-SERVICES = ("plugins", "homekit")
+SERVICES = ("plugins", "homekit", "ml")
 
 
 def main(argv: list[str]) -> int:
@@ -32,6 +32,10 @@ def main(argv: list[str]) -> int:
         from tailcam_addon import homekit_service
 
         homekit_service.register(server)
+    elif name == "ml":
+        from tailcam_addon import ml_service
+
+        ml_service.register(server)
     server.serve()
     return 0
 

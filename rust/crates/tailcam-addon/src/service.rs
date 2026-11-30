@@ -31,11 +31,15 @@ pub struct Launch {
     pub package: PathBuf,
     /// Extra environment for the child.
     pub env: Vec<(String, String)>,
+    /// The folder the child runs in. Libraries drop files where they stand
+    /// (Ultralytics downloads base weights there), so it must not be
+    /// wherever the server happened to be started.
+    pub cwd: PathBuf,
 }
 
 /// Works out how to start the service, each time it is started: the Python
 /// it needs may have been installed since the last attempt.
-pub type Launcher = Box<dyn Fn() -> Result<Launch, String> + Send + Sync>;
+pub type Launcher = Arc<dyn Fn() -> Result<Launch, String> + Send + Sync>;
 
 /// Receives the notifications a service sends (progress, for example).
 pub type Notified = Arc<dyn Fn(&str, &Value) + Send + Sync>;
@@ -210,8 +214,11 @@ impl Service {
             module_path.extend(std::env::split_paths(&existing));
         }
         let module_path = std::env::join_paths(module_path).map_err(|err| err.to_string())?;
+        std::fs::create_dir_all(&launch.cwd)
+            .map_err(|err| format!("could not create {}: {err}", launch.cwd.display()))?;
         command
             .args(["-u", "-m", "tailcam_addon", self.name])
+            .current_dir(&launch.cwd)
             .env("PYTHONPATH", module_path)
             // Log lines may hold any text; never let the console's code page
             // turn one into a crash.
@@ -400,12 +407,12 @@ pub(crate) mod tests {
     pub(crate) fn launch(dir: &std::path::Path) -> Option<Launch> {
         let python = python::find(dir, true).ok()?;
         let package = package::ensure(&dir.join("addon")).unwrap();
-        Some(Launch { python: python.path, package, env: Vec::new() })
+        Some(Launch { python: python.path, package, env: Vec::new(), cwd: dir.join("work") })
     }
 
     fn service(dir: &std::path::Path) -> Option<Arc<Service>> {
         let launch = launch(dir)?;
-        Some(Service::new("plugins", Box::new(move || Ok(launch.clone())), Arc::new(|_, _| {})))
+        Some(Service::new("plugins", Arc::new(move || Ok(launch.clone())), Arc::new(|_, _| {})))
     }
 
     const WAIT: Duration = Duration::from_secs(30);
@@ -480,7 +487,7 @@ pub(crate) mod tests {
     fn a_service_that_cannot_start_says_why_and_backs_off() {
         let service = Service::new(
             "plugins",
-            Box::new(|| Err("The Python add-on is not installed.".to_string())),
+            Arc::new(|| Err("The Python add-on is not installed.".to_string())),
             Arc::new(|_, _| {}),
         );
         let first = service.call("ping", json!({}), WAIT).unwrap_err();

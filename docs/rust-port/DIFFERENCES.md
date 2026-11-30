@@ -141,3 +141,16 @@ the edges:
 | `tailcam update` when GitHub cannot be reached | Says so | Says so, with the reason |
 | Trusted certificate authorities | The system's (through Python) | The system's, including `SSL_CERT_FILE`, plus a bundled set so a machine with no certificate store still works |
 
+
+## Installing and upgrading
+
+| What | 1.10 | 2.0 |
+|---|---|---|
+| What the installer installs | A Python environment with TailCam and its libraries in it | One program in `~/.local/bin` (or `%LOCALAPPDATA%\TailCam\bin`), checked against the release's `SHA256SUMS` before anything is changed |
+| System libraries | OpenCV's and numpy's, installed with apt | None. Capture nodes still want `ffmpeg` |
+| An upgrade that fails | The previous environment is restored | The previous program is put back and its service registered again |
+| The 1.x Python environment after upgrading | Is the install | Left where it is. The server does not need it; the Python add-on uses it, so HomeKit, training and third-party plugins carry on without reinstalling |
+| Optional features (`tailcam[homekit]`, `[training]`, ...) | pip extras in the server's environment | `tailcam addon install homekit` (and `training`, `activelearning`, `florence2`, `qwen-vl`, `plugins`), into a private environment under the data directory |
+| Container image | Python runtime with OpenCV | No Python. Same entrypoint, same volumes, same environment variables |
+| The manual inside the dashboard | Describes pip and virtual environments | On a 2.x server: the native install, the upgrade from 1.x and the Python add-on. On a 1.x server: unchanged |
+| Desktop app (`tailcam app`) | Tray icon and dashboard window (pywebview, pystray) | Not in this build yet; the command says so |

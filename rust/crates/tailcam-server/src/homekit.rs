@@ -47,9 +47,10 @@ pub fn generate_pin() -> String {
 
 /// The bridge's handle. Making it starts nothing.
 fn bridge(ctx: &AppContext) -> Arc<HomeKit> {
-    let made = ctx.alerts.homekit.get_or_init(|| {
-        HomeKit::new(tailcam_addon::launcher(ctx.paths.clone(), true), ctx.paths.data_dir())
-    });
+    let made = ctx
+        .alerts
+        .homekit
+        .get_or_init(|| HomeKit::new(tailcam_addon::launcher(ctx.paths.clone(), true)));
     made.clone()
 }
 

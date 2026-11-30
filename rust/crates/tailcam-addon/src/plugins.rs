@@ -505,7 +505,7 @@ def tailcam_plugin_info():
         }));
         let read = inputs.clone();
         let host = PluginHost::new(
-            Box::new(move || Ok(launch.clone())),
+            Arc::new(move || Ok(launch.clone())),
             Arc::new(move || read.lock().clone()),
         );
         Some(Rig { dir, host, inputs })

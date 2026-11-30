@@ -12,7 +12,6 @@ sandbox; that has not changed from 1.x.
 
 from __future__ import annotations
 
-import base64
 import dataclasses
 import importlib.util
 import logging
@@ -25,6 +24,7 @@ from tailcam.ai.analyzer import Analysis
 from tailcam.notify.service import NotificationEvent
 from tailcam.plugins import sdk
 from tailcam.plugins.hookspecs import HOOKS, IMPL_ATTRIBUTE, PROJECT, MotionEventData
+from tailcam_addon.frames import decode
 from tailcam_addon.rpc import RpcError, Server
 
 log = logging.getLogger("tailcam.plugins")
@@ -143,39 +143,6 @@ def _namespace(value: Any) -> SimpleNamespace:
     """A settings table as an object with attributes, which is how plugins
     read ``config.enabled`` and the like."""
     return SimpleNamespace(**value) if isinstance(value, dict) else SimpleNamespace()
-
-
-def _decode(image_b64: str) -> Any:
-    """The JPEG as the BGR array 1.x handed to analyzers."""
-    data = base64.b64decode(image_b64)
-    try:
-        import numpy
-    except ImportError as error:
-        raise RpcError(
-            "this analyzer plugin needs numpy in the add-on's Python "
-            "(run: tailcam addon install plugins)"
-        ) from error
-    try:
-        import cv2
-
-        image = cv2.imdecode(numpy.frombuffer(data, dtype=numpy.uint8), cv2.IMREAD_COLOR)
-        if image is None:
-            raise RpcError("the frame could not be decoded")
-        return image
-    except ImportError:
-        pass
-    try:
-        import io
-
-        from PIL import Image
-
-        rgb = numpy.asarray(Image.open(io.BytesIO(data)).convert("RGB"))
-        return rgb[:, :, ::-1].copy()
-    except ImportError as error:
-        raise RpcError(
-            "this analyzer plugin needs opencv-python-headless (or Pillow) in the add-on's "
-            "Python (run: tailcam addon install plugins)"
-        ) from error
 
 
 class Host:
@@ -336,7 +303,7 @@ class Host:
         config.__dict__.update(settings)
         if not getattr(analyzer, "enabled", True):
             return None
-        result = analyzer.analyze(_decode(str(params.get("image") or "")))
+        result = analyzer.analyze(decode(str(params.get("image") or ""), "this analyzer plugin"))
         if result is None:
             return None
         if not isinstance(result, Analysis):
