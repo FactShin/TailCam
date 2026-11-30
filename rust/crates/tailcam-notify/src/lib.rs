@@ -14,6 +14,7 @@
 pub mod channels;
 pub mod homeassistant;
 pub mod integrations;
+pub mod plugins;
 mod pytext;
 pub mod service;
 
@@ -29,6 +30,7 @@ pub use integrations::{
     local_ip, mjpeg_url, public_base_url, selected_cameras, slugify, snapshot_url, CameraRef,
     CameraSummary,
 };
+pub use plugins::{EventLogger, NtfyChannel, PluginSettings, SlackChannel};
 pub use service::{
     send_discord, send_telegram, send_webhook, JsonMap, MotionEventData, NotificationEvent,
     NotificationService, NotificationsConfigGetter, SendError, TestOutcome,

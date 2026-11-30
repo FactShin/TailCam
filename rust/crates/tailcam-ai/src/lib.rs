@@ -9,14 +9,16 @@ pub mod detector;
 pub mod engine;
 pub mod http;
 mod onnx;
+pub mod openai;
 pub mod pull;
 pub mod remote;
 pub mod router;
 pub mod yolo;
 
-pub use analyzer::OllamaAnalyzer;
+pub use analyzer::{OllamaAnalyzer, OpenAiSettings};
 pub use detector::{BuiltinDetector, DetectorStatus};
 pub use http::Http;
+pub use openai::OpenAiEndpoint;
 pub use pull::{ModelPuller, PullState};
 pub use remote::{RemoteDetector, RemoteStatus};
 pub use router::{

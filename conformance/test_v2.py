@@ -222,6 +222,7 @@ def test_the_ai_view_says_what_runs_and_what_to_do(node: Node, camera: str) -> N
     assert builtin["state"] == "off" and "Turn on object detection" in builtin["next_step"]
     ollama = view["sources"]["ollama"]
     assert ollama["state"] == "off" and "ollama.com" in ollama["next_step"]
+    assert ollama["provider"] == "ollama"
     assert view["sources"]["model"]["state"] == "none"
     assert view["sources"]["node"]["state"] == "off"
     listed = view["cameras"]

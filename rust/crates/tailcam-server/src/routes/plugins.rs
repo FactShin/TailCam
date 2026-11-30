@@ -2,16 +2,26 @@
 //! `/api/plugins...`.
 //!
 //! Ported from `src/tailcam/web/routes_api.py`. Drop-in plugins are Python
-//! files. This build installs, lists, enables and removes them with the same
-//! checks as 1.x, but does not run them: that is the job of the Python
-//! plugin host, and until it is there the responses say so.
+//! files, installed, listed, enabled and removed with the same checks as
+//! 1.x. The four published ones (ntfy, Slack, the motion event log and the
+//! OpenAI-compatible analyzer) are part of this binary: while the published
+//! file is installed and enabled, the built-in code does its job, with the
+//! same settings. Any other plugin is Python that this build cannot run; it
+//! is kept on disk for the Python add-on, and the responses say so.
 
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
+use std::sync::Arc;
+
+use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Value};
-use tailcam_core::plugins::{self, DropIn, MarketPlugin};
-use tailcam_notify::{builtin_channels, plugin_info};
+use tailcam_ai::OpenAiEndpoint;
+use tailcam_core::plugins::{self, DropIn, MarketPlugin, Native};
+use tailcam_notify::plugins::setting;
+use tailcam_notify::{
+    builtin_channels, plugin_info, EventLogger, NotificationChannel, NtfyChannel, PluginSettings,
+    SlackChannel,
+};
 
 use crate::api::{json as reply, ApiError, HandlerResult, Req};
 use crate::context::AppContext;
@@ -20,8 +30,9 @@ use crate::validate::{text, Fields, Problems};
 /// Fetch the registry index again at most this often.
 const CACHE_TTL: Duration = Duration::from_secs(600);
 
-const NOT_RUN: &str = "This build installs and lists Python plugins but does not run them yet. \
-                       The files are kept for the Python plugin host.";
+/// Why a plugin that is installed and enabled is not running.
+const NEEDS_PYTHON: &str = "a Python plugin, which needs the Python add-on to run. That add-on \
+                            is not part of this build yet; the file is kept for it";
 
 #[derive(Default)]
 struct Cache {
@@ -30,13 +41,93 @@ struct Cache {
     error: String,
 }
 
-/// The registry as last fetched.
+/// The registry as last fetched, and which installed plugins this build is
+/// running.
 #[derive(Default)]
 pub struct Market {
     cache: Mutex<Cache>,
+    active: RwLock<Vec<&'static Native>>,
+}
+
+/// `[plugins.settings.<name>]` as it is right now, so a saved setting takes
+/// effect on the next alert.
+fn settings(ctx: &AppContext) -> PluginSettings {
+    let config = ctx.config.clone();
+    Arc::new(move |name| match config.read().plugins.settings.get(name) {
+        Some(toml::Value::Table(table)) => table.clone(),
+        _ => toml::Table::new(),
+    })
+}
+
+/// The OpenAI-compatible endpoint from `[plugins.settings.openai_analyzer]`.
+fn openai_endpoint(table: &toml::Table) -> OpenAiEndpoint {
+    let or = |value: String, fallback: &str| {
+        if value.is_empty() {
+            fallback.to_string()
+        } else {
+            value
+        }
+    };
+    let defaults = OpenAiEndpoint::default();
+    OpenAiEndpoint {
+        base_url: or(setting(table, "base_url"), &defaults.base_url),
+        api_key: setting(table, "api_key"),
+        model: or(setting(table, "model"), &defaults.model),
+        timeout: setting(table, "timeout")
+            .trim()
+            .parse()
+            .ok()
+            .filter(|seconds: &f64| seconds.is_finite() && *seconds > 0.0)
+            .unwrap_or(defaults.timeout),
+    }
+}
+
+/// Look at the plugin folder and switch the built-in plugins to match:
+/// alert channels, the motion event log and the extra analyzer provider. Run
+/// at startup and after every install, removal, toggle or reload. Nothing
+/// needs a restart.
+pub fn apply(ctx: &AppContext) {
+    let (load, disabled) = {
+        let config = ctx.config.read();
+        (config.plugins.load_dropins, config.plugins.disabled.clone())
+    };
+    let active =
+        if load { plugins::native_active(&ctx.paths.plugins_dir(), &disabled) } else { Vec::new() };
+    let has = |id: &str| active.iter().any(|native| native.id == id);
+    let settings = settings(ctx);
+    // Plugins come before the built-in channels, last file first, which is
+    // the order 1.x called them in.
+    let mut channels: Vec<Arc<dyn NotificationChannel>> = Vec::new();
+    if has("slack_notifier") {
+        channels.push(Arc::new(SlackChannel::new(settings.clone())));
+    }
+    if has("ntfy_notifier") {
+        channels.push(Arc::new(NtfyChannel::new(settings.clone())));
+    }
+    channels.extend(builtin_channels());
+    ctx.alerts.notifications.set_channels(channels);
+    ctx.alerts.set_event_log(
+        has("event_logger").then(|| EventLogger::new(settings.clone(), ctx.paths.data_dir())),
+    );
+    ctx.ai.analyzer.set_openai(has("openai_analyzer").then(|| {
+        let settings = settings.clone();
+        Arc::new(move || openai_endpoint(&settings("openai_analyzer")))
+            as tailcam_ai::OpenAiSettings
+    }));
+    let mut running = ctx.market.active.write();
+    if *running != active {
+        let names: Vec<&str> = active.iter().map(|native| native.id).collect();
+        tracing::info!("built-in plugins running: [{}]", names.join(", "));
+    }
+    *running = active;
 }
 
 impl Market {
+    /// The installed plugins this build is running, in file order.
+    pub fn active(&self) -> Vec<&'static Native> {
+        self.active.read().clone()
+    }
+
     /// The curated registry: `(plugins, error)`. A failed fetch returns the
     /// stale list, if there is one, with the error: the dashboard shows both.
     fn catalog(&self, ctx: &AppContext, force: bool) -> (Vec<MarketPlugin>, String) {
@@ -103,40 +194,77 @@ fn installed(ctx: &AppContext, catalog: &[MarketPlugin]) -> Vec<DropIn> {
     plugins::dropins(&ctx.paths.plugins_dir(), &disabled, catalog)
 }
 
-/// Why installed plugins are not running, when some would be.
-fn load_notes(ctx: &AppContext, installed: &[DropIn]) -> Vec<&'static str> {
-    let wanted = ctx.config.read().plugins.load_dropins && installed.iter().any(|p| p.enabled);
-    if wanted {
-        vec![NOT_RUN]
-    } else {
-        Vec::new()
+/// One line for each plugin that is installed and enabled but not running.
+fn load_notes(ctx: &AppContext, installed: &[DropIn]) -> Vec<String> {
+    if !ctx.config.read().plugins.load_dropins {
+        return Vec::new();
     }
+    let active = ctx.market.active();
+    installed
+        .iter()
+        .filter(|dropin| dropin.enabled && !active.iter().any(|native| native.id == dropin.id))
+        .map(|dropin| format!("{}: {NEEDS_PYTHON}", dropin.file))
+        .collect()
 }
 
-/// `GET /api/plugins`: what is built in, and the providers and channels it
-/// contributes.
+/// `GET /api/plugins`: what is running, and the providers and channels it
+/// contributes. Plugins are listed before what is built in, last file first,
+/// as 1.x listed them.
 pub fn info(ctx: &AppContext, _req: &Req) -> HandlerResult {
-    let mut entries = vec![json!({
+    let active = ctx.market.active();
+    let has = |id: &str| active.iter().any(|native| native.id == id);
+    let mut entries: Vec<Value> = active
+        .iter()
+        .rev()
+        .map(|native| {
+            json!({
+                "id": native.id,
+                "name": native.name,
+                "kind": native.kind,
+                "description": native.description,
+                "version": native.version,
+                "builtin": false,
+            })
+        })
+        .collect();
+    entries.extend(plugin_info().iter().map(|plugin| json!(plugin)));
+    entries.push(json!({
         "id": "builtin-ollama",
         "name": "Ollama analyzer",
         "kind": "ai",
         "description": "Local vision-model motion analysis via Ollama.",
         "version": "",
         "builtin": true,
-    })];
-    entries.extend(plugin_info().iter().map(|plugin| json!(plugin)));
-    let channels: Vec<Value> = builtin_channels()
-        .iter()
-        .map(|channel| json!({ "id": channel.id(), "name": channel.name() }))
-        .collect();
+    }));
+    let mut providers = Vec::new();
+    if has("openai_analyzer") {
+        providers.push(json!({
+            "id": "openai",
+            "name": "OpenAI-compatible",
+            "description": "Any OpenAI-compatible /v1 vision endpoint (cloud or local).",
+        }));
+    }
+    providers.push(json!({
+        "id": "ollama",
+        "name": "Ollama (local AI)",
+        "description": "Local vision-model motion analysis via Ollama (moondream, llava, …).",
+    }));
+    let mut channels = Vec::new();
+    if has("slack_notifier") {
+        channels.push(json!({ "id": "slack", "name": "Slack" }));
+    }
+    if has("ntfy_notifier") {
+        channels.push(json!({ "id": "ntfy", "name": "ntfy" }));
+    }
+    channels.extend(
+        builtin_channels()
+            .iter()
+            .map(|channel| json!({ "id": channel.id(), "name": channel.name() })),
+    );
     let dropins = installed(ctx, &[]);
     Ok(reply(&json!({
         "plugins": entries,
-        "analyzer_providers": [{
-            "id": "ollama",
-            "name": "Ollama (local AI)",
-            "description": "Local vision-model motion analysis via Ollama (moondream, llava, …).",
-        }],
+        "analyzer_providers": providers,
         "notification_channels": channels,
         "active_provider": ctx.config.read().ai.provider,
         "errors": load_notes(ctx, &dropins),
@@ -146,6 +274,7 @@ pub fn info(ctx: &AppContext, _req: &Req) -> HandlerResult {
 fn market_info(ctx: &AppContext, force: bool) -> Value {
     let (catalog, error) = ctx.market.catalog(ctx, force);
     let dropins = installed(ctx, &catalog);
+    let active = ctx.market.active();
     let market: Vec<Value> = catalog
         .iter()
         .map(|plugin| {
@@ -175,8 +304,8 @@ fn market_info(ctx: &AppContext, force: bool) -> Value {
                 "source": dropin.source,
                 "market_id": dropin.market_id,
                 "enabled": dropin.enabled,
-                // Nothing is loaded: this build does not run Python plugins.
-                "loaded": false,
+                // Running means one of the built-in ones; see `apply`.
+                "loaded": dropin.enabled && active.iter().any(|native| native.id == dropin.id),
                 "update_available": dropin.update_available,
             })
         })
@@ -212,6 +341,7 @@ pub fn install(ctx: &AppContext, req: &Req) -> HandlerResult {
         // With no registry to look in, the reason it is missing is the answer.
         |reason| ApiError::bad_request(if error.is_empty() { reason } else { error }),
     )?;
+    apply(ctx);
     Ok(reply(&market_info(ctx, false)))
 }
 
@@ -230,6 +360,7 @@ pub fn uninstall(ctx: &AppContext, req: &Req) -> HandlerResult {
             config.save().map_err(ApiError::internal)?;
         }
     }
+    apply(ctx);
     Ok(reply(&market_info(ctx, false)))
 }
 
@@ -251,10 +382,12 @@ pub fn toggle(ctx: &AppContext, req: &Req) -> HandlerResult {
         }
         config.save().map_err(ApiError::internal)?;
     }
+    apply(ctx);
     Ok(reply(&market_info(ctx, false)))
 }
 
 /// `POST /api/plugins/reload`: look at the drop-in folder again.
 pub fn reload(ctx: &AppContext, _req: &Req) -> HandlerResult {
+    apply(ctx);
     Ok(reply(&market_info(ctx, false)))
 }

@@ -52,6 +52,17 @@ a bug.
 | `POST /api/detect-image` body | Anything OpenCV could read | JPEG | TailCam nodes only send JPEG; another format answers 400 |
 | A model deselected after it failed to load | `/api/ai` kept showing the old failure | The message is cleared | Nothing is selected, so there is nothing to explain |
 
+## Plugins
+
+| What | 1.10 | 2.0 | Why |
+|---|---|---|---|
+| The four published plugins (ntfy, Slack, motion event log, OpenAI-compatible analyzer) | Python files loaded into the server | Part of the binary. Installing, disabling and removing the file from the Plugins page works as before and is still what switches each one on; the same `[plugins.settings.*]` tables configure them | No Python needed for anything in the marketplace today |
+| Which file counts | Whatever is in the plugins folder is run | Only a file that is byte for byte a published release is stood in for. An edited copy, or any other plugin, is listed with a note that it needs the Python add-on, and is not run | A changed file is someone's own code, and this build cannot run Python. Saying so beats silently running something else |
+| ntfy alerts | Any alert whose title has a character outside ASCII was dropped: the HTTP client refused the header. Every motion, camera and node alert has a "·" in its title, so only the test message ever arrived | All alerts are sent, with the title as UTF-8 | A bug in the plugin; fixed |
+| A plugin channel that fails | Logged, and reported as sent. A test alert always said it worked | Reported as failed, like the built-in channels | A test button has to tell the truth |
+| Switching to the OpenAI-compatible provider | Needed a restart | Takes effect on the next event | The provider is read when it is used |
+| Reply from the OpenAI-compatible endpoint that is JSON but not an object | Unhandled error in the motion worker | Treated as no answer | |
+
 ## Settings
 
 | What | 1.10 | 2.0 |

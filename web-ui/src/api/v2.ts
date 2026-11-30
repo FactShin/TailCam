@@ -98,7 +98,7 @@ export interface AiSetup {
   sources: {
     builtin: AiSource & { enabled: boolean; engine: string; model: string; progress: number; detail: string; error: string; confidence: number; classes: string[] };
     node: AiSource & { configured: string; base_url: string; error: string };
-    ollama: AiSource & { enabled: boolean; base_url: string; model: string; model_present: boolean; installed: string[] };
+    ollama: AiSource & { provider?: "ollama" | "openai"; enabled: boolean; base_url: string; model: string; model_present: boolean; installed: string[] };
     model: AiSource & { selected_id: number | null; name: string; task: string };
   };
   cameras: {

@@ -317,7 +317,7 @@ impl NotificationService {
     }
 }
 
-fn unix_now() -> f64 {
+pub(crate) fn unix_now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_secs_f64())
 }
 
@@ -471,7 +471,7 @@ async fn read_image(path: Option<&Path>) -> Option<Vec<u8>> {
     tokio::fs::read(path).await.ok().filter(|bytes| !bytes.is_empty())
 }
 
-fn http_client() -> Result<reqwest::Client, SendError> {
+pub(crate) fn http_client() -> Result<reqwest::Client, SendError> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
@@ -496,7 +496,9 @@ fn http_client() -> Result<reqwest::Client, SendError> {
 }
 
 /// Read the answer to the end, then accept only 2xx.
-async fn finish(sent: Result<reqwest::Response, reqwest::Error>) -> Result<(), SendError> {
+pub(crate) async fn finish(
+    sent: Result<reqwest::Response, reqwest::Error>,
+) -> Result<(), SendError> {
     let mut response = sent?;
     let status = response.status();
     while response.chunk().await?.is_some() {}

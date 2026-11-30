@@ -13,6 +13,7 @@ use tailcam_core::config::AppConfig;
 use tailcam_imaging::{jpeg, ops, RgbImage};
 
 use crate::http::Http;
+use crate::openai::{self, OpenAiEndpoint};
 use crate::Analysis;
 
 const VALID_LABELS: [&str; 6] = ["person", "animal", "vehicle", "package", "plant", "nothing"];
@@ -21,7 +22,7 @@ const VALID_LABELS: [&str; 6] = ["person", "animal", "vehicle", "package", "plan
 const PULL_TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// Python's `str()` of a JSON value, for the few shapes a model can answer in.
-fn py_str(value: &Value) -> String {
+pub(crate) fn py_str(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Null => "None".to_string(),
@@ -59,23 +60,48 @@ pub(crate) fn coerce(data: &Value) -> Option<Analysis> {
     Some(Analysis { label, description, confidence })
 }
 
+/// Reads the OpenAI-compatible endpoint's settings as they are right now.
+pub type OpenAiSettings = Arc<dyn Fn() -> OpenAiEndpoint + Send + Sync>;
+
+/// The vision model that puts a label on a frame: Ollama, or an
+/// OpenAI-compatible endpoint while that provider is installed and chosen.
 pub struct OllamaAnalyzer {
     config: Arc<RwLock<AppConfig>>,
     http: Http,
+    /// Present while the OpenAI-compatible provider is installed.
+    openai: RwLock<Option<OpenAiSettings>>,
 }
 
 impl OllamaAnalyzer {
     pub fn new(config: Arc<RwLock<AppConfig>>, http: Http) -> Self {
-        Self { config, http }
+        Self { config, http, openai: RwLock::new(None) }
     }
 
     pub fn enabled(&self) -> bool {
         self.config.read().ai.enabled
     }
 
-    /// The configured model name.
+    /// Make the OpenAI-compatible provider available, or take it away.
+    /// Which provider answers is still `[ai] provider`.
+    pub fn set_openai(&self, settings: Option<OpenAiSettings>) {
+        *self.openai.write() = settings;
+    }
+
+    /// The OpenAI-compatible endpoint, while it is the one that answers.
+    /// A provider that is chosen but not installed falls back to Ollama.
+    pub fn openai(&self) -> Option<OpenAiEndpoint> {
+        if self.config.read().ai.provider != "openai" {
+            return None;
+        }
+        self.openai.read().as_ref().map(|settings| settings())
+    }
+
+    /// The model that answers.
     pub fn model(&self) -> String {
-        self.config.read().ai.model.clone()
+        match self.openai() {
+            Some(endpoint) => endpoint.model,
+            None => self.config.read().ai.model.clone(),
+        }
     }
 
     fn base(&self) -> String {
@@ -110,6 +136,9 @@ impl OllamaAnalyzer {
         };
         if !enabled {
             return None;
+        }
+        if let Some(endpoint) = self.openai() {
+            return openai::analyze(&self.http, &endpoint, image);
         }
         let image = Self::encode(image)?;
         let payload = json!({

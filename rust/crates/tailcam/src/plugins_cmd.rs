@@ -87,6 +87,14 @@ fn listing(config: &AppConfig, dir: &Path, style: Style) -> String {
     }
     // The listing does not say whether an update exists, so it needs no registry.
     let files = dropins(dir, &config.plugins.disabled, &[]);
+    // The published plugins the server runs its own code for.
+    let running = if config.plugins.load_dropins {
+        plugins::native_active(dir, &config.plugins.disabled)
+    } else {
+        Vec::new()
+    };
+    let has = |id: &str| running.iter().any(|native| native.id == id);
+    let mut waiting = 0;
     for plugin in &files {
         let origin = if plugin.market_id.is_empty() {
             "installed by hand".to_string()
@@ -97,8 +105,11 @@ fn listing(config: &AppConfig, dir: &Path, style: Style) -> String {
             "; drop-ins are turned off"
         } else if !plugin.enabled {
             "; disabled"
+        } else if running.iter().any(|native| native.id == plugin.id) {
+            "; built in"
         } else {
-            ""
+            waiting += 1;
+            "; needs the Python add-on"
         };
         table.row(vec![
             plugin.id.as_str().into(),
@@ -108,15 +119,24 @@ fn listing(config: &AppConfig, dir: &Path, style: Style) -> String {
         ]);
     }
     let dim = |label: &str| style.paint(Paint::Dim, label);
+    // Plugins first, last file first, as the server lists them.
+    let providers = if has("openai_analyzer") { "openai, " } else { "" };
+    let mut channels = String::new();
+    for (id, channel) in [("slack_notifier", "slack, "), ("ntfy_notifier", "ntfy, ")] {
+        if has(id) {
+            channels.push_str(channel);
+        }
+    }
     let mut lines = vec![
         table.render(style),
-        format!("{} {AI_PROVIDERS}", dim("AI providers:")),
-        format!("{} {NOTIFICATION_CHANNELS}", dim("Notification channels:")),
+        format!("{} {providers}{AI_PROVIDERS}", dim("AI providers:")),
+        format!("{} {channels}{NOTIFICATION_CHANNELS}", dim("Notification channels:")),
         format!("{} {}", dim("Active AI provider:"), config.ai.provider),
     ];
-    if !files.is_empty() {
+    if waiting > 0 {
         lines.push(format!(
-            "{} drop-in plugins are Python files; this build lists them but does not run them.",
+            "{} {waiting} plugin file(s) are Python that needs the Python add-on, which is not \
+             part of this build yet. They are kept, not run.",
             style.paint(Paint::Yellow, "note:")
         ));
     }
@@ -151,12 +171,14 @@ pub fn install_command(plugin_id: &str) -> Result<u8, String> {
                 installed.version,
                 installed.file
             );
-            say!(
-                out,
-                "{} this build does not run Python plugins; the file is in place for a \
-                 plugin host.",
-                style.paint(Paint::Yellow, "note:")
-            );
+            if plugins::native_for(&paths.plugins_dir(), &installed.file).is_none() {
+                say!(
+                    out,
+                    "{} this plugin is Python that needs the Python add-on, which is not part \
+                     of this build yet. The file is kept for it.",
+                    style.paint(Paint::Yellow, "note:")
+                );
+            }
             Ok(0)
         }
         Err(reason) => {
@@ -372,13 +394,36 @@ mod tests {
         assert!(
             text.contains(
                 "│ event_logger            │ drop-in      │ external │ event_logger.py \
-                 (marketplace event_logger v1.0.0)"
+                 (marketplace event_logger v1.0.0;"
             ),
             "{text}"
         );
         assert!(text.contains("│ external │ mine.py (installed by hand; disabled)"), "{text}");
         assert!(!text.contains("_helper") && !text.contains("notes.txt"), "{text}");
-        assert!(text.ends_with("this build lists them but does not run them."), "{text}");
+        // The published file is run by the server itself, so nothing waits.
+        assert!(text.contains("(marketplace event_logger v1.0.0; built in)"), "{text}");
+        assert!(text.ends_with("Active AI provider: ollama"), "{text}");
+
+        // Anybody's own file is Python this build cannot run.
+        config.plugins.disabled.clear();
+        let text = listing(&config, &dir, Style::PLAIN);
+        assert!(text.contains("mine.py (installed by hand; needs the Python add-on)"), "{text}");
+        assert!(text.contains("note: 1 plugin file(s) are Python"), "{text}");
+        assert!(text.ends_with("They are kept, not run."), "{text}");
+
+        // Published plugins add their channel or provider to the summary.
+        std::fs::remove_file(dir.join("mine.py")).unwrap();
+        let published = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../marketplace/plugins");
+        for name in ["ntfy_notifier.py", "openai_analyzer.py"] {
+            let file = std::fs::read_to_string(published.join(name)).unwrap().replace("\r\n", "\n");
+            std::fs::write(dir.join(name), file).unwrap();
+        }
+        let text = listing(&config, &dir, Style::PLAIN);
+        assert!(text.contains("ntfy_notifier.py (installed by hand; built in)"), "{text}");
+        assert!(text.ends_with(
+            "AI providers: openai, ollama\nNotification channels: ntfy, discord, telegram, \
+             webhook\nActive AI provider: ollama"
+        ));
         let _ = std::fs::remove_dir_all(root);
     }
 

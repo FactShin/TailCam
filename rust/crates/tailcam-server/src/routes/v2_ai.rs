@@ -18,9 +18,10 @@ use crate::context::AppContext;
 use crate::routes::v2::detection_settings;
 use crate::validate::{text, Fields, Problems};
 
-fn source_name(source: &str) -> &'static str {
+fn source_name(ctx: &AppContext, source: &str) -> &'static str {
     match source {
         "model" => "your own model",
+        "ollama" if ctx.ai.analyzer.openai().is_some() => "the OpenAI-compatible vision endpoint",
         "ollama" => "the Ollama vision model",
         "node" => "the detection node",
         "builtin" => "the built-in detector",
@@ -146,13 +147,36 @@ fn node(ctx: &AppContext) -> Value {
     })
 }
 
+/// The vision model behind event labels in plain words. Normally Ollama;
+/// an OpenAI-compatible endpoint while that provider is installed and
+/// chosen, which `provider` says.
 fn ollama(ctx: &AppContext) -> Value {
     let (enabled, provider, base_url, model) = {
         let config = ctx.config.read();
         let ai = &config.ai;
         (ai.enabled, ai.provider.clone(), ai.base_url.clone(), ai.model.clone())
     };
-    let usable = ctx.has_role("analysis") && provider == "ollama";
+    if let (true, Some(endpoint)) = (ctx.has_role("analysis"), ctx.ai.analyzer.openai()) {
+        // The endpoint may be a paid one, so it is not called just to see
+        // whether it answers. "Run a check" does that on request.
+        let next_step = (!enabled).then(|| {
+            "The OpenAI-compatible endpoint is set up. Turn on AI labelling to use it.".to_string()
+        });
+        return json!({
+            "state": if enabled { "ready" } else { "off" },
+            "provider": "openai",
+            "enabled": enabled,
+            "base_url": endpoint.base_url,
+            "model": endpoint.model,
+            "model_present": true,
+            "installed": [],
+            "next_step": next_step,
+        });
+    }
+    // Any other provider that is named but not installed falls back to
+    // Ollama, as in 1.x.
+    let _ = provider;
+    let usable = ctx.has_role("analysis");
     let (reachable, installed) =
         if usable { ctx.ai.analyzer.installed_models() } else { (false, Vec::new()) };
     let prefix = format!("{model}:");
@@ -190,6 +214,7 @@ fn ollama(ctx: &AppContext) -> Value {
     };
     json!({
         "state": state,
+        "provider": "ollama",
         "enabled": enabled && ctx.has_role("analysis"),
         "base_url": base_url,
         "model": model,
@@ -254,18 +279,18 @@ pub fn status(ctx: &AppContext, _req: &Req) -> HandlerResult {
     let summary = match (boxes, labels) {
         ("none", "none") => "Nothing is analyzing this node's cameras.".to_string(),
         (boxes, labels) if boxes == labels => {
-            format!("Object boxes and event labels come from {}.", source_name(boxes))
+            format!("Object boxes and event labels come from {}.", source_name(ctx, boxes))
         }
         ("none", labels) => {
-            format!("Event labels come from {}. No object boxes.", source_name(labels))
+            format!("Event labels come from {}. No object boxes.", source_name(ctx, labels))
         }
         (boxes, "none") => {
-            format!("Object boxes come from {}. Events are not labelled.", source_name(boxes))
+            format!("Object boxes come from {}. Events are not labelled.", source_name(ctx, boxes))
         }
         (boxes, labels) => format!(
             "Object boxes come from {}; event labels come from {}.",
-            source_name(boxes),
-            source_name(labels)
+            source_name(ctx, boxes),
+            source_name(ctx, labels)
         ),
     };
     Ok(reply(&json!({

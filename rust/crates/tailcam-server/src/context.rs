@@ -386,6 +386,7 @@ impl AppContext {
         if let Some(me) = self.arc() {
             self.monitor.start(me);
         }
+        crate::routes::plugins::apply(self);
         self.alerts.apply_homeassistant_config();
         let (auto_serve, port, serve_port) = {
             let config = self.config.read();

@@ -57,6 +57,8 @@ Useful switches:
 | `test_timelapse.py` | Capture, encode, smooth, serve |
 | `test_compat.py` | Databases and config files from Python 1.10 and earlier |
 | `test_cli.py` | Every command and option in the golden CLI tree |
+| `test_plugins.py` | The four published plugins, end to end: listing, ntfy on the wire, the event log, labels from an OpenAI-compatible endpoint, toggling without a restart |
+| `test_v2.py` | `/api/v2`: one settings document per camera, device controls, the AI setup view (skipped for the reference) |
 
 Every JSON response that goes through `harness/client.py` is also validated against
 `contract/openapi.json`, with one rule stricter than the published schema: every declared property

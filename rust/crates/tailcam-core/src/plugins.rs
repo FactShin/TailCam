@@ -305,6 +305,86 @@ pub fn uninstall(dir: &Path, stem: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// A marketplace plugin this build runs itself, with no Python.
+///
+/// The installed file stays what switches the plugin on, exactly as in 1.x:
+/// install it, disable it or remove it from the Plugins page. What runs is
+/// the code in this binary, and only while the file on disk is byte for byte
+/// a published release. An edited copy is somebody's own plugin, and is left
+/// to the Python add-on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Native {
+    /// The file stem, which is also the registry id.
+    pub id: &'static str,
+    pub name: &'static str,
+    /// "ai" | "notification" | "other"
+    pub kind: &'static str,
+    pub description: &'static str,
+    pub version: &'static str,
+    /// The SHA-256 of every published release of the file.
+    releases: &'static [&'static str],
+}
+
+pub const NATIVE: [Native; 4] = [
+    Native {
+        id: "event_logger",
+        name: "Motion event logger",
+        kind: "other",
+        description: "Append every motion event to a JSONL file for automation/analysis — also \
+                      the reference example for building event-hook plugins.",
+        version: "1.0.0",
+        releases: &["d1817c75a3d823c329bdad64c56da1c930fb0a979a24e35f1558f4e75d2de0a8"],
+    },
+    Native {
+        id: "ntfy_notifier",
+        name: "ntfy push notifications",
+        kind: "notification",
+        description: "Native phone push via ntfy.sh (or self-hosted ntfy) — no accounts needed.",
+        version: "1.0.0",
+        releases: &["1a520c104e20fb5fad481c734cfb4aeac378fe37be830c8ab98dbd68bf13a3e3"],
+    },
+    Native {
+        id: "openai_analyzer",
+        name: "OpenAI-compatible analyzer",
+        kind: "ai",
+        description: "Label motion events with any OpenAI-compatible vision endpoint — OpenAI, \
+                      OpenRouter, LM Studio, llama.cpp, vLLM, or Ollama's /v1.",
+        version: "1.0.0",
+        releases: &["96ffd59c8a316711d234b911bb142fbcd5f5c4ca302d1908b6e6748fca7cba9e"],
+    },
+    Native {
+        id: "slack_notifier",
+        name: "Slack notifications",
+        kind: "notification",
+        description: "Send motion/offline/training alerts to a Slack channel via incoming \
+                      webhook.",
+        version: "1.0.0",
+        releases: &["e877c37ab58e1d408462f4bdc4bfd1cceba59c08e0088338f6b7e62e76f8996d"],
+    },
+];
+
+/// The built-in implementation that stands in for the drop-in `file`, when
+/// that file is an unmodified published plugin.
+pub fn native_for(dir: &Path, file: &str) -> Option<&'static Native> {
+    let native = NATIVE.iter().find(|native| file.strip_suffix(".py") == Some(native.id))?;
+    let payload = std::fs::read(dir.join(file)).ok()?;
+    if payload.len() > MAX_PLUGIN_BYTES {
+        return None;
+    }
+    let digest = sha256_hex(&payload);
+    native.releases.contains(&digest.as_str()).then_some(native)
+}
+
+/// The plugins that are installed, enabled and run by this build, in file
+/// order.
+pub fn native_active(dir: &Path, disabled: &[String]) -> Vec<&'static Native> {
+    dropins(dir, disabled, &[])
+        .iter()
+        .filter(|dropin| dropin.enabled)
+        .filter_map(|dropin| native_for(dir, &dropin.file))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,5 +439,33 @@ mod tests {
             vec![MarketPlugin { id: "ntfy".into(), version: "1.0.0".into(), ..Default::default() }];
         assert_eq!(dropins(&dir, &[], &current)[1].update_available, "");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_published_plugin_runs_natively_and_an_edited_one_does_not() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../marketplace/plugins");
+        let dir = std::env::temp_dir().join(format!("tailcam-plugins-{:x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for native in &NATIVE {
+            let file = format!("{}.py", native.id);
+            // A checkout on Windows may have rewritten the line endings.
+            let published =
+                std::fs::read_to_string(repo.join(&file)).unwrap().replace("\r\n", "\n");
+            std::fs::write(dir.join(&file), published).unwrap();
+            assert_eq!(native_for(&dir, &file), Some(native), "{file}");
+        }
+        let active = native_active(&dir, &["slack_notifier".to_string()]);
+        let ids: Vec<&str> = active.iter().map(|native| native.id).collect();
+        assert_eq!(ids, ["event_logger", "ntfy_notifier", "openai_analyzer"]);
+
+        let mut edited = std::fs::read(dir.join("ntfy_notifier.py")).unwrap();
+        edited.extend_from_slice(b"\n# mine\n");
+        std::fs::write(dir.join("ntfy_notifier.py"), edited).unwrap();
+        assert_eq!(native_for(&dir, "ntfy_notifier.py"), None);
+        // Somebody's own plugin has no built-in counterpart.
+        std::fs::write(dir.join("mine.py"), b"print('hi')\n").unwrap();
+        assert_eq!(native_for(&dir, "mine.py"), None);
+        assert_eq!(native_active(&dir, &[]).len(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

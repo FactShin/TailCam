@@ -43,7 +43,9 @@ function SourceCard({
   progress,
   nextStep,
   blurb,
+  title,
 }: {
+  title?: string;
   name: AiSourceName;
   icon: React.ReactNode;
   state: string;
@@ -58,7 +60,7 @@ function SourceCard({
     <div className={`aiset-card tone-${look.tone} ${used.length ? "is-used" : ""}`}>
       <div className="aiset-card-head">
         <span className="aiset-card-ic">{icon}</span>
-        <b>{SOURCE_TITLE[name]}</b>
+        <b>{title ?? SOURCE_TITLE[name]}</b>
         <span className={`aiset-state tone-${look.tone}`}><span className="dot" />{look.label}</span>
       </div>
       <p className="aiset-blurb">{blurb}</p>
@@ -172,7 +174,12 @@ export function AiSetup() {
           icon={<IconSparkle size={16} />}
           state={ollama.state}
           used={usedFor(setup, "ollama")}
-          blurb="Describes each event in plain words using a vision model running in Ollama. Optional."
+          title={ollama.provider === "openai" ? "Vision model (OpenAI-compatible)" : undefined}
+          blurb={
+            ollama.provider === "openai"
+              ? "Describes each event in plain words using the OpenAI-compatible endpoint you set up. Frames leave this node only for that endpoint."
+              : "Describes each event in plain words using a vision model running in Ollama. Optional."
+          }
           facts={[ollama.model, ollama.base_url, ollama.installed.length > 0 && `${ollama.installed.length} installed`]}
           nextStep={ollama.next_step}
         />

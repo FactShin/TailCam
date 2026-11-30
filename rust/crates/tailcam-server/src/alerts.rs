@@ -6,7 +6,9 @@ use std::sync::Arc;
 use parking_lot::{Mutex, RwLock};
 use tailcam_capture::{CameraManager, CameraStatus};
 use tailcam_core::config::AppConfig;
-use tailcam_notify::{CameraSummary, MotionEventData, MqttPublisher, NotificationService};
+use tailcam_notify::{
+    CameraSummary, EventLogger, MotionEventData, MqttPublisher, NotificationService,
+};
 
 pub struct Alerts {
     pub notifications: NotificationService,
@@ -18,6 +20,8 @@ pub struct Alerts {
     /// Serializes publisher restarts: two concurrent settings saves must not
     /// start two clients with the same client id.
     ha_apply: Mutex<()>,
+    /// The motion event log, while that plugin is installed.
+    event_log: RwLock<Option<EventLogger>>,
 }
 
 /// Every camera on this node as the integrations see it, in discovery order.
@@ -53,6 +57,7 @@ impl Alerts {
             capture,
             ha_mqtt: Mutex::new(None),
             ha_apply: Mutex::new(()),
+            event_log: RwLock::new(None),
         }
     }
 
@@ -96,12 +101,26 @@ impl Alerts {
         }
     }
 
-    /// A motion event, to notifications and Home Assistant. Safe to call
-    /// from a capture thread: neither waits for the network.
+    /// Switch the motion event log on or off (plugin reload).
+    pub fn set_event_log(&self, log: Option<EventLogger>) {
+        *self.event_log.write() = log;
+    }
+
+    /// A motion event, to notifications, Home Assistant and the event log.
+    /// Safe to call from a capture thread: nothing here waits for the
+    /// network.
     pub fn motion(&self, event: &MotionEventData) {
         self.notifications.notify_motion(event);
         if let Some(mqtt) = self.mqtt() {
             mqtt.publish_motion(&event.camera_id, event.label.as_deref(), event.confidence);
+        }
+        // The log sees every event, whatever the notification filters say,
+        // and a log that cannot be written never disturbs detection.
+        let log = self.event_log.read().clone();
+        if let Some(log) = log {
+            if let Err(error) = log.on_motion(event) {
+                tracing::warn!("the motion event log could not be written: {error}");
+            }
         }
     }
 
