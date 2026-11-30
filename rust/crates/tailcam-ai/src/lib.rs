@@ -1,9 +1,13 @@
 //! Analysis: what is in the picture.
 //!
 //! Ported from `src/tailcam/ai/` and the routing half of
-//! `src/tailcam/training/inference.py`.
+//! `src/tailcam/training/inference.py`. [`addon`] is the seam to everything
+//! that needs the optional Python add-on (training, vision-language models,
+//! Label Studio), and [`annotations`] the box format they all share.
 
+pub mod addon;
 pub mod analyzer;
+pub mod annotations;
 pub mod darknet;
 pub mod detector;
 pub mod engine;
@@ -15,6 +19,9 @@ pub mod remote;
 pub mod router;
 pub mod yolo;
 
+pub use addon::{
+    LabelStudio, Labeler, NoEngine, NoLabelStudio, NoVisionModels, TrainingEngine, VisionModels,
+};
 pub use analyzer::{OllamaAnalyzer, OpenAiSettings};
 pub use detector::{BuiltinDetector, DetectorStatus};
 pub use http::Http;
