@@ -91,7 +91,7 @@ fn host(ctx: &AppContext) -> Arc<PluginHost> {
             }
         });
         // Any Python will do for plugins, so one from the path is accepted.
-        PluginHost::new(tailcam_addon::launcher(ctx.paths.clone(), true), inputs)
+        PluginHost::new(tailcam_addon::launcher(ctx.paths.clone(), &[]), inputs)
     });
     made.clone()
 }

@@ -1,15 +1,21 @@
 //! Finding a Python to run the add-on with.
 //!
-//! In order: the one named in `TAILCAM_PYTHON`; the add-on's own environment
-//! under the data directory (made by `tailcam addon install`); the
-//! environment a TailCam 1.x install on this machine ran in, if it is still
-//! there; and, where the caller allows it, whatever `python3` or `python` is
-//! on the path.
+//! The Python named in `TAILCAM_PYTHON` is used and no other. Otherwise
+//! these are looked at, in order:
 //!
-//! The third one is what makes an upgrade from 1.x painless: that
-//! environment already holds whatever the install used (HAP-python for
-//! HomeKit, Ultralytics for training, the libraries its plugins need), so
-//! those features keep working with nothing to reinstall.
+//! 1. the add-on's own environment under the data directory (made by
+//!    `tailcam addon install`);
+//! 2. a Python beside this program, which is where pip puts the libraries
+//!    when TailCam was installed with `pip install 'tailcam[homekit]'`;
+//! 3. the environment a TailCam 1.x install on this machine ran in, if it
+//!    is still there, which is what makes an upgrade from 1.x painless: it
+//!    already holds HAP-python, Ultralytics, or whatever that install used;
+//! 4. where the caller allows it, `python3` or `python` on the path.
+//!
+//! A feature takes the first of these that has the libraries it needs, so
+//! HomeKit can come from a 1.x environment while plugins use the add-on's
+//! own. If none has them, the first working one is used, and its answer is
+//! "not installed".
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -24,6 +30,8 @@ pub enum Origin {
     Chosen,
     /// The add-on's own environment.
     Environment,
+    /// A Python in the same folder as this program (a pip install).
+    Beside,
     /// The environment a TailCam 1.x install ran in.
     Previous,
     /// Found on the path.
@@ -143,40 +151,70 @@ fn usable(path: PathBuf, origin: Origin) -> Result<Python, String> {
     }
 }
 
+/// A Python in the folder this program is in. pip installs a wheel's program
+/// into the environment's own `bin` (or `Scripts`), next to its interpreter.
+fn beside() -> Option<PathBuf> {
+    let folder = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let names: &[&str] = if cfg!(windows) { &["python.exe"] } else { &["python", "python3"] };
+    names.iter().map(|name| folder.join(name)).find(|path| path.is_file())
+}
+
+/// Every place a Python might be, in the order they are preferred. Nothing
+/// is run to make the list.
+fn places(data_dir: &Path, system: bool) -> Vec<(PathBuf, Origin)> {
+    let mut places = Vec::new();
+    let own = environment_python(&environment_dir(data_dir));
+    if own.is_file() {
+        places.push((own, Origin::Environment));
+    }
+    if let Some(python) = beside() {
+        places.push((python, Origin::Beside));
+    }
+    for previous in previous_environments(data_dir) {
+        let python = environment_python(&previous);
+        if python.is_file() {
+            places.push((python, Origin::Previous));
+        }
+    }
+    if system {
+        places.push((PathBuf::from("python3"), Origin::System));
+        places.push((PathBuf::from("python"), Origin::System));
+    }
+    places
+}
+
+fn none_found(system: bool) -> String {
+    if system {
+        "No Python 3.9 or newer was found. Install Python, or run `tailcam addon install`."
+            .to_string()
+    } else {
+        "The Python add-on is not installed. Run `tailcam addon install`.".to_string()
+    }
+}
+
 /// The Python to use. `system` allows falling back to one on the path.
 pub fn find(data_dir: &Path, system: bool) -> Result<Python, String> {
+    find_with(data_dir, system, &[])
+}
+
+/// The first Python that can import every module in `needs`. If none can,
+/// the first one that works at all: asked for the feature, it will say the
+/// library is not installed, which is the truth.
+pub fn find_with(data_dir: &Path, system: bool, needs: &[&str]) -> Result<Python, String> {
     if let Some(chosen) = std::env::var_os("TAILCAM_PYTHON").filter(|value| !value.is_empty()) {
         // Named on purpose: if it does not work, say so instead of quietly
         // using a different one.
         return usable(PathBuf::from(chosen), Origin::Chosen);
     }
-    let own = environment_python(&environment_dir(data_dir));
-    if own.is_file() {
-        if let Ok(python) = usable(own, Origin::Environment) {
+    let mut first = None;
+    for (path, origin) in places(data_dir, system) {
+        let Ok(python) = usable(path, origin) else { continue };
+        if needs.is_empty() || importable(&python.path, needs).len() == needs.len() {
             return Ok(python);
         }
+        first.get_or_insert(python);
     }
-    for previous in previous_environments(data_dir) {
-        let python = environment_python(&previous);
-        if python.is_file() {
-            if let Ok(python) = usable(python, Origin::Previous) {
-                return Ok(python);
-            }
-        }
-    }
-    if system {
-        for name in ["python3", "python"] {
-            if let Ok(python) = usable(PathBuf::from(name), Origin::System) {
-                return Ok(python);
-            }
-        }
-    }
-    Err(if system {
-        "No Python 3.9 or newer was found. Install Python, or run `tailcam addon install`."
-            .to_string()
-    } else {
-        "The Python add-on is not installed. Run `tailcam addon install`.".to_string()
-    })
+    first.ok_or_else(|| none_found(system))
 }
 
 #[cfg(test)]
@@ -209,6 +247,20 @@ mod tests {
         if cfg!(unix) && std::env::var_os("HOME").is_some() {
             assert!(places[1].ends_with(Path::new(".local/share/tailcam/venv")), "{places:?}");
         }
+    }
+
+    #[test]
+    fn a_feature_takes_the_first_python_that_has_its_libraries() {
+        if std::env::var_os("TAILCAM_PYTHON").is_some() {
+            return; // a named Python is used whatever it has
+        }
+        let empty = std::env::temp_dir().join("tailcam-addon-nothing-here");
+        let Ok(any) = find(&empty, true) else { return };
+        // The standard library is in every Python, so the answer is the same.
+        assert_eq!(find_with(&empty, true, &["json"]).unwrap(), any);
+        // Nobody has this; the first working Python is still offered, so the
+        // feature can say for itself that its library is missing.
+        assert_eq!(find_with(&empty, true, &["tailcam_no_such_module"]).unwrap(), any);
     }
 
     #[test]

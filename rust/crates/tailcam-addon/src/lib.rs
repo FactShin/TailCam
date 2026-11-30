@@ -50,10 +50,11 @@ pub fn paths_env(paths: &Paths) -> (String, String) {
 }
 
 /// How to start a service: find a Python, write the package out, and pass
-/// the server's locations along. `system` allows a Python from the path.
-pub fn launcher(paths: Arc<Paths>, system: bool) -> Launcher {
+/// the server's locations along. `needs` are the modules the service cannot
+/// work without; the first Python that has them is used.
+pub fn launcher(paths: Arc<Paths>, needs: &'static [&'static str]) -> Launcher {
     Arc::new(move || {
-        let python = python::find(paths.data_dir(), system)?;
+        let python = python::find_with(paths.data_dir(), true, needs)?;
         let package = package::ensure(&package_dir(paths.data_dir()))
             .map_err(|err| format!("could not write the add-on's files: {err}"))?;
         Ok(Launch {

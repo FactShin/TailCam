@@ -124,6 +124,7 @@ fn origin(python: &Python) -> &'static str {
     match python.origin {
         Origin::Chosen => "named in TAILCAM_PYTHON",
         Origin::Environment => "the add-on's own environment",
+        Origin::Beside => "installed beside this program",
         Origin::Previous => "the environment TailCam 1.x ran in",
         Origin::System => "found on this machine",
     }
@@ -149,20 +150,23 @@ fn status(paths: &Paths, style: Style) -> String {
         if created { "created" } else { "not created" }.into(),
         environment.display().to_string().into(),
     ]);
-    let every: Vec<&str> = PARTS.iter().flat_map(|part| part.proves.iter().copied()).collect();
-    let present = match &found {
-        Ok(python) => python::importable(&python.path, &every),
-        Err(_) => Vec::new(),
-    };
     for part in &PARTS {
-        let ready = found.is_ok()
-            && part.proves.iter().all(|module| present.iter().any(|have| have == module));
-        let state = if ready {
-            style.paint(Paint::Green, "installed")
-        } else {
-            "not installed".to_string()
+        // Each feature uses the first Python that has its libraries, which
+        // need not be the one above.
+        let home = python::find_with(paths.data_dir(), true, part.proves).ok().filter(|python| {
+            python::importable(&python.path, part.proves).len() == part.proves.len()
+        });
+        let state = match &home {
+            Some(_) => style.paint(Paint::Green, "installed"),
+            None => "not installed".to_string(),
         };
-        table.row(vec![part.name.into(), state.into(), part.purpose.into()]);
+        let note = match (&home, &found) {
+            (Some(python), Ok(main)) if python.path != main.path => {
+                format!("{} (from {})", part.purpose, origin(python))
+            }
+            _ => part.purpose.to_string(),
+        };
+        table.row(vec![part.name.into(), state.into(), note.into()]);
     }
     let mut text = table.render(style);
     text.push_str(

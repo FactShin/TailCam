@@ -50,7 +50,7 @@ fn bridge(ctx: &AppContext) -> Arc<HomeKit> {
     let made = ctx
         .alerts
         .homekit
-        .get_or_init(|| HomeKit::new(tailcam_addon::launcher(ctx.paths.clone(), true)));
+        .get_or_init(|| HomeKit::new(tailcam_addon::launcher(ctx.paths.clone(), &["pyhap"])));
     made.clone()
 }
 

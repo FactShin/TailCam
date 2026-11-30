@@ -1,0 +1,53 @@
+# The PyPI package for TailCam 2: a wheel that carries the native program.
+#
+# `pip install tailcam` (or pipx) puts `tailcam` on the path, as it did for
+# 1.x, but there is no Python in the package: the wheel holds the binary and
+# nothing else. Built with maturin, one wheel per platform.
+#
+# The extras are the parts of the optional Python add-on (`tailcam addon
+# status`). Installed this way they land beside the program, where the add-on
+# looks first, so `pip install 'tailcam[homekit]'` keeps working as it did.
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "tailcam"
+dynamic = ["version"]
+description = "TailCam — view any webcam from anywhere over Tailscale, with a web UI."
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "TailCam contributors" }]
+keywords = ["webcam", "tailscale", "streaming", "mjpeg", "monitoring", "camera"]
+classifiers = [
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Rust",
+    "Topic :: Multimedia :: Video :: Capture",
+]
+
+[project.optional-dependencies]
+# The same pins as `tailcam addon install <part>`.
+plugins = ["httpx~=0.28", "numpy~=2.1", "opencv-python-headless~=4.10", "pluggy~=1.5"]
+training = ["ultralytics>=8.3"]
+activelearning = ["label-studio-sdk>=1.0"]
+florence2 = ["torch>=2.2", "transformers>=4.44", "timm>=1.0", "einops>=0.8", "pillow>=10"]
+qwen-vl = ["torch>=2.2", "transformers>=4.49", "qwen-vl-utils>=0.0.8", "accelerate>=1.0", "pillow>=10"]
+homekit = ["HAP-python[QRCode]>=4.9,<6"]
+# Built in since 2.0; kept so an old install command still resolves.
+mqtt = []
+desktop = []
+webrtc = []
+turbojpeg = []
+
+[project.urls]
+Homepage = "https://github.com/factshin/tailcam"
+Repository = "https://github.com/factshin/tailcam"
+
+[tool.maturin]
+bindings = "bin"
+strip = true

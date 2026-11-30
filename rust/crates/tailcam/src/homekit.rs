@@ -74,7 +74,7 @@ pub fn command() -> Result<u8, String> {
     let mut out = std::io::stdout();
     let paths = Paths::from_env();
     let ffmpeg_found = proc::which(&config.homekit.ffmpeg).is_some();
-    let library = tailcam_addon::python::find(paths.data_dir(), true)
+    let library = tailcam_addon::python::find_with(paths.data_dir(), true, &["pyhap"])
         .map(|python| !tailcam_addon::python::importable(&python.path, &["pyhap"]).is_empty())
         .unwrap_or(false);
     say!(out, "{}", table(&config.homekit, ffmpeg_found, library).render(style));
