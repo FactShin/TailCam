@@ -382,8 +382,7 @@ async fn inspect_camera(ctx: &ToolContext, args: &Args) -> Outcome {
 
 async fn list_recent_events(ctx: &ToolContext, args: &Args) -> Outcome {
     let limit = clamp(args.get("limit").unwrap_or(&json!(25)), 1, ctx.config.max_events);
-    let mut events =
-        ctx.client.events(limit, arg(args, "camera_id"), &scope_arg(args)).await?;
+    let mut events = ctx.client.events(limit, arg(args, "camera_id"), &scope_arg(args)).await?;
     let mut lines = Vec::new();
     let items = events
         .as_array_mut()
@@ -436,8 +435,7 @@ async fn list_recent_media(ctx: &ToolContext, args: &Args) -> Outcome {
         }
         total_bytes += number(item.get("size_bytes").unwrap_or(&json!(0)))?;
     }
-    let summary =
-        format!("{} item(s), {} MB total.", items.len(), py::fixed(total_bytes / MIB, 1));
+    let summary = format!("{} item(s), {} MB total.", items.len(), py::fixed(total_bytes / MIB, 1));
     done(summary, json!({"ok": true, "media": media}))
 }
 
@@ -517,10 +515,7 @@ async fn start_recording(ctx: &ToolContext, args: &Args) -> Outcome {
     let (_camera, prefix) = find_camera(ctx, camera_id).await?;
     ctx.client.start_recording(camera_id, &prefix).await?;
     ctx.record_action("start_recording", camera_id, "success", None, None).await;
-    done(
-        format!("Recording started on {camera_id}."),
-        json!({"ok": true, "camera_id": camera_id}),
-    )
+    done(format!("Recording started on {camera_id}."), json!({"ok": true, "camera_id": camera_id}))
 }
 
 async fn stop_recording(ctx: &ToolContext, args: &Args) -> Outcome {
@@ -558,10 +553,7 @@ async fn set_motion_detection(ctx: &ToolContext, args: &Args) -> Outcome {
     )
     .await;
     let state = if enabled { "enabled" } else { "disabled" };
-    done(
-        format!("Motion detection {state} on {camera_id}."),
-        json!({"ok": true, "camera": camera}),
-    )
+    done(format!("Motion detection {state} on {camera_id}."), json!({"ok": true, "camera": camera}))
 }
 
 async fn update_camera_settings(ctx: &ToolContext, args: &Args) -> Outcome {
@@ -572,8 +564,7 @@ async fn update_camera_settings(ctx: &ToolContext, args: &Args) -> Outcome {
     }
     let (_camera, prefix) = find_camera(ctx, camera_id).await?;
     let fields = sorted_keys(&body);
-    let camera =
-        ctx.client.update_camera(camera_id, &Value::Object(body.clone()), &prefix).await?;
+    let camera = ctx.client.update_camera(camera_id, &Value::Object(body.clone()), &prefix).await?;
     ctx.record_action(
         "update_camera_settings",
         camera_id,
@@ -788,10 +779,7 @@ async fn set_ai_config(ctx: &ToolContext, args: &Args) -> Outcome {
     let ai = ctx.client.update_ai(&Value::Object(body.clone())).await?;
     ctx.record_action("set_ai_config", "ai", "success", None, Some(json!({"fields": fields})))
         .await;
-    done(
-        format!("AI config updated ({}).", py::repr_strs(&fields)),
-        json!({"ok": true, "ai": ai}),
-    )
+    done(format!("AI config updated ({}).", py::repr_strs(&fields)), json!({"ok": true, "ai": ai}))
 }
 
 async fn test_ai_connection(ctx: &ToolContext, _args: &Args) -> Outcome {
@@ -808,8 +796,7 @@ async fn test_ai_connection(ctx: &ToolContext, _args: &Args) -> Outcome {
 }
 
 async fn set_training_collection(ctx: &ToolContext, args: &Args) -> Outcome {
-    let body =
-        present(args, &["enabled", "interval_seconds", "auto_label", "active_dataset_id"]);
+    let body = present(args, &["enabled", "interval_seconds", "auto_label", "active_dataset_id"]);
     if body.is_empty() {
         return Err(invalid("Provide at least one collection field."));
     }
@@ -940,10 +927,7 @@ async fn delete_dataset(ctx: &ToolContext, args: &Args) -> Outcome {
     ctx.client.delete_dataset(dataset_id).await?;
     ctx.record_action("delete_dataset", &format!("dataset:{dataset_id}"), "success", None, None)
         .await;
-    done(
-        format!("Deleted dataset #{dataset_id}."),
-        json!({"ok": true, "dataset_id": dataset_id}),
-    )
+    done(format!("Deleted dataset #{dataset_id}."), json!({"ok": true, "dataset_id": dataset_id}))
 }
 
 async fn get_dataset(ctx: &ToolContext, args: &Args) -> Outcome {
@@ -965,8 +949,7 @@ async fn list_dataset_samples(ctx: &ToolContext, args: &Args) -> Outcome {
     let dataset_id = int_arg(args, "dataset_id")?;
     let limit = clamp(args.get("limit").unwrap_or(&json!(50)), 1, 500);
     let offset = clamp(args.get("offset").unwrap_or(&json!(0)), 0, 1_000_000);
-    let samples =
-        ctx.client.dataset_samples(dataset_id, arg(args, "label"), limit, offset).await?;
+    let samples = ctx.client.dataset_samples(dataset_id, arg(args, "label"), limit, offset).await?;
     done(
         format!("{} sample(s) in dataset #{dataset_id}.", length(&samples)?),
         json!({"ok": true, "samples": samples}),
@@ -994,8 +977,7 @@ async fn relabel_sample(ctx: &ToolContext, args: &Args) -> Outcome {
 async fn delete_sample(ctx: &ToolContext, args: &Args) -> Outcome {
     let sample_id = int_arg(args, "sample_id")?;
     ctx.client.delete_sample(sample_id).await?;
-    ctx.record_action("delete_sample", &format!("sample:{sample_id}"), "success", None, None)
-        .await;
+    ctx.record_action("delete_sample", &format!("sample:{sample_id}"), "success", None, None).await;
     done(format!("Deleted sample #{sample_id}."), json!({"ok": true, "sample_id": sample_id}))
 }
 
@@ -1045,8 +1027,7 @@ async fn register_model(ctx: &ToolContext, args: &Args) -> Outcome {
 async fn activate_model(ctx: &ToolContext, args: &Args) -> Outcome {
     let model_id = int_arg(args, "model_id")?;
     let model = ctx.client.activate_model(model_id).await?;
-    ctx.record_action("activate_model", &format!("model:{model_id}"), "success", None, None)
-        .await;
+    ctx.record_action("activate_model", &format!("model:{model_id}"), "success", None, None).await;
     done(
         format!("Activated model #{model_id} for motion analysis."),
         json!({"ok": true, "model": model}),
@@ -1326,11 +1307,8 @@ async fn investigate_motion_event(ctx: &ToolContext, args: &Args) -> Outcome {
         }
         _ => "",
     };
-    let camera = ctx
-        .client
-        .camera(&py::str_of(camera_id), prefix)
-        .await
-        .unwrap_or_else(|_| json!({}));
+    let camera =
+        ctx.client.camera(&py::str_of(camera_id), prefix).await.unwrap_or_else(|_| json!({}));
     let follow_up = "Review the thumbnail/recording, confirm the AI label, and capture a fresh \
                      snapshot if the camera is still active.";
     let summary = format!(
@@ -1453,7 +1431,8 @@ async fn suggest_retention_cleanup(ctx: &ToolContext, args: &Args) -> Outcome {
             })
         })
         .collect();
-    let largest_mb = candidates.first().map_or_else(|| "0".to_string(), |c| py::str_of(&c["size_mb"]));
+    let largest_mb =
+        candidates.first().map_or_else(|| "0".to_string(), |c| py::str_of(&c["size_mb"]));
     let summary = format!(
         "{} MB media on disk. Largest item {largest_mb} MB. \
          This is analysis only — delete via list_recent_media + the web UI.",
@@ -1544,8 +1523,7 @@ fn build_tools() -> Vec<Tool> {
     let boolean = || json!({"type": "boolean"});
     let integer = || json!({"type": "integer"});
     let cam_id = || json!({"type": "string", "description": "Camera id."});
-    let node_key =
-        || json!({"type": "string", "description": "Node key ('local' or a peer key)."});
+    let node_key = || json!({"type": "string", "description": "Node key ('local' or a peer key)."});
     let scope = || json!({"type": "string", "enum": ["all", "local"], "default": "all"});
     let task = || json!({"type": "string", "enum": ["classification", "detection"]});
     let camera_only = || obj(json!({"camera_id": cam_id()}), &["camera_id"]);

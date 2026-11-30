@@ -31,7 +31,8 @@ use crate::{py, resources, SERVER_NAME};
 
 pub const RESOURCE_NOT_FOUND: i64 = -32002;
 
-pub const INSTRUCTIONS: &str = "TailCam controls cameras over Tailscale. Prefer read tools before write tools. \
+pub const INSTRUCTIONS: &str =
+    "TailCam controls cameras over Tailscale. Prefer read tools before write tools. \
     Use resources for status/context, tools for actions, and prompts for workflows. \
     Never attempt arbitrary proxying. Fleet or destructive actions require explicit \
     confirmation strings and are audited. Summarize risks before changing recording, \
@@ -63,12 +64,7 @@ impl McpServer {
         let id = message.get("id").unwrap_or(&Value::Null);
         let Some(method) = message.get("method").and_then(Value::as_str) else {
             return (!notification).then(|| {
-                error_response(
-                    id,
-                    protocol::INVALID_REQUEST,
-                    "missing or invalid 'method'",
-                    None,
-                )
+                error_response(id, protocol::INVALID_REQUEST, "missing or invalid 'method'", None)
             });
         };
         // Params that are absent, falsy or not an object read as none at all.

@@ -268,8 +268,7 @@ mod tests {
 
     #[test]
     fn values_print_as_python_prints_them() {
-        let value =
-            json!({"a": [1, 2.0, null, true, "x'y", "q\"z", "both'\"", "\n\t\u{0}\u{7f}é\u{200b}😀\\"]});
+        let value = json!({"a": [1, 2.0, null, true, "x'y", "q\"z", "both'\"", "\n\t\u{0}\u{7f}é\u{200b}😀\\"]});
         assert_eq!(
             str_of(&value),
             "{'a': [1, 2.0, None, True, \"x'y\", 'q\"z', 'both\\'\"', '\\n\\t\\x00\\x7fé\\u200b😀\\\\']}"
@@ -288,11 +287,13 @@ mod tests {
 
     #[test]
     fn truthiness_and_or() {
-        for falsy in [json!(null), json!(false), json!(0), json!(0.0), json!(""), json!([]), json!({})]
+        for falsy in
+            [json!(null), json!(false), json!(0), json!(0.0), json!(""), json!([]), json!({})]
         {
             assert!(!truthy(&falsy), "{falsy}");
         }
-        for truthy_value in [json!(true), json!(1), json!(-0.5), json!("0"), json!([0]), json!({"a": 0})]
+        for truthy_value in
+            [json!(true), json!(1), json!(-0.5), json!("0"), json!([0]), json!({"a": 0})]
         {
             assert!(truthy(&truthy_value), "{truthy_value}");
         }

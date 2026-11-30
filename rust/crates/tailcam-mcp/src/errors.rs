@@ -38,7 +38,12 @@ pub struct McpError {
 
 impl McpError {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), status_code: None, retryable: RETRYABLE.contains(&code) }
+        Self {
+            code,
+            message: message.into(),
+            status_code: None,
+            retryable: RETRYABLE.contains(&code),
+        }
     }
 
     pub fn status(mut self, status_code: u16) -> Self {

@@ -22,6 +22,7 @@ pub mod context;
 pub mod contract;
 pub mod files;
 pub mod health;
+pub mod loopback;
 pub mod monitor;
 pub mod motion;
 pub mod principal;
@@ -48,7 +49,21 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: Arc<AppContext>) -> Arc<Self> {
-        Arc::new(Self { ctx, router: routes::table() })
+        let app = Arc::new(Self { ctx, router: routes::table() });
+        // Give the context a way back into `dispatch` (see `loopback`). Weak:
+        // the app owns the context, so the context must not own the app.
+        let weak = Arc::downgrade(&app);
+        let dispatch: loopback::Dispatch = Arc::new(move |peer, request| {
+            let app = weak.upgrade();
+            Box::pin(async move {
+                match app {
+                    Some(app) => dispatch(&app, peer, request).await,
+                    None => ApiError::unavailable("TailCam is shutting down").into_response(),
+                }
+            })
+        });
+        let _ = app.ctx.dispatch.set(dispatch);
+        app
     }
 }
 

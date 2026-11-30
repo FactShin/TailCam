@@ -244,23 +244,22 @@ impl TailcamClient {
         body: Option<&Value>,
     ) -> Result<Value, McpError> {
         let query = clean(params);
-        let response = self
-            .backend
-            .call(method, &normalize_path(path), &query, body)
-            .await
-            .map_err(|err| match err {
-                BackendError::Connect => McpError::new(
-                    errors::NOT_RUNNING,
-                    "TailCam node is not reachable; is it running?",
-                ),
-                BackendError::Timeout => {
-                    McpError::new(errors::TIMEOUT, "TailCam request timed out")
-                }
-                BackendError::Other(reason) => McpError::new(
-                    errors::INVALID_RESPONSE,
-                    format!("TailCam request failed: {reason}"),
-                ),
-            })?;
+        let response =
+            self.backend.call(method, &normalize_path(path), &query, body).await.map_err(
+                |err| match err {
+                    BackendError::Connect => McpError::new(
+                        errors::NOT_RUNNING,
+                        "TailCam node is not reachable; is it running?",
+                    ),
+                    BackendError::Timeout => {
+                        McpError::new(errors::TIMEOUT, "TailCam request timed out")
+                    }
+                    BackendError::Other(reason) => McpError::new(
+                        errors::INVALID_RESPONSE,
+                        format!("TailCam request failed: {reason}"),
+                    ),
+                },
+            )?;
 
         if (200..300).contains(&response.status) {
             if response.body.is_empty() {
@@ -553,8 +552,10 @@ fn status_error(response: &BackendResponse, path: &str) -> McpError {
         503 => McpError::new(errors::INVALID_RESPONSE, or("service unavailable"))
             .status(status)
             .retryable(false),
-        _ => McpError::new(errors::INVALID_RESPONSE, or(&format!("TailCam returned HTTP {status}")))
-            .status(status),
+        _ => {
+            McpError::new(errors::INVALID_RESPONSE, or(&format!("TailCam returned HTTP {status}")))
+                .status(status)
+        }
     }
 }
 
@@ -720,10 +721,7 @@ mod tests {
             assert_eq!(error.code, errors::INVALID_RESPONSE, "{bad:?}");
             assert_eq!(error.status_code, None);
         }
-        assert_eq!(
-            proxy("/proxy/a/b").unwrap_err().message,
-            "invalid proxy prefix '/proxy/a/b'"
-        );
+        assert_eq!(proxy("/proxy/a/b").unwrap_err().message, "invalid proxy prefix '/proxy/a/b'");
     }
 
     #[test]
@@ -888,12 +886,12 @@ mod tests {
             json!({"detail": [{"type": "missing", "loc": ["body", "name"], "input": null}]}),
             "/api/datasets",
         );
-        assert_eq!(
-            error.message,
-            "[{'type': 'missing', 'loc': ['body', 'name'], 'input': None}]"
-        );
+        assert_eq!(error.message, "[{'type': 'missing', 'loc': ['body', 'name'], 'input': None}]");
         // A non-JSON body is passed on as text; a JSON list has no detail.
-        assert_eq!(failure(500, json!("Internal Server Error"), "/x").message, "Internal Server Error");
+        assert_eq!(
+            failure(500, json!("Internal Server Error"), "/x").message,
+            "Internal Server Error"
+        );
         assert_eq!(failure(500, json!([1, 2]), "/x").message, "TailCam returned HTTP 500");
     }
 

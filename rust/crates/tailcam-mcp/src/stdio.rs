@@ -208,7 +208,8 @@ mod tests {
             })
         };
         let mut output = Vec::new();
-        let mut bytes = "{\"jsonrpc\":\"2.0\",\"id\":\"é\",\"method\":\"ping\"}\n".as_bytes().to_vec();
+        let mut bytes =
+            "{\"jsonrpc\":\"2.0\",\"id\":\"é\",\"method\":\"ping\"}\n".as_bytes().to_vec();
         // A second line that is not UTF-8 at all.
         bytes.extend_from_slice(&[0xff, 0xfe, b'\n']);
         block_on(serve(bytes.as_slice(), &mut output, new_server)).unwrap();

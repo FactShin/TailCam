@@ -21,9 +21,7 @@ conformance/test_roles.py
 conformance/test_compat.py
 conformance/test_v2.py
 conformance/test_cli.py
-# Agent access settings: after the MCP port merges.
---deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/mcp]
---deselect=test_compat.py::test_settings_survive_a_restart
+conformance/test_mcp.py
 # Datasets, models, training runs and active learning.
 --deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/training]
 --deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/training/runs]

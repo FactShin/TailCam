@@ -14,6 +14,7 @@ use crate::spa;
 pub mod ai;
 pub mod cameras;
 pub mod fleet;
+pub mod mcp;
 pub mod media;
 pub mod node_v1;
 pub mod notify;
@@ -237,8 +238,8 @@ pub fn table() -> Router {
     r.post("/api/notifications", sync(notify::update_notifications));
     r.post("/api/notifications/test", asynch(notify::test_notification));
     r.get("/api/plugins", sync(plugins::info));
-    r.get("/api/mcp", todo("Agent access"));
-    r.post("/api/mcp", todo("Agent access"));
+    r.get("/api/mcp", sync(mcp::settings));
+    r.post("/api/mcp", sync(mcp::update_settings));
     r.get("/api/plugins/market", sync(plugins::market));
     r.post("/api/plugins/market/install", sync(plugins::install));
     r.delete("/api/plugins/installed/{stem}", sync(plugins::uninstall));
@@ -255,8 +256,8 @@ pub fn table() -> Router {
 
     // Agents.
     r.get("/mcp", sync(system::mcp_get));
-    r.delete("/mcp", todo("Agent access"));
-    r.post("/mcp", todo("Agent access"));
+    r.delete("/mcp", sync(mcp::not_post));
+    r.post("/mcp", asynch(mcp::post));
 
     // The dashboard.
     r.mount("/assets", sync(spa::assets));

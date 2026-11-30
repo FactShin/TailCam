@@ -47,7 +47,8 @@ pub const PROMPTS: [Prompt; 6] = [
     },
     Prompt {
         name: "tailcam_camera_tuning",
-        description: "Tune a camera's motion, resolution, FPS, transform, and recording for a goal.",
+        description:
+            "Tune a camera's motion, resolution, FPS, transform, and recording for a goal.",
         arguments: &[
             Argument { name: "camera_id", description: "Camera to tune.", required: true },
             Argument {
@@ -65,7 +66,8 @@ pub const PROMPTS: [Prompt; 6] = [
         name: "tailcam_tailscale_debug",
         description: "Diagnose Tailscale Serve, app capabilities, access URLs, and peer discovery.",
         arguments: &[],
-        template: "Diagnose TailCam's Tailscale integration. Read `tailcam://system` and each node's \
+        template:
+            "Diagnose TailCam's Tailscale integration. Read `tailcam://system` and each node's \
             health, check tailscale_installed/running/served and access URLs, and confirm peer \
             discovery via `list_fleet_nodes`. Explain any unreachable peers and how app \
             capabilities affect remote roles.",
@@ -74,7 +76,8 @@ pub const PROMPTS: [Prompt; 6] = [
         name: "tailcam_ai_setup",
         description: "Configure local Ollama/model analysis and explain fleet analyzer choices.",
         arguments: &[],
-        template: "Help configure TailCam AI analysis. Use `get_ai_status` and `test_ai_connection`, \
+        template:
+            "Help configure TailCam AI analysis. Use `get_ai_status` and `test_ai_connection`, \
             then guide model/base_url choices with `set_ai_config` (confirm=true). Explain \
             when one tailnet host should analyze the whole fleet's events.",
     },
@@ -86,7 +89,8 @@ pub const PROMPTS: [Prompt; 6] = [
             description: "The administrative goal.",
             required: true,
         }],
-        template: "Draft a safe TailCam change plan for: {goal}. Use `prepare_fleet_admin_plan` to \
+        template:
+            "Draft a safe TailCam change plan for: {goal}. Use `prepare_fleet_admin_plan` to \
             enumerate target nodes and the exact confirm strings. Present the plan for \
             approval; execute only after the operator confirms scope.",
     },

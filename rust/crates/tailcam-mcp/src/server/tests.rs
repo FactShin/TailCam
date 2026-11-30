@@ -319,7 +319,10 @@ fn resources_and_prompts_ask_for_no_role_except_the_audit_resource() {
     let harness = over_node(principal(true, &[]));
     let read = rpc(&harness.server, "resources/read", json!({"uri": "tailcam://system"}));
     assert_eq!(read["result"]["contents"][0]["mimeType"], "application/json");
-    assert_eq!(rpc(&harness.server, "resources/list", json!({}))["result"]["resources"][0]["uri"], "tailcam://system");
+    assert_eq!(
+        rpc(&harness.server, "resources/list", json!({}))["result"]["resources"][0]["uri"],
+        "tailcam://system"
+    );
     assert!(rpc(&harness.server, "prompts/get", json!({"name": "tailcam_fleet_triage"}))["result"]
         ["messages"][0]["content"]["text"]
         .is_string());
@@ -347,8 +350,7 @@ fn resources_and_prompts_ask_for_no_role_except_the_audit_resource() {
 #[test]
 fn initialize_is_pure_and_negotiates() {
     let harness = over_node(admin());
-    let reply =
-        rpc(&harness.server, "initialize", json!({"protocolVersion": "2024-11-05"}));
+    let reply = rpc(&harness.server, "initialize", json!({"protocolVersion": "2024-11-05"}));
     assert_eq!(
         text(&reply["result"]),
         text(&json!({
@@ -445,8 +447,7 @@ fn a_message_without_an_id_is_carried_out_but_not_answered() {
                     "error": {"code": -32600, "message": "missing or invalid 'method'"}}))
     );
     assert_eq!(
-        handle(json!({"id": "a", "method": 5}))
-            .map(|reply| reply["error"]["code"].clone()),
+        handle(json!({"id": "a", "method": 5})).map(|reply| reply["error"]["code"].clone()),
         Some(json!(-32600))
     );
     // The tool ran even though nothing was sent back.
@@ -569,10 +570,7 @@ fn write_tools_act_and_are_audited_with_the_callers_identity() {
         json!({"ok": true, "media_id": 7, "file_url": "/media/7/file",
                "camera_id": "synthetic-0"})
     );
-    assert_eq!(
-        result["content"][0]["text"],
-        "Captured snapshot media #7 from synthetic-0."
-    );
+    assert_eq!(result["content"][0]["text"], "Captured snapshot media #7 from synthetic-0.");
     let entries = harness.audit.0.lock().unwrap().clone();
     assert_eq!(entries.len(), 1);
     let entry = &entries[0];

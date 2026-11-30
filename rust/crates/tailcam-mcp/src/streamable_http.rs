@@ -32,8 +32,8 @@ use serde_json::Value;
 use tailcam_core::pyjson;
 
 use crate::protocol::{
-    client_name_from, error_response, supported_version, ASSUMED_PROTOCOL_VERSION,
-    INVALID_REQUEST, PROTOCOL_VERSION_HEADER,
+    client_name_from, error_response, supported_version, ASSUMED_PROTOCOL_VERSION, INVALID_REQUEST,
+    PROTOCOL_VERSION_HEADER,
 };
 use crate::server::McpServer;
 use crate::{py, SUPPORTED_PROTOCOL_VERSIONS};
@@ -68,14 +68,10 @@ pub fn client_name(body: &Value, user_agent: Option<&str>) -> Option<String> {
         Value::Array(messages) => messages.as_slice(),
         single => std::slice::from_ref(single),
     };
-    messages
-        .iter()
-        .filter_map(Value::as_object)
-        .find_map(client_name_from)
-        .or_else(|| {
-            let agent = user_agent.unwrap_or("").trim();
-            (!agent.is_empty()).then(|| agent.to_string())
-        })
+    messages.iter().filter_map(Value::as_object).find_map(client_name_from).or_else(|| {
+        let agent = user_agent.unwrap_or("").trim();
+        (!agent.is_empty()).then(|| agent.to_string())
+    })
 }
 
 /// What one POST comes to.
@@ -133,7 +129,9 @@ pub fn answered_version<'a>(payload: Option<&'a Value>, fallback: &'a str) -> &'
     };
     messages
         .iter()
-        .find_map(|message| message.as_object()?.get("result")?.as_object()?.get("protocolVersion")?.as_str())
+        .find_map(|message| {
+            message.as_object()?.get("result")?.as_object()?.get("protocolVersion")?.as_str()
+        })
         .unwrap_or(fallback)
 }
 
@@ -201,7 +199,10 @@ mod tests {
         assert_eq!(client_name(&initialize, Some("curl/8")), Some("conformance".to_string()));
         let batch = json!([{"method": "ping"}, 7, initialize]);
         assert_eq!(client_name(&batch, Some("curl/8")), Some("conformance".to_string()));
-        assert_eq!(client_name(&json!({"method": "ping"}), Some(" curl/8 ")), Some("curl/8".to_string()));
+        assert_eq!(
+            client_name(&json!({"method": "ping"}), Some(" curl/8 ")),
+            Some("curl/8".to_string())
+        );
         assert_eq!(client_name(&json!({"method": "ping"}), Some("  ")), None);
         assert_eq!(client_name(&json!("hello"), None), None);
     }
@@ -255,7 +256,10 @@ mod tests {
         assert_eq!(answered_version(Some(&initialized), "2025-03-26"), "2025-06-18");
         let batch = json!([{"id": 1, "result": {}}, 5, initialized]);
         assert_eq!(answered_version(Some(&batch), "2025-03-26"), "2025-06-18");
-        assert_eq!(answered_version(Some(&json!({"id": 1, "result": {}})), "2024-11-05"), "2024-11-05");
+        assert_eq!(
+            answered_version(Some(&json!({"id": 1, "result": {}})), "2024-11-05"),
+            "2024-11-05"
+        );
         assert_eq!(
             answered_version(Some(&json!({"result": {"protocolVersion": 3}})), "2024-11-05"),
             "2024-11-05"

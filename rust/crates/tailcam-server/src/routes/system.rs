@@ -4,7 +4,7 @@ use http::StatusCode;
 use serde::Serialize;
 use tailcam_core::hostinfo;
 
-use crate::api::{bytes, json, redirect, ApiError, HandlerResult, Req};
+use crate::api::{bytes, json, redirect, HandlerResult, Req};
 use crate::context::AppContext;
 
 #[derive(Serialize)]
@@ -63,9 +63,9 @@ pub fn openapi(_ctx: &AppContext, _req: &Req) -> HandlerResult {
 
 /// `/mcp` is the protocol endpoint; a person who types it into a browser
 /// wants the page that documents it, which lives at `/agents`.
-pub fn mcp_get(_ctx: &AppContext, req: &Req) -> HandlerResult {
+pub fn mcp_get(ctx: &AppContext, req: &Req) -> HandlerResult {
     if req.header("accept").unwrap_or_default().contains("text/html") {
         return Ok(redirect(StatusCode::FOUND, "/agents"));
     }
-    Err(ApiError::not_implemented("Agent access"))
+    super::mcp::not_post(ctx, req)
 }
