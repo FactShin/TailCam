@@ -174,8 +174,14 @@ impl Shared {
                 self.state.lock().fps = frame_times.len() as f64;
             };
             while !self.stopping() {
+                let mut changed = false;
                 while let Ok(command) = commands.try_recv() {
                     command(source.as_mut());
+                    changed = true;
+                }
+                if changed {
+                    // Some sources change size without being reopened.
+                    self.state.lock().delivering = source.delivering();
                 }
                 if source.needs_reopen() {
                     break; // a new frame size: open the device again with it

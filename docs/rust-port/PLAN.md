@@ -35,7 +35,7 @@ the Rust binary is held to in CI.
 | Housekeeping loop: camera and node up/down alerts, retention cleanup, stale remote recordings, replug discovery | **Done.** |
 | MCP server | In progress. |
 | Training, active learning, Python sidecar, HomeKit | Not started. |
-| `/api/v2` per-camera settings and device controls | In progress. The capture layer is done: device controls and format choice are stored per camera and applied again on every reconnect. The routes are written and being wired. See `V2_API.md`. |
+| `/api/v2`: one settings document per camera, device controls, and the AI setup view | **Done** on the server; the dashboard does not use it yet. Any node answers for any camera in the fleet; a camera on a 1.x node is listed and says why it cannot be changed. Linux device controls have not run on a physical camera. See `V2_API.md`. |
 | Windows and macOS capture | Not started. |
 | Remaining CLI commands, service install | In progress. |
 | Updater, installers, release pipeline | Not started. |

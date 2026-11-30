@@ -22,6 +22,8 @@ pub mod storage;
 pub mod stream;
 pub mod system;
 pub mod timelapse;
+pub mod v2;
+pub mod v2_ai;
 
 /// A route that exists in 1.x and is not served by this build yet.
 fn todo(what: &'static str) -> Handler {
@@ -37,6 +39,21 @@ fn gone(_ctx: &AppContext, _req: &Req) -> HandlerResult {
 pub fn table() -> Router {
     let mut r = Router::new();
     let proxy_methods = [Method::DELETE, Method::GET, Method::PATCH, Method::POST, Method::PUT];
+
+    // New in 2.0, and first so nothing older can shadow it: one settings
+    // document per camera and the AI setup view. Fixed paths come before the
+    // camera path, which swallows slashes.
+    r.get("/api/v2/cameras", asynch(v2::list));
+    r.get("/api/v2/defaults", sync(v2::defaults));
+    r.patch("/api/v2/defaults", sync(v2::update_defaults));
+    r.get("/api/v2/ai", sync(v2_ai::status));
+    r.post("/api/v2/ai/check", sync(v2_ai::check));
+    r.get(
+        "/api/v2/nodes/{node_key}/cameras/{camera_id:path}/capabilities",
+        asynch(v2::capabilities),
+    );
+    r.get("/api/v2/nodes/{node_key}/cameras/{camera_id:path}", asynch(v2::get));
+    r.patch("/api/v2/nodes/{node_key}/cameras/{camera_id:path}", asynch(v2::update));
 
     // Interactive API documentation. The schema is served; the two viewer
     // pages loaded their scripts from a CDN that the content security policy
@@ -277,6 +294,8 @@ mod tests {
                     format!("{} {}", methods.join(","), route.pattern.template())
                 }
             })
+            // The 2.0 additions are not in the 1.x table.
+            .filter(|entry: &String| !entry.contains(" /api/v2/"))
             .collect();
         for (index, (expected, actual)) in golden.iter().zip(&ours).enumerate() {
             assert_eq!(expected, actual, "route {index}");

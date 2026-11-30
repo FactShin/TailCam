@@ -384,13 +384,48 @@ impl InferenceRouter {
     /// the built-in detector. Nothing only when no box source exists at all,
     /// which the live overlay shows as "detection unavailable".
     pub fn detect(&self, image: &RgbImage) -> Option<Vec<Detection>> {
+        self.detect_with(image, &DetectOptions::default())
+    }
+
+    /// As [`detect`](Self::detect), narrowed for one camera.
+    ///
+    /// The built-in detector runs with the camera's own settings. A trained
+    /// model or a detection node has already applied its own, so the
+    /// camera's are applied to what comes back, and only where the camera
+    /// has some: with none, their answer is passed on as it is.
+    pub fn detect_with(
+        &self,
+        image: &RgbImage,
+        options: &DetectOptions<'_>,
+    ) -> Option<Vec<Detection>> {
         if let Some(detector) = self.local().1 {
-            return detector.detect(image);
+            return detector.detect(image).map(|found| options.narrow(found));
         }
         if let Some(remote) = (self.remote)() {
-            return Some(remote.detect(image).unwrap_or_default());
+            return Some(options.narrow(remote.detect(image).unwrap_or_default()));
         }
-        self.builtin_enabled().then(|| self.builtin.detect(image))
+        self.builtin_enabled()
+            .then(|| self.builtin.detect_with(image, options.confidence, options.classes))
+    }
+}
+
+/// One camera's own detection settings; `None` leaves the source's alone.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DetectOptions<'a> {
+    pub confidence: Option<f64>,
+    /// Labels to keep. An empty list keeps every label.
+    pub classes: Option<&'a [String]>,
+}
+
+impl DetectOptions<'_> {
+    fn narrow(&self, mut found: Vec<Detection>) -> Vec<Detection> {
+        if let Some(confidence) = self.confidence {
+            found.retain(|d| d.confidence >= confidence);
+        }
+        if let Some(classes) = self.classes.filter(|classes| !classes.is_empty()) {
+            found.retain(|d| classes.iter().any(|class| class.eq_ignore_ascii_case(&d.label)));
+        }
+        found
     }
 }
 
@@ -536,6 +571,27 @@ mod tests {
         // Deselected: back to off, with nothing left loaded.
         fixture.config.write().training.active_model_id = 0;
         assert_eq!(router.describe().mode, "off");
+    }
+
+    #[test]
+    fn a_camera_can_narrow_what_another_source_found() {
+        let fixture = Fixture::new();
+        fixture.config.write().training.active_model_id = fixture.add_model("/models/mine.onnx");
+        let loader = FixedLoader(vec![found("cup", 0.6), found("Cat", 0.875), found("dog", 0.3)]);
+        let router = fixture.router(Box::new(loader));
+        let labels = |options: DetectOptions<'_>| -> Vec<String> {
+            let found = router.detect_with(&frame(), &options).unwrap();
+            found.into_iter().map(|d| d.label).collect()
+        };
+        // With nothing of its own, the model's answer is passed on whole.
+        assert_eq!(labels(DetectOptions::default()), ["cup", "Cat", "dog"]);
+        assert_eq!(labels(DetectOptions { confidence: Some(0.5), classes: None }), ["cup", "Cat"]);
+        let wanted = ["cat".to_string(), "dog".to_string()];
+        assert_eq!(
+            labels(DetectOptions { confidence: None, classes: Some(&wanted) }),
+            ["Cat", "dog"]
+        );
+        assert_eq!(labels(DetectOptions { confidence: None, classes: Some(&[]) }).len(), 3);
     }
 
     #[test]
