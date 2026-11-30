@@ -16,7 +16,10 @@ use tailcam_fleet::{cluster, ClusterService, TailscaleClient};
 use tailcam_media::{RecordingService, SnapshotService, TimelapseService};
 use tailcam_store::Store;
 
+use crate::ai::AiServices;
+use crate::alerts::Alerts;
 use crate::capture::CaptureRouter;
+use crate::monitor::Monitor;
 use crate::motion::MotionWorker;
 use crate::readiness::ReadinessState;
 use crate::remote_feed::RemoteFeedRegistry;
@@ -62,8 +65,13 @@ pub struct AppContext {
     /// Decides whether a capture is made here or on the storage node.
     pub capture: CaptureRouter,
     motion_workers: Mutex<HashMap<String, MotionWorker>>,
+    /// Detection, frame labelling and the model downloads behind them.
+    pub ai: AiServices,
+    /// Notification channels and the Home Assistant publisher.
+    pub alerts: Alerts,
+    monitor: Monitor,
     /// This context, for workers that outlive the call that starts them.
-    me: OnceLock<Weak<AppContext>>,
+    me: Arc<OnceLock<Weak<AppContext>>>,
 }
 
 /// The base URLs worth probing for peers: the configured list, the
@@ -129,6 +137,22 @@ impl AppContext {
             local_host.clone(),
             peer_candidates(config.clone(), tailscale.clone()),
         );
+        let me = Arc::new(OnceLock::new());
+        let ai = AiServices::new(
+            &config,
+            &store,
+            &paths,
+            runtime.clone(),
+            active_roles.iter().any(|role| role == "analysis"),
+            me.clone(),
+        );
+        let alerts = Alerts::new(
+            &config,
+            &manager,
+            &local_host,
+            runtime.clone(),
+            active_roles.iter().any(|role| role == "capture"),
+        );
         Ok(Self {
             paths,
             config,
@@ -150,7 +174,10 @@ impl AppContext {
             readiness: ReadinessState::default(),
             capture: CaptureRouter::default(),
             motion_workers: Mutex::new(HashMap::new()),
-            me: OnceLock::new(),
+            ai,
+            alerts,
+            monitor: Monitor::default(),
+            me,
         })
     }
 
@@ -232,6 +259,11 @@ impl AppContext {
 
     fn arc(&self) -> Option<Arc<Self>> {
         self.me.get().and_then(Weak::upgrade)
+    }
+
+    /// The cell that will hold this context once it is shared.
+    pub(crate) fn me_cell(&self) -> Arc<OnceLock<Weak<AppContext>>> {
+        self.me.clone()
     }
 
     // -- motion ----------------------------------------------------------
@@ -321,6 +353,16 @@ impl AppContext {
         if restored > 0 {
             tracing::info!("Motion detection restored on {restored} camera(s)");
         }
+        // Fetch the detection model now rather than on the first viewer, so
+        // boxes are there when someone opens a camera. The test pattern has
+        // nothing to detect.
+        if self.has_role("analysis") && !tailcam_capture::enumerate::use_synthetic() {
+            self.ai.detector.ensure_ready();
+        }
+        if let Some(me) = self.arc() {
+            self.monitor.start(me);
+        }
+        self.alerts.apply_homeassistant_config();
         let (auto_serve, port, serve_port) = {
             let config = self.config.read();
             (config.tailscale.auto_serve, config.server.port, config.tailscale.serve_port)
@@ -337,6 +379,8 @@ impl AppContext {
     }
 
     pub fn shutdown(&self) {
+        self.monitor.stop();
+        self.alerts.shutdown();
         let workers: Vec<MotionWorker> =
             self.motion_workers.lock().drain().map(|(_, worker)| worker).collect();
         for worker in workers {
@@ -345,6 +389,7 @@ impl AppContext {
         self.capture.stop_all(self);
         self.timelapse.shutdown();
         self.remote_feeds.shutdown();
+        self.ai.inference.shutdown();
         self.manager.stop_all();
     }
 }

@@ -16,7 +16,9 @@ use tailcam_imaging::motion::MotionDetector;
 use tailcam_imaging::ops;
 use tailcam_media::snapshot::stamp;
 use tailcam_media::{safe_filename, write_thumbnail};
+use tailcam_notify::MotionEventData;
 
+use crate::ai::analysis_pixels;
 use crate::context::AppContext;
 
 /// Motion is detected on a small copy of each frame: differencing 320-pixel
@@ -54,10 +56,12 @@ pub struct MotionWorker {
     done: Receiver<()>,
 }
 
-/// Save the frame that triggered an event as its thumbnail. Runs on its own
+/// Save the frame that triggered an event as its thumbnail and, when
+/// something on this node labels frames, say what is in it. Runs on its own
 /// thread: it must never hold up the detection loop, and any failure only
-/// costs the thumbnail.
+/// costs the thumbnail or the label.
 fn enrich_event(ctx: &AppContext, camera_id: &str, event_id: i64, frame: &Frame) {
+    let mut thumbnail = None;
     if ctx.has_role("storage") {
         let name =
             format!("event_{}_{}.jpg", safe_filename(camera_id), stamp(tailcam_store::now(), true));
@@ -65,8 +69,34 @@ fn enrich_event(ctx: &AppContext, camera_id: &str, event_id: i64, frame: &Frame)
             if let Err(error) = ctx.store.set_event_thumb(event_id, &thumb.display().to_string()) {
                 tracing::debug!("event thumbnail failed: {error}");
             }
+            thumbnail = Some(thumb);
         }
     }
+    let inference = &ctx.ai.inference;
+    let analysis = if inference.enabled() {
+        analysis_pixels(frame).and_then(|image| inference.analyze(&image))
+    } else {
+        None
+    };
+    if let Some(analysis) = &analysis {
+        let saved = ctx.store.set_event_analysis(
+            event_id,
+            &analysis.label,
+            Some(&analysis.description),
+            Some(analysis.confidence),
+        );
+        if let Err(error) = saved {
+            tracing::debug!("event label failed: {error}");
+        }
+    }
+    ctx.alerts.motion(&MotionEventData {
+        camera_id: camera_id.to_string(),
+        label: analysis.as_ref().map(|a| a.label.clone()),
+        confidence: analysis.as_ref().map(|a| a.confidence),
+        description: analysis.map(|a| a.description),
+        event_id: Some(event_id),
+        image_path: thumbnail,
+    });
 }
 
 /// The last sampled frame, shrunk for analysis, and the scale it was shrunk by.

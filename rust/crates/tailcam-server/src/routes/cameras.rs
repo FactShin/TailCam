@@ -366,19 +366,6 @@ pub fn stop_recording(ctx: &AppContext, req: &Req) -> HandlerResult {
     Ok(reply(&json!({ "ok": true, "media_id": stopped.media_id })))
 }
 
-/// Bounding boxes for the camera's latest frame. Polled about every 1.5 s by
-/// each open viewer, so "detection is off" must be a cheap 200.
-pub fn detect(ctx: &AppContext, req: &Req) -> HandlerResult {
-    ctx.require_role("capture")?;
-    Ok(reply(&json!({
-        "camera_id": req.param("camera_id"),
-        "detector_active": false,
-        "model_name": null,
-        "boxes": [],
-        "note": "",
-    })))
-}
-
 #[derive(Serialize)]
 struct StreamingDefaults {
     fps: i64,

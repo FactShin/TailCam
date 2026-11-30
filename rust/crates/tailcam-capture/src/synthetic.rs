@@ -5,24 +5,75 @@
 //! sideways and a white square on a slow orbit, so motion detection has
 //! something to find.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tailcam_imaging::RgbImage;
 
 use crate::frame::Pixels;
-use crate::source::{CameraProperties, CameraSource};
+use crate::source::{
+    CameraProperties, CameraSource, Delivering, DeviceCapabilities, DeviceControl, DeviceFormat,
+    DeviceSize,
+};
 
 pub struct SyntheticSource {
     props: CameraProperties,
     opened: bool,
     frame_index: u64,
     next_due: Option<Instant>,
+    /// Added to every channel: the test camera's one "picture" control.
+    brightness: i64,
+    /// Whether the white square is drawn: motion on demand.
+    moving_square: bool,
+}
+
+/// The sizes the test camera offers, so a size picker has something to show.
+const SIZES: [(u32, u32); 4] = [(1920, 1080), (1280, 720), (640, 480), (320, 240)];
+
+/// What the test camera offers. Its two controls really change the picture,
+/// so camera controls can be tried, and tested, with no hardware.
+pub fn capabilities(controls: &BTreeMap<String, i64>) -> DeviceCapabilities {
+    let control = |name: &str, label: &str, kind: &str, min, max, default| DeviceControl {
+        name: name.to_string(),
+        label: label.to_string(),
+        kind: kind.to_string(),
+        min,
+        max,
+        step: 1,
+        default,
+        value: Some(controls.get(name).copied().unwrap_or(default)),
+        active: true,
+        read_only: false,
+        options: Vec::new(),
+    };
+    DeviceCapabilities {
+        formats: vec![DeviceFormat {
+            format: "RGB3".to_string(),
+            description: "Test pattern".to_string(),
+            compressed: false,
+            sizes: SIZES
+                .iter()
+                .map(|&(width, height)| DeviceSize { width, height, fps: vec![30.0, 15.0, 5.0] })
+                .collect(),
+        }],
+        controls: vec![
+            control("brightness", "Brightness", "integer", -100, 100, 0),
+            control("moving_square", "Moving square", "boolean", 0, 1, 1),
+        ],
+    }
 }
 
 impl SyntheticSource {
     pub fn new(props: CameraProperties) -> Self {
-        Self { props, opened: false, frame_index: 0, next_due: None }
+        Self {
+            props,
+            opened: false,
+            frame_index: 0,
+            next_due: None,
+            brightness: 0,
+            moving_square: true,
+        }
     }
 
     /// Hold the configured frame rate, so consumers behave as with a camera.
@@ -52,12 +103,20 @@ impl SyntheticSource {
                 pixel[2] = b;
             }
         }
-        let size = (w / 12).max(20).min(w).min(h);
-        let cx = ((w - size) as f64 * (0.5 + 0.5 * (index as f64 / 15.0).sin())) as usize;
-        let cy = ((h - size) as f64 * (0.5 + 0.5 * (index as f64 / 23.0).cos())) as usize;
-        for y in cy..(cy + size).min(h) {
-            let row = image.row_mut(y as u32);
-            row[cx * 3..(cx + size).min(w) * 3].fill(255);
+        if self.moving_square {
+            let size = (w / 12).max(20).min(w).min(h);
+            let cx = ((w - size) as f64 * (0.5 + 0.5 * (index as f64 / 15.0).sin())) as usize;
+            let cy = ((h - size) as f64 * (0.5 + 0.5 * (index as f64 / 23.0).cos())) as usize;
+            for y in cy..(cy + size).min(h) {
+                let row = image.row_mut(y as u32);
+                row[cx * 3..(cx + size).min(w) * 3].fill(255);
+            }
+        }
+        if self.brightness != 0 {
+            let shift = self.brightness.clamp(-255, 255) as i16;
+            for value in &mut image.data {
+                *value = (i16::from(*value) + shift).clamp(0, 255) as u8;
+            }
         }
         image
     }
@@ -92,6 +151,23 @@ impl CameraSource for SyntheticSource {
         self.props.set(name, value);
     }
 
+    fn set_control(&mut self, name: &str, value: i64) -> Result<(), String> {
+        match name {
+            "brightness" => self.brightness = value.clamp(-100, 100),
+            "moving_square" => self.moving_square = value != 0,
+            _ => return Err("this camera has no such control".to_string()),
+        }
+        Ok(())
+    }
+
+    fn delivering(&self) -> Option<Delivering> {
+        self.opened.then(|| Delivering {
+            format: "RGB3".to_string(),
+            width: self.props.width.max(1),
+            height: self.props.height.max(1),
+        })
+    }
+
     fn close(&mut self) {
         self.opened = false;
     }
@@ -103,6 +179,27 @@ mod tests {
 
     fn source(width: u32, height: u32) -> SyntheticSource {
         SyntheticSource::new(CameraProperties { width, height, fps: 1000, ..Default::default() })
+    }
+
+    #[test]
+    fn its_controls_change_the_picture() {
+        let mut camera = source(64, 36);
+        camera.open();
+        let plain = camera.render();
+        camera.set_control("brightness", 40).unwrap();
+        let brighter = camera.render();
+        assert!(brighter.data.iter().zip(&plain.data).all(|(b, p)| b >= p));
+        assert_ne!(brighter.data, plain.data);
+
+        camera.set_control("brightness", 0).unwrap();
+        camera.set_control("moving_square", 0).unwrap();
+        assert!(!camera.render().data.chunks_exact(3).any(|pixel| pixel == [255, 255, 255]));
+        assert!(camera.set_control("focus", 1).is_err());
+
+        let offered = capabilities(&BTreeMap::from([("brightness".to_string(), 40)]));
+        assert_eq!(offered.controls[0].value, Some(40));
+        assert_eq!(offered.controls[1].value, Some(1));
+        assert_eq!(camera.delivering().unwrap().width, 64);
     }
 
     #[test]

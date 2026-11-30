@@ -7,11 +7,13 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+tailcam-ai.workspace = true
 tailcam-capture.workspace = true
 tailcam-core.workspace = true
 tailcam-fleet.workspace = true
 tailcam-imaging.workspace = true
 tailcam-media.workspace = true
+tailcam-notify.workspace = true
 tailcam-store.workspace = true
 axum.workspace = true
 bytes.workspace = true
@@ -22,6 +24,7 @@ httpdate.workspace = true
 mime_guess.workspace = true
 parking_lot.workspace = true
 percent-encoding.workspace = true
+rand.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rust-embed.workspace = true

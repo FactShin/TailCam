@@ -36,3 +36,27 @@ a bug.
 | `/api-docs`, `/api-redoc` | Their scripts load from a CDN that the content security policy blocks, so they never rendered. `/openapi.json` is served. |
 | OpenCV video writer fallback when ffmpeg is missing | There is no encoder without ffmpeg; recording reports that ffmpeg is not installed. |
 | `python_version` in node health | Present for compatibility, always empty. |
+
+## Analysis
+
+| What | 1.10 | 2.0 | Why |
+|---|---|---|---|
+| Built-in detector engine | OpenCV's DNN module, or Ultralytics when its extra was installed | One engine, `tract`, running the same YOLOv4-tiny weights converted in memory. `/api/detection` reports `engine: "tract"` | No OpenCV and no Python at inference time |
+| `[detection] engine = "ultralytics"` | Ran an Ultralytics model in-process | Logged once; the built-in engine is used | That engine needs Python. Detection keeps working instead of stopping |
+| `[detection] model` | An Ultralytics model name or path | Ignored | Same reason |
+| Model download | No integrity check; a truncated file was caught by size | SHA-256 pinned in the binary. A file that does not match, on disk or freshly downloaded, is never loaded | A model file is code the node runs |
+| Network description (`.cfg`) | Downloaded from a `master` branch | Shipped inside the binary | An upstream edit can never disagree with the pinned weights |
+| Detector with detection switched off or routed to another node | Stayed loaded until restart | Unloaded | An idle detector costs no memory |
+| Picture shrunk for the detector | Sampled without filtering | Averaged (anti-aliased) | Less noise from fine texture; scores differ by a few points |
+| Frame handed to analysis from a JPEG camera | Full decode | Decoded at reduced size, never below 768 wide or 416 high | Cheaper, and nothing the models use is lost |
+| `POST /api/detect-image` body | Anything OpenCV could read | JPEG | TailCam nodes only send JPEG; another format answers 400 |
+| A model deselected after it failed to load | `/api/ai` kept showing the old failure | The message is cleared | Nothing is selected, so there is nothing to explain |
+
+## Settings
+
+| What | 1.10 | 2.0 |
+|---|---|---|
+| `POST /api/notifications` with a field set to `null` | Stored the null, which then could not be written to the settings file | Treated as not sent |
+| HomeKit | Bridge runs when HAP-python is installed | Settings are read and saved; `available` is false and `error` says the bridge is not in this build yet |
+| Retention cleanup | Every 5 minutes and at start | The same, from the housekeeping loop's first pass |
+
