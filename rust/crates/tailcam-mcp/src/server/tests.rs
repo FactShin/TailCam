@@ -841,3 +841,92 @@ fn fleet_health_reports_offline_peers_without_calling_them() {
     assert_eq!(nodes[2]["error"]["code"], errors::PEER_UNREACHABLE);
     assert_eq!(nodes[2]["error"]["retryable"], true);
 }
+
+// -- the Python server's own answers -------------------------------------------
+
+/// Replays `fixtures/python_cases.json`: exchanges recorded from the 1.x
+/// server core by `fixtures/record_python_cases.py`, over canned node
+/// responses. For each case the response must be the same text (so the same
+/// values, key order and number formatting), and the requests made to the
+/// node and the audit records written must be the same too.
+#[test]
+fn recorded_python_exchanges_are_reproduced() {
+    let recorded: Value =
+        serde_json::from_str(include_str!("../../fixtures/python_cases.json")).unwrap();
+    let base = recorded["base_routes"].as_array().unwrap();
+    let cases = recorded["cases"].as_array().unwrap();
+    let mut failures = Vec::new();
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        // A case's own routes are tried before the shared ones.
+        let mut routes = case["routes"].as_array().unwrap().clone();
+        routes.extend(base.iter().cloned());
+        let roles: Vec<Role> = case["roles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|role| role_named(role.as_str().unwrap()))
+            .collect();
+        let who = principal(case["verified"].as_bool().unwrap(), &roles);
+        let config: McpConfig = serde_json::from_value(case["config"].clone()).unwrap();
+        let harness = harness_with(who, config, move |call| {
+            let route = routes.iter().find(|route| {
+                route["method"] == call.method.as_str() && route["path"] == call.path.as_str()
+            });
+            Ok(match route {
+                Some(route) => (route["status"].as_u64().unwrap() as u16, route["body"].clone()),
+                None => (404, json!({"detail": "not found"})),
+            })
+        });
+
+        let message = case["message"].as_object().unwrap();
+        let response = block_on(harness.server.handle(message)).unwrap_or(Value::Null);
+        if text(&response) != text(&case["response"]) {
+            failures.push(format!(
+                "{name}: response\n  python: {}\n  rust:   {}",
+                text(&case["response"]),
+                text(&response)
+            ));
+        }
+        let calls: Vec<Value> = harness
+            .backend
+            .calls()
+            .into_iter()
+            .map(|call| {
+                let query: Vec<Value> =
+                    call.query.iter().map(|(name, value)| json!([name, value])).collect();
+                json!({"method": call.method, "path": call.path, "query": query, "body": call.body})
+            })
+            .collect();
+        if json!(calls) != case["calls"] {
+            failures.push(format!(
+                "{name}: requests\n  python: {}\n  rust:   {}",
+                text(&case["calls"]),
+                text(&json!(calls))
+            ));
+        }
+        let audit: Vec<Value> = harness
+            .audit
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                json!({
+                    "actor": entry.actor, "source": entry.source, "action": entry.action,
+                    "target": entry.target, "result": entry.result, "detail": entry.detail,
+                    "metadata": entry.metadata,
+                })
+            })
+            .collect();
+        if json!(audit) != case["audit"] {
+            failures.push(format!(
+                "{name}: audit\n  python: {}\n  rust:   {}",
+                text(&case["audit"]),
+                text(&json!(audit))
+            ));
+        }
+    }
+    assert!(cases.len() > 100, "the recorded cases went missing");
+    assert!(failures.is_empty(), "{} mismatch(es):\n{}", failures.len(), failures.join("\n"));
+}
