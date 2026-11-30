@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use http::StatusCode;
 use serde_json::{json, Value};
-use tailcam_ai::{Detection, Pipeline, PullState};
+use tailcam_ai::{DetectOptions, Detection, Pipeline, PullState};
 use tailcam_imaging::{jpeg, RgbImage};
 
 use crate::ai::analysis_pixels;
 use crate::api::{json as reply, ApiError, HandlerResult, Req};
 use crate::context::AppContext;
+use crate::routes::v2::detection_settings;
 use crate::validate::{float, text, Fields, Problems};
 
 /// How long one camera's boxes are reused, so several open viewers cost one
@@ -73,8 +74,7 @@ pub fn camera_detect(ctx: &AppContext, req: &Req) -> HandlerResult {
         })))
     };
     let Some(camera) = ctx.manager.get(camera_id) else { return inactive() };
-    let wanted = camera.detection_enabled.unwrap_or_else(|| ctx.config.read().detection.enabled);
-    if !wanted || !ctx.ai.inference.detection_active() {
+    if !detection_settings(ctx, &camera).enabled || !ctx.ai.inference.detection_active() {
         return inactive();
     }
     if let Some(cached) = ctx.ai.cached_detection(camera_id, DETECT_CACHE) {
@@ -92,7 +92,12 @@ pub fn camera_detect(ctx: &AppContext, req: &Req) -> HandlerResult {
         .await_latest(None, Duration::from_secs(2))
         .and_then(|frame| analysis_pixels(&frame))
         .ok_or_else(|| ApiError::unavailable("no frame available"))?;
-    let found = ctx.ai.inference.detect(&image).unwrap_or_default();
+    // The camera's own confidence and class filter, where it has them.
+    let options = DetectOptions {
+        confidence: camera.detection.confidence,
+        classes: camera.detection.classes.as_deref(),
+    };
+    let found = ctx.ai.inference.detect_with(&image, &options).unwrap_or_default();
     let result = json!({
         "camera_id": camera_id,
         "detector_active": true,

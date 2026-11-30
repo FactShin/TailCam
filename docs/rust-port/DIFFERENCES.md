@@ -60,6 +60,13 @@ a bug.
 | HomeKit | Bridge runs when HAP-python is installed | Settings are read and saved; `available` is false and `error` says the bridge is not in this build yet |
 | Retention cleanup | Every 5 minutes and at start | The same, from the housekeeping loop's first pass |
 
+## Dashboard
+
+| What | 1.10 | 2.0 |
+|---|---|---|
+| Typefaces | Linked from a font CDN, which the server's own content security policy blocked: they never loaded and the system fonts showed instead | Shipped with the dashboard. No request leaves the node |
+| Camera page | Three fixed resolutions, and brightness and contrast on a made-up 0 to 100 scale | The sizes and rates the device lists, and its own controls with their real ranges; motion and detection settings per camera. A camera on a 1.x node keeps the older controls |
+| AI Studio overview | A status card, a test panel and a checklist | One view: where boxes and labels come from, the state of each source, the next step for anything not working, and a live check with timings |
 
 ## Unified storage
 

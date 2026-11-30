@@ -19,7 +19,9 @@ pub use detector::{BuiltinDetector, DetectorStatus};
 pub use http::Http;
 pub use pull::{ModelPuller, PullState};
 pub use remote::{RemoteDetector, RemoteStatus};
-pub use router::{InferenceRouter, Loaded, LocalModel, ModelLoader, NoLoader, Pipeline};
+pub use router::{
+    DetectOptions, InferenceRouter, Loaded, LocalModel, ModelLoader, NoLoader, Pipeline,
+};
 
 /// One label for a whole frame.
 #[derive(Debug, Clone, PartialEq)]

@@ -286,12 +286,29 @@ impl BuiltinDetector {
         }
     }
 
-    /// Boxes for one frame. Empty while disabled, downloading, or on error.
+    /// Boxes for one frame with the node-wide confidence and class filter.
+    /// Empty while disabled, downloading, or on error.
     pub fn detect(&self, image: &RgbImage) -> Vec<Detection> {
+        self.detect_with(image, None, None)
+    }
+
+    /// Boxes for one frame. `confidence` and `classes` replace the node-wide
+    /// settings where given: one camera can be stricter or looser than the
+    /// rest.
+    pub fn detect_with(
+        &self,
+        image: &RgbImage,
+        confidence: Option<f64>,
+        classes: Option<&[String]>,
+    ) -> Vec<Detection> {
         let (enabled, confidence, classes) = {
             let config = self.inner.config.read();
             let detection = &config.detection;
-            (detection.enabled, detection.confidence, detection.classes.clone())
+            (
+                detection.enabled,
+                confidence.unwrap_or(detection.confidence),
+                classes.map_or_else(|| detection.classes.clone(), <[String]>::to_vec),
+            )
         };
         if !enabled {
             return Vec::new();

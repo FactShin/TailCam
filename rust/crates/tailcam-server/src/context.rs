@@ -75,6 +75,8 @@ pub struct AppContext {
     pub ai: AiServices,
     /// Notification channels and the Home Assistant publisher.
     pub alerts: Alerts,
+    /// The plugin registry as last fetched.
+    pub market: crate::routes::plugins::Market,
     monitor: Monitor,
     /// This context, for workers that outlive the call that starts them.
     me: Arc<OnceLock<Weak<AppContext>>>,
@@ -194,6 +196,7 @@ impl AppContext {
             motion_workers: Mutex::new(HashMap::new()),
             ai,
             alerts,
+            market: Default::default(),
             monitor: Monitor::default(),
             me,
         })

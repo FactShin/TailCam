@@ -16,6 +16,19 @@ import { Plugins } from "./screens/Plugins";
 import { Settings } from "./screens/Settings";
 import { Storage } from "./screens/Storage";
 import { Timelapse } from "./screens/Timelapse";
+// The typefaces ship with the dashboard. They used to be linked from a font
+// CDN, which the server's own content security policy blocks, so they never
+// loaded; and a camera dashboard on a private network should not need one.
+import "@fontsource/barlow/latin-400.css";
+import "@fontsource/barlow/latin-500.css";
+import "@fontsource/barlow/latin-600.css";
+import "@fontsource/barlow/latin-700.css";
+import "@fontsource/barlow-semi-condensed/latin-600.css";
+import "@fontsource/barlow-semi-condensed/latin-700.css";
+import "@fontsource/jetbrains-mono/latin-400.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
+import "@fontsource/jetbrains-mono/latin-600.css";
+import "@fontsource/jetbrains-mono/latin-700.css";
 import "./styles.css";
 
 const queryClient = new QueryClient({

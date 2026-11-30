@@ -86,7 +86,7 @@ const HOP_BY_HOP: [&str; 9] = [
 /// Request headers safe to send to a peer. Tailscale identity headers never
 /// are: a peer must only ever see the calling node's own identity, or it
 /// could not tell a viewer from the node.
-fn forwardable(headers: &HeaderMap, also_drop: &[&str]) -> HeaderMap {
+pub(crate) fn forwardable(headers: &HeaderMap, also_drop: &[&str]) -> HeaderMap {
     let mut out = HeaderMap::new();
     for (name, value) in headers {
         let lowered = name.as_str();

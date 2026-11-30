@@ -23,6 +23,7 @@ use tailcam_storage::{AdmitOptions, ArtifactOptions};
 
 use crate::ai::analysis_pixels;
 use crate::context::AppContext;
+use crate::routes::v2::motion_settings;
 
 /// Motion is detected on a small copy of each frame: differencing 320-pixel
 /// images costs about a sixteenth of 1280-pixel ones and finds the same
@@ -187,7 +188,14 @@ fn analysis_image(frame: &Frame) -> Option<(Arc<tailcam_imaging::RgbImage>, f64)
 }
 
 fn run(ctx: Arc<AppContext>, camera_id: String, buffer: Arc<FrameBuffer>, signal: Arc<Signal>) {
-    let settings = ctx.config.read().motion.clone();
+    // This camera's own settings where it has them, the node's otherwise.
+    // They are read once: changing them restarts the worker.
+    let camera = ctx.manager.get(&camera_id);
+    let settings = match &camera {
+        Some(camera) => motion_settings(&ctx, camera),
+        None => ctx.config.read().motion.clone(),
+    };
+    let own = camera.map(|camera| camera.motion).unwrap_or_default();
     let interval = Duration::from_secs_f64(1.0 / settings.sample_fps.max(1) as f64);
     let mut detector = MotionDetector::new(settings.sensitivity, settings.min_area);
     let mut scale = 1.0f64;
@@ -218,13 +226,14 @@ fn run(ctx: Arc<AppContext>, camera_id: String, buffer: Arc<FrameBuffer>, signal
         }
         let result = detector.process(&image);
         let now = tailcam_store::now();
-        // Settings that take effect while detection is running.
+        // Node-wide settings that take effect while detection is running,
+        // unless this camera has its own.
         let (cooldown, auto_record, tail) = {
             let config = ctx.config.read();
             (
-                config.motion.cooldown_seconds,
-                config.motion.auto_record,
-                config.motion.record_tail_seconds,
+                own.cooldown_seconds.unwrap_or(config.motion.cooldown_seconds),
+                own.auto_record.unwrap_or(config.motion.auto_record),
+                own.record_tail_seconds.unwrap_or(config.motion.record_tail_seconds),
             )
         };
 

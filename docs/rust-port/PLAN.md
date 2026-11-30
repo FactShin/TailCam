@@ -30,14 +30,14 @@ the Rust binary is held to in CI.
 | Three-node fleet | Passes with the Rust binary as the camera node, the storage node, the hub, or all three, next to Python 1.10 nodes. |
 | Unified storage (catalog, locations, transfers, migration) | In progress: the catalog crate exists, the routes are half wired. |
 | Notifications (Discord, Telegram, webhook) and Home Assistant over MQTT | **Done.** Request bodies and the MQTT packet sequence were compared byte for byte with what Python sends. Not yet tried against a real broker or a real Discord or Telegram. |
-| Settings pages | AI, detection, notifications and integrations **done**. Plugins and agent access wait for the CLI and MCP ports. HomeKit settings are kept, but the bridge itself is not in this build yet and says so. |
-| Analysis role (built-in detector, Ollama, detection node, inference routing) | **Done.** The built-in detector is YOLOv4-tiny from the official weights, checked against a pinned SHA-256 and run on a pure-Rust engine: no OpenCV. On sample photos it finds the same objects as OpenCV with boxes within about 1%. Trained `.pt` models wait for the Python add-on. |
+| Settings pages | AI, detection, notifications and integrations **done**. Plugins **done** (the registry, checksum-verified install, enable, remove; Python plugin files are kept but not run until the Python add-on exists, and the responses say so). Agent access waits for the MCP port. HomeKit settings are kept, but the bridge itself is not in this build yet and says so. |
+| Analysis role (built-in detector, Ollama, detection node, inference routing) | **Done.** The built-in detector is YOLOv4-tiny from the official weights, checked against a pinned SHA-256 and run on a pure-Rust engine: no OpenCV. On sample photos it finds the same objects as OpenCV with boxes within about 1%, in about 120 ms a frame on one core where OpenCV takes about 100 ms on the same machine. Trained `.pt` models wait for the Python add-on. |
 | Housekeeping loop: camera and node up/down alerts, retention cleanup, stale remote recordings, replug discovery | **Done.** |
 | MCP server | In progress. |
 | Training, active learning, Python sidecar, HomeKit | Not started. |
-| `/api/v2` per-camera settings and device controls | In progress. The capture layer is done: device controls and format choice are stored per camera and applied again on every reconnect. The routes are written and being wired. See `V2_API.md`. |
+| `/api/v2`: one settings document per camera, device controls, and the AI setup view | **Done**, server and dashboard. The camera page shows capture, the device's own controls, motion and detection per camera; AI Studio opens on the setup view. Any node answers for any camera in the fleet; a camera on a 1.x node is listed and says why it cannot be changed. Linux device controls have not run on a physical camera. See `V2_API.md`. |
 | Windows and macOS capture | Not started. |
-| Remaining CLI commands, service install | In progress. |
+| Command line: `cameras`, `config`, `status`, `doctor`, `tailscale`, service install and control (systemd, launchd, Scheduled Task, same names as 1.x), `migrate`, `plugins` | **Done.** The CLI file passes. Service installation is checked by the text it generates; it has not been run against a real service manager. `update`, `mcp stdio` and `app` are still to come. |
 | Updater, installers, release pipeline | Not started. |
 
 Measured on the same machine with the synthetic camera (Python 1.10 against a release build):
