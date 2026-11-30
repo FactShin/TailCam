@@ -30,7 +30,7 @@ the Rust binary is held to in CI.
 | Three-node fleet | Passes with the Rust binary as the camera node, the storage node, the hub, or all three, next to Python 1.10 nodes. |
 | Unified storage (catalog, locations, transfers, migration) | In progress: the catalog crate exists, the routes are half wired. |
 | Notifications (Discord, Telegram, webhook) and Home Assistant over MQTT | **Done.** Request bodies and the MQTT packet sequence were compared byte for byte with what Python sends. Not yet tried against a real broker or a real Discord or Telegram. |
-| Settings pages | AI, detection, notifications and integrations **done**. Plugins and agent access wait for the CLI and MCP ports. HomeKit settings are kept, but the bridge itself is not in this build yet and says so. |
+| Settings pages | AI, detection, notifications and integrations **done**. Plugins **done** (the registry, checksum-verified install, enable, remove; Python plugin files are kept but not run until the Python add-on exists, and the responses say so). Agent access waits for the MCP port. HomeKit settings are kept, but the bridge itself is not in this build yet and says so. |
 | Analysis role (built-in detector, Ollama, detection node, inference routing) | **Done.** The built-in detector is YOLOv4-tiny from the official weights, checked against a pinned SHA-256 and run on a pure-Rust engine: no OpenCV. On sample photos it finds the same objects as OpenCV with boxes within about 1%, in about 120 ms a frame on one core where OpenCV takes about 100 ms on the same machine. Trained `.pt` models wait for the Python add-on. |
 | Housekeeping loop: camera and node up/down alerts, retention cleanup, stale remote recordings, replug discovery | **Done.** |
 | MCP server | In progress. |

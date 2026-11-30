@@ -299,9 +299,10 @@ def test_any_node_answers_for_any_camera(pair: Pair) -> None:
         assert error_detail(missing) == "camera not found"
     finally:
         hub.patch(listed["href"], json={"motion": {"sensitivity": None}}, expect=200)
-    assert "motion.sensitivity" in cam.get(f"/api/v2/nodes/local/cameras/{DEVICE}").json()[
-        "following_defaults"
-    ]
+    assert (
+        "motion.sensitivity"
+        in cam.get(f"/api/v2/nodes/local/cameras/{DEVICE}").json()["following_defaults"]
+    )
 
 
 def test_a_1x_node_is_listed_and_says_why_it_cannot_be_changed(

@@ -39,7 +39,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         if "reference_only" in item.keywords and not is_reference():
             item.add_marker(pytest.mark.skip(reason="only meaningful for the Python reference"))
         if "v2" in item.keywords and is_reference():
-            item.add_marker(pytest.mark.skip(reason="new in 2.0: the Python reference has no /api/v2"))
+            item.add_marker(pytest.mark.skip(reason="new in 2.0: not in the Python reference"))
 
 
 class _Factory:

@@ -16,23 +16,14 @@
 
 use std::io::Write;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use tailcam_core::config::{AppConfig, PluginsConfig};
 use tailcam_core::paths::Paths;
+use tailcam_core::plugins::{self, dropins, uninstall, DropIn, Fetch};
 
 use crate::probe;
 use crate::term::{say, Paint, Style, Table};
-
-const INDEX_TIMEOUT: Duration = Duration::from_secs(15);
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
-/// A single-file plugin has no business being bigger.
-const MAX_PLUGIN_BYTES: usize = 1_000_000;
-/// The whole registry is a few kilobytes per plugin.
-const MAX_INDEX_BYTES: usize = 8_000_000;
-const META_SUFFIX: &str = ".meta.json";
 
 /// What ships inside TailCam: `(name, kind, description)`, ordered by kind.
 const BUILTIN: [(&str, &str, &str); 2] = [
@@ -46,226 +37,15 @@ const BUILTIN: [(&str, &str, &str); 2] = [
 const AI_PROVIDERS: &str = "ollama";
 const NOTIFICATION_CHANNELS: &str = "discord, telegram, webhook";
 
-/// Download `url`, giving up after the timeout. At most `limit + 1` bytes
-/// are returned, so a caller can tell "too large" without reading it all.
-type Fetch<'a> = &'a dyn Fn(&str, Duration, usize) -> Result<Vec<u8>, String>;
-
-/// `^[a-z0-9][a-z0-9_-]*$`, or without the hyphen for a file stem.
-fn plain_name(text: &str, hyphen: bool) -> bool {
-    let ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-    text.chars().next().is_some_and(ok)
-        && text.chars().all(|c| ok(c) || c == '_' || (hyphen && c == '-'))
-}
-
-fn valid_id(id: &str) -> bool {
-    plain_name(id, true)
-}
-
-/// `^[a-z0-9][a-z0-9_]*\.py$`
-fn valid_file(file: &str) -> bool {
-    file.strip_suffix(".py").is_some_and(|stem| plain_name(stem, false))
-}
-
-/// One registry entry, as far as installing needs it.
-#[derive(Debug, Clone, PartialEq)]
-struct MarketPlugin {
-    id: String,
-    version: String,
-    /// File name inside the registry's `plugins/` directory.
-    file: String,
-    sha256: String,
-    /// Absolute download URL.
-    url: String,
-}
-
-/// A JSON value as the text Python's `str()` gives for it.
-fn text(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    }
-}
-
-/// A value that counts as given: not missing, null, empty or zero.
-fn given<'a>(entry: &'a Value, key: &str) -> Option<&'a Value> {
-    entry.get(key).filter(|value| match value {
-        Value::Null | Value::Bool(false) => false,
-        Value::String(text) => !text.is_empty(),
-        Value::Number(number) => number.as_f64() != Some(0.0),
-        _ => true,
-    })
-}
-
-/// Read the registry. One bad entry rejects the whole index: a registry that
-/// is partly wrong is not a registry to install from.
-fn parse_index(raw: &Value, index_url: &str) -> Result<Vec<MarketPlugin>, String> {
-    let base = index_url.rsplit_once('/').map_or(index_url, |(base, _)| base);
-    let raw = raw.as_object().ok_or("the index is not a JSON object")?;
-    let entries = match raw.get("plugins") {
-        None | Some(Value::Null) => return Ok(Vec::new()),
-        Some(Value::Array(entries)) => entries,
-        Some(_) => return Err("'plugins' is not a list".to_string()),
-    };
-    let mut plugins = Vec::new();
-    for entry in entries {
-        if !entry.is_object() {
-            return Err("a plugin entry is not an object".to_string());
-        }
-        let required = |key: &str| entry.get(key).map(text).ok_or(format!("'{key}'"));
-        let (id, file) = (required("id")?, required("file")?);
-        if !valid_id(&id) || !valid_file(&file) {
-            return Err(format!("bad id/file for plugin '{id}'"));
-        }
-        let sha256 = required("sha256")?.to_lowercase();
-        if sha256.len() != 64 || !sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Err(format!("bad sha256 for plugin '{id}'"));
-        }
-        let url = given(entry, "url").map_or_else(|| format!("{base}/plugins/{file}"), text);
-        if !url.starts_with("https://") {
-            return Err(format!("non-https url for plugin '{id}'"));
-        }
-        let version = given(entry, "version").map_or_else(|| "0".to_string(), text);
-        plugins.push(MarketPlugin { id, version, file, sha256, url });
-    }
-    Ok(plugins)
-}
-
-fn fetch_index(config: &PluginsConfig, fetch: Fetch) -> Result<Vec<MarketPlugin>, String> {
-    let url = config.registry_url.trim();
-    if !url.starts_with("https://") {
-        return Err("registry_url must be https://".to_string());
-    }
-    let unreachable = |reason: String| {
-        tracing::warn!("plugin registry fetch failed: {reason}");
-        format!("registry unreachable: {reason}")
-    };
-    let body = fetch(url, INDEX_TIMEOUT, MAX_INDEX_BYTES).map_err(unreachable)?;
-    if body.len() > MAX_INDEX_BYTES {
-        return Err("registry index invalid: the index is implausibly large".to_string());
-    }
-    let raw: Value = serde_json::from_slice(&body).map_err(|err| unreachable(err.to_string()))?;
-    parse_index(&raw, url).map_err(|reason| format!("registry index invalid: {reason}"))
-}
-
-/// A drop-in on disk (marketplace-installed or hand-dropped).
-#[derive(Debug, Clone, PartialEq)]
-struct DropIn {
-    /// File stem: what the disabled list and `plugin-remove` use.
-    id: String,
-    file: String,
-    /// From the sidecar; empty for hand-dropped files.
-    version: String,
-    /// Registry id when installed from the marketplace.
-    market_id: String,
-    enabled: bool,
-}
-
-fn dropin(dir: &Path, file: &str, disabled: &[String]) -> DropIn {
-    let id = file.strip_suffix(".py").unwrap_or(file).to_string();
-    let meta = std::fs::read(dir.join(format!("{file}{META_SUFFIX}")))
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
-    let field =
-        |key: &str| meta.as_ref().and_then(|meta| given(meta, key)).map(text).unwrap_or_default();
-    DropIn {
-        enabled: !disabled.contains(&id),
-        version: field("version"),
-        market_id: field("market_id"),
-        id,
-        file: file.to_string(),
-    }
-}
-
-/// Every drop-in on disk, with marketplace metadata when present. Files
-/// whose name starts with an underscore are not plugins.
-fn dropins(dir: &Path, disabled: &[String]) -> Vec<DropIn> {
-    let mut files: Vec<String> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".py") && !name.starts_with('_'))
-        .filter(|name| dir.join(name).is_file())
-        .collect();
-    files.sort();
-    files.iter().map(|file| dropin(dir, file, disabled)).collect()
-}
-
-fn sha256_hex(payload: &[u8]) -> String {
-    Sha256::digest(payload).iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
-}
-
-/// Download, verify and install one registry plugin. Every failure is a
-/// readable reason, and nothing partial is left on disk.
+/// Fetch the registry, then download, verify and install one plugin from it.
 fn install(
     config: &PluginsConfig,
     dir: &Path,
     plugin_id: &str,
     fetch: Fetch,
 ) -> Result<DropIn, String> {
-    let entry = fetch_index(config, fetch)?
-        .into_iter()
-        .find(|plugin| plugin.id == plugin_id)
-        .ok_or_else(|| format!("plugin '{plugin_id}' is not in the registry"))?;
-    let payload = fetch(&entry.url, DOWNLOAD_TIMEOUT, MAX_PLUGIN_BYTES)
-        .map_err(|reason| format!("download failed: {reason}"))?;
-    if payload.len() > MAX_PLUGIN_BYTES {
-        return Err("plugin file is larger than the 1 MB limit".to_string());
-    }
-    if sha256_hex(&payload) != entry.sha256 {
-        return Err("checksum mismatch — the downloaded file does not match the registry \
-                    entry, refusing to install"
-            .to_string());
-    }
-    // 1.x also compiled the file as a syntax check. That needs a Python
-    // interpreter; the pinned checksum is what decides whether this is the
-    // reviewed file.
-    if let Err(err) = std::str::from_utf8(&payload) {
-        return Err(format!("plugin file is not valid Python: {err}"));
-    }
-
-    let failed = |err: std::io::Error| format!("could not write to {}: {err}", dir.display());
-    std::fs::create_dir_all(dir).map_err(failed)?;
-    let destination = dir.join(&entry.file);
-    let part = dir.join(format!("{}.part", entry.file));
-    let written =
-        std::fs::write(&part, &payload).and_then(|()| std::fs::rename(&part, &destination));
-    if let Err(err) = written {
-        let _ = std::fs::remove_file(&part);
-        return Err(failed(err));
-    }
-    let meta = json!({
-        "market_id": entry.id,
-        "version": entry.version,
-        "sha256": entry.sha256,
-        "url": entry.url,
-        "installed_ts": now(),
-    });
-    let meta = serde_json::to_string_pretty(&meta).unwrap_or_default();
-    std::fs::write(dir.join(format!("{}{META_SUFFIX}", entry.file)), meta).map_err(failed)?;
-    tracing::info!("installed plugin {} v{} ({})", entry.id, entry.version, entry.file);
-    Ok(dropin(dir, &entry.file, &config.disabled))
-}
-
-/// Remove a drop-in plugin file and its sidecar by file stem. Refuses
-/// anything that is not a plain name inside the drop-in folder. `Ok(false)`
-/// when there is no such plugin.
-fn uninstall(dir: &Path, stem: &str) -> Result<bool, String> {
-    if !valid_id(stem) {
-        return Err("invalid plugin id".to_string());
-    }
-    let target = dir.join(format!("{stem}.py"));
-    if !target.is_file() {
-        return Ok(false);
-    }
-    std::fs::remove_file(&target)
-        .map_err(|err| format!("could not delete {}: {err}", target.display()))?;
-    let _ = std::fs::remove_file(dir.join(format!("{stem}.py{META_SUFFIX}")));
-    tracing::info!("uninstalled plugin {stem}");
-    Ok(true)
+    let catalog = plugins::fetch_index(&config.registry_url, fetch)?;
+    plugins::install(&catalog, dir, &config.disabled, plugin_id, fetch)
 }
 
 /// The error text of a failed request, with its causes: reqwest's own
@@ -305,7 +85,8 @@ fn listing(config: &AppConfig, dir: &Path, style: Style) -> String {
     for (name, kind, description) in BUILTIN {
         table.row(vec![name.into(), kind.into(), "built-in".into(), description.into()]);
     }
-    let files = dropins(dir, &config.plugins.disabled);
+    // The listing does not say whether an update exists, so it needs no registry.
+    let files = dropins(dir, &config.plugins.disabled, &[]);
     for plugin in &files {
         let origin = if plugin.market_id.is_empty() {
             "installed by hand".to_string()
@@ -410,6 +191,8 @@ pub fn remove_command(plugin_id: &str) -> Result<u8, String> {
 mod tests {
     use super::*;
     use crate::service::testing::scratch_home;
+    use serde_json::{json, Value};
+    use tailcam_core::plugins::{parse_index, sha256_hex, valid_file, valid_id, MAX_PLUGIN_BYTES};
 
     /// The registry and one of its plugins, as published in this repository.
     const INDEX: &str = include_str!("../../../../marketplace/index.json");
@@ -488,13 +271,16 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
 
         assert_eq!(
-            dropins(&dir, &["event_logger".to_string()]),
+            dropins(&dir, &["event_logger".to_string()], &[]),
             [DropIn {
                 id: "event_logger".to_string(),
                 file: "event_logger.py".to_string(),
                 version: "1.0.0".to_string(),
+                sha256: sha256_hex(EVENT_LOGGER),
+                source: "market".to_string(),
                 market_id: "event_logger".to_string(),
                 enabled: false,
+                update_available: String::new(),
             }]
         );
         assert_eq!(uninstall(&dir, "event_logger"), Ok(true));
