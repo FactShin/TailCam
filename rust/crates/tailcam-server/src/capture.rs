@@ -152,7 +152,11 @@ impl CaptureRouter {
     pub fn target(&self, ctx: &AppContext) -> Option<(String, String)> {
         // Delegation as 1.x knew it cannot carry a unified-storage plan:
         // with unified storage on, producers place their own output.
-        if ctx.config.read().storage.unified_enabled {
+        let unified = ctx
+            .storage_service
+            .enabled()
+            .unwrap_or_else(|_| ctx.config.read().storage.unified_enabled);
+        if unified {
             return None;
         }
         let node = self.configured_node(ctx);

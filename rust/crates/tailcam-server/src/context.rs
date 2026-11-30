@@ -14,6 +14,7 @@ use tailcam_core::node::{self, NodeConfigError, RoleDisabledError, ROLE_NAMES};
 use tailcam_core::paths::Paths;
 use tailcam_fleet::{cluster, ClusterService, TailscaleClient};
 use tailcam_media::{RecordingService, SnapshotService, TimelapseService};
+use tailcam_storage::{MigrationService, StoragePeerDirectory, StorageService};
 use tailcam_store::Store;
 
 use crate::ai::AiServices;
@@ -55,7 +56,12 @@ pub struct AppContext {
     /// This node's name on the fleet.
     pub local_host: String,
     pub tailscale: Arc<TailscaleClient>,
-    pub cluster: ClusterService,
+    pub cluster: Arc<ClusterService>,
+    /// Unified storage: the artifact catalog and transfers, the peers that
+    /// can hold content, and reviewed migrations between locations.
+    pub storage_service: Arc<StorageService>,
+    pub storage_peers: Arc<StoragePeerDirectory>,
+    pub storage_migration: Arc<MigrationService>,
     /// Whether `tailscale serve` is publishing this node.
     served: AtomicBool,
     pub started: Instant,
@@ -135,10 +141,19 @@ impl AppContext {
                 Arc::new(move || config.read().timelapse.clone()),
             )
         };
-        let cluster = ClusterService::new(
+        let cluster = Arc::new(ClusterService::new(
             local_host.clone(),
             peer_candidates(config.clone(), tailscale.clone()),
-        );
+        ));
+        let storage = crate::routes::storage_v1::build(
+            &config,
+            &store,
+            &node_id,
+            active_roles.iter().any(|role| role == "storage"),
+            &cluster,
+            peer_candidates(config.clone(), tailscale.clone()),
+            &local_host,
+        )?;
         let me = Arc::new(OnceLock::new());
         let ai = AiServices::new(
             &config,
@@ -170,6 +185,9 @@ impl AppContext {
             local_host,
             tailscale,
             cluster,
+            storage_service: storage.service,
+            storage_peers: storage.peers,
+            storage_migration: storage.migration,
             served: AtomicBool::new(false),
             started: Instant::now(),
             node_config_lock: Mutex::new(()),
@@ -362,6 +380,9 @@ impl AppContext {
         if self.has_role("analysis") && !tailcam_capture::enumerate::use_synthetic() {
             self.ai.detector.ensure_ready();
         }
+        // The monitor's first pass enforces retention; queued deliveries
+        // start alongside it.
+        crate::routes::storage_v1::startup(self);
         if let Some(me) = self.arc() {
             self.monitor.start(me);
         }
@@ -383,6 +404,7 @@ impl AppContext {
 
     pub fn shutdown(&self) {
         self.monitor.stop();
+        self.storage_migration.shutdown();
         self.alerts.shutdown();
         let workers: Vec<MotionWorker> =
             self.motion_workers.lock().drain().map(|(_, worker)| worker).collect();
@@ -394,5 +416,6 @@ impl AppContext {
         self.remote_feeds.shutdown();
         self.ai.inference.shutdown();
         self.manager.stop_all();
+        self.storage_service.close();
     }
 }
