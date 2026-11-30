@@ -2844,6 +2844,7 @@ dependencies = [
  "tailcam-notify",
  "tailcam-storage",
  "tailcam-store",
+ "tailcam-studio",
  "thiserror",
  "tokio",
  "toml",
@@ -2881,6 +2882,28 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "tailcam-studio"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "flate2",
+ "parking_lot",
+ "serde_json",
+ "tailcam-ai",
+ "tailcam-capture",
+ "tailcam-core",
+ "tailcam-imaging",
+ "tailcam-media",
+ "tailcam-storage",
+ "tailcam-store",
+ "thiserror",
+ "tokio",
+ "tracing",
  "uuid",
 ]
 
