@@ -32,6 +32,10 @@ fn load() -> (Scratch, Arc<StorageService>) {
     // The root appears in plain columns and inside JSON documents. Inside
     // JSON a backslash, which every Windows path has, is written doubled.
     let root = scratch.0.to_str().unwrap();
+    // The scratch folder's canonical name on Windows is the `\\?\` kind, in
+    // which a forward slash is not a separator, and the fixture's paths are
+    // written with them. The plain form of the same folder takes both.
+    let root = root.strip_prefix(r"\\?\").unwrap_or(root);
     let sql = FIXTURE
         .replace("\"{ROOT}", &format!("\"{}", root.replace('\\', "\\\\")))
         .replace("{ROOT}", root);

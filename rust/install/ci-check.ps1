@@ -59,7 +59,7 @@ try {
   New-Item -ItemType Directory -Force -Path $damaged | Out-Null
   Copy-Item (Join-Path $release "SHA256SUMS") $damaged
   $bytes = [IO.File]::ReadAllBytes((Join-Path $release "$package.tar.gz"))
-  [IO.File]::WriteAllBytes((Join-Path $damaged "$package.tar.gz"), $bytes[0..99999])
+  [IO.File]::WriteAllBytes((Join-Path $damaged "$package.tar.gz"), [byte[]]($bytes[0..99999]))
   $before = (Get-FileHash -Algorithm SHA256 $installed).Hash
   $refused = $false
   try { & $installer @common -ReleaseBase $damaged } catch {
