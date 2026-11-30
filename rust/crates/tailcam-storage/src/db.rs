@@ -212,7 +212,9 @@ mod tests {
     fn setting(db: &Db, key: &str) -> Option<String> {
         db.with(|conn| {
             Ok(conn
-                .query_row("SELECT value FROM storage_settings WHERE key=?1", [key], |row| row.get(0))
+                .query_row("SELECT value FROM storage_settings WHERE key=?1", [key], |row| {
+                    row.get(0)
+                })
                 .optional()?)
         })
         .unwrap()
@@ -275,7 +277,8 @@ mod tests {
         db.transaction(|conn| {
             conn.execute("INSERT INTO storage_settings VALUES('a','1')", [])?;
             // Another thread reads at once, and does not see the open write.
-            let seen = std::thread::scope(|scope| scope.spawn(|| setting(&db, "a")).join().unwrap());
+            let seen =
+                std::thread::scope(|scope| scope.spawn(|| setting(&db, "a")).join().unwrap());
             assert_eq!(seen, None);
             Ok(())
         })

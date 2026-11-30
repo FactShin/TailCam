@@ -102,7 +102,10 @@ fn explicit_peer_resolves_without_dashboard_discovery() {
     assert_eq!(fixture.directory.resolve(&peer_id).unwrap().as_deref(), Some("http://owner.test"));
     // An upper-case spelling of the id is the same node.
     assert!(fixture.directory.resolve(&peer_id.to_uppercase()).unwrap().is_some());
-    assert_eq!(fixture.directory.identity_for_base("http://owner.test/").unwrap(), Some(peer_id.clone()));
+    assert_eq!(
+        fixture.directory.identity_for_base("http://owner.test/").unwrap(),
+        Some(peer_id.clone())
+    );
     // Removed from the configuration: access ends at once, cache or no cache.
     fixture.registry.candidates.lock().clear();
     assert_eq!(fixture.directory.resolve(&peer_id).unwrap(), None);
@@ -122,10 +125,14 @@ fn conflicting_identity_claims_are_unavailable() {
 fn offline_identity_cannot_be_rebound_even_after_restart() {
     let peer_id = Uuid::new_v4().to_string();
     let fixture = fixture(&["http://original.test"], identity(peer_id.clone()));
-    assert_eq!(fixture.directory.resolve(&peer_id).unwrap().as_deref(), Some("http://original.test"));
+    assert_eq!(
+        fixture.directory.resolve(&peer_id).unwrap().as_deref(),
+        Some("http://original.test")
+    );
     // The binding is in the database: a new directory over it still holds.
     *fixture.registry.candidates.lock() = vec!["http://replacement.test".to_string()];
-    let restarted = StoragePeerDirectory::new(fixture.node.service.clone(), fixture.registry.clone());
+    let restarted =
+        StoragePeerDirectory::new(fixture.node.service.clone(), fixture.registry.clone());
     assert_eq!(restarted.resolve(&peer_id).unwrap(), None);
     let conflicted = &restarted.refresh(false).unwrap()[0];
     assert!(conflicted.identity_conflict && !conflicted.online);
@@ -201,9 +208,8 @@ fn a_peer_that_refuses_storage_is_online_but_unsupported() {
     // This node reached through one of its own addresses is not a peer.
     let own = Arc::new(Mutex::new(String::new()));
     let answered = own.clone();
-    let looped = self::fixture(&["http://self.test"], move |url| {
-        identity(answered.lock().clone())(url)
-    });
+    let looped =
+        self::fixture(&["http://self.test"], move |url| identity(answered.lock().clone())(url));
     *own.lock() = looped.node.service.node_id.clone();
     assert!(looped.directory.refresh(false).unwrap().is_empty());
 }
@@ -255,7 +261,11 @@ fn invalid_peer_catalog_keeps_old_entry_and_cursor() {
 #[test]
 fn peer_paths_and_credentials_are_not_accepted() {
     let fixture = fixture(
-        &["file:///tmp/media", "http://user:password@owner.test", "http://owner.test?token=private"],
+        &[
+            "file:///tmp/media",
+            "http://user:password@owner.test",
+            "http://owner.test?token=private",
+        ],
         |_| (500, Vec::new(), Vec::new()),
     );
     assert!(fixture.directory.approved_peers().is_empty());
@@ -289,9 +299,13 @@ fn empty_change_page_marks_cached_owner_recovered() {
     fixture.directory.refresh_owner(&online_node(&peer_id)).unwrap();
     assert_eq!(catalog.get(&artifact.artifact_id).unwrap().unwrap().owner_online, Some(true));
     assert_eq!(catalog.changes(0, 100).unwrap().cursor, changes_before);
-    assert_eq!(catalog.setting(&format!("peer_catalog_cursor:{peer_id}")).unwrap().as_deref(), Some("3"));
+    assert_eq!(
+        catalog.setting(&format!("peer_catalog_cursor:{peer_id}")).unwrap().as_deref(),
+        Some("3")
+    );
     // A cursor that goes backwards is not a page this node can follow.
-    let backwards = self::fixture(&["http://owner.test"], |_| ok(json!({"artifacts": [], "cursor": 1})));
+    let backwards =
+        self::fixture(&["http://owner.test"], |_| ok(json!({"artifacts": [], "cursor": 1})));
     let catalog = &backwards.node.service.catalog;
     catalog.set_setting(&format!("peer_catalog_cursor:{peer_id}"), "3").unwrap();
     catalog.import_artifacts(&peer_id, std::slice::from_ref(&artifact)).unwrap();
@@ -318,7 +332,10 @@ fn the_fleet_catalog_follows_each_owner_from_its_cursor() {
     let mirrored = catalog.get(&artifact.artifact_id).unwrap().unwrap();
     assert_eq!(mirrored.owner_online, Some(true));
     assert!(mirrored.last_seen.is_some());
-    assert_eq!(catalog.setting(&format!("peer_catalog_cursor:{peer_id}")).unwrap().as_deref(), Some("7"));
+    assert_eq!(
+        catalog.setting(&format!("peer_catalog_cursor:{peer_id}")).unwrap().as_deref(),
+        Some("7")
+    );
     // Mirrored records are never republished as this node's own.
     assert!(catalog.changes(0, 100).unwrap().artifacts.is_empty());
 }

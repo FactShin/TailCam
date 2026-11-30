@@ -75,9 +75,7 @@ fn py_int_base16(text: &str) -> Option<u128> {
 /// parameters declared `UUID`): hyphenated, plain hex, braced or `urn:uuid:`.
 /// The error text is the parser's, which pydantic quotes in its message.
 pub fn strict_uuid(text: &str) -> std::result::Result<String, String> {
-    uuid::Uuid::parse_str(text)
-        .map(|id| id.hyphenated().to_string())
-        .map_err(|err| err.to_string())
+    uuid::Uuid::parse_str(text).map(|id| id.hyphenated().to_string()).map_err(|err| err.to_string())
 }
 
 // -- scalars ---------------------------------------------------------------------
@@ -365,16 +363,18 @@ pub(crate) fn py_json_len(value: &Value) -> usize {
             2 + items.iter().map(py_json_len).sum::<usize>() + 2 * items.len().saturating_sub(1)
         }
         Value::Object(map) => {
-            2 + map.iter().map(|(key, item)| py_string_len(key) + 2 + py_json_len(item)).sum::<usize>()
+            2 + map
+                .iter()
+                .map(|(key, item)| py_string_len(key) + 2 + py_json_len(item))
+                .sum::<usize>()
                 + 2 * map.len().saturating_sub(1)
         }
     }
 }
 
 fn number_eq(a: &serde_json::Number, b: &serde_json::Number) -> bool {
-    let integer = |n: &serde_json::Number| {
-        n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from))
-    };
+    let integer =
+        |n: &serde_json::Number| n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from));
     match (integer(a), integer(b)) {
         (Some(x), Some(y)) => x == y,
         (Some(int), None) | (None, Some(int)) => {

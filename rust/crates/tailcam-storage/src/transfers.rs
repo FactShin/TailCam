@@ -92,7 +92,9 @@ pub(crate) fn read_full(stream: &mut impl Read, buffer: &mut [u8]) -> std::io::R
 /// its id, never from anything the sender chose.
 pub fn artifact_filename(artifact: &Artifact) -> String {
     let mut suffix = match artifact.kind {
-        ContentKind::Recording | ContentKind::TimelapseVideo | ContentKind::TimelapseSmooth => ".mp4",
+        ContentKind::Recording | ContentKind::TimelapseVideo | ContentKind::TimelapseSmooth => {
+            ".mp4"
+        }
         ContentKind::Snapshot
         | ContentKind::Thumbnail
         | ContentKind::TimelapseFrame
@@ -192,7 +194,11 @@ impl TransferReceiver {
             return refuse("owner_mismatch", "Transfer destination is another node.", 409);
         }
         if manifest.artifact.size_bytes > (self.max_artifact_bytes)()? {
-            return refuse("artifact_too_large", "Artifact exceeds the receiver's size limit.", 413);
+            return refuse(
+                "artifact_too_large",
+                "Artifact exceeds the receiver's size limit.",
+                413,
+            );
         }
         let location = self.locations.get(manifest.destination.location_id.as_deref())?;
         self.locations.verify(&location)?;
@@ -332,7 +338,13 @@ impl TransferReceiver {
     /// device. If the process dies after the fsync but before the commit, the
     /// file is longer than the acknowledged offset; the next chunk truncates
     /// that unacknowledged tail away before writing.
-    pub fn append(&self, transfer_id: &str, offset: i64, data: &[u8], sha256: &str) -> Result<Transfer> {
+    pub fn append(
+        &self,
+        transfer_id: &str,
+        offset: i64,
+        data: &[u8],
+        sha256: &str,
+    ) -> Result<Transfer> {
         (self.role_check)()?;
         if offset < 0 || data.is_empty() || data.len() > MAX_CHUNK_BYTES {
             return refuse("invalid_chunk", "Chunk or offset is outside transfer limits.", 413);
@@ -349,14 +361,22 @@ impl TransferReceiver {
             if offset > transfer.offset
                 || i128::from(offset) + i128::from(length) > i128::from(transfer.size_bytes)
             {
-                return refuse("offset_mismatch", "Resume from the acknowledged transfer offset.", 409);
+                return refuse(
+                    "offset_mismatch",
+                    "Resume from the acknowledged transfer offset.",
+                    409,
+                );
             }
             self.locations.with_root(&transfer.location_id.clone(), |root| {
                 let mut stream = open(root, &incoming_name(&transfer), OpenMode::Create)?;
                 let acknowledged = transfer.offset as u64;
                 let on_disk = fsx::fstat(&stream)?.size;
                 if on_disk < acknowledged {
-                    return refuse("transfer_damaged", "Acknowledged transfer bytes are missing.", 409);
+                    return refuse(
+                        "transfer_damaged",
+                        "Acknowledged transfer bytes are missing.",
+                        409,
+                    );
                 }
                 if on_disk > acknowledged {
                     // Bytes past the acknowledged offset were never confirmed
@@ -369,7 +389,11 @@ impl TransferReceiver {
                     // different ones would mean the sender and the receiver
                     // disagree about the file while both believe it is intact.
                     if offset + length > transfer.offset {
-                        return refuse("offset_mismatch", "Chunk overlaps unacknowledged bytes.", 409);
+                        return refuse(
+                            "offset_mismatch",
+                            "Chunk overlaps unacknowledged bytes.",
+                            409,
+                        );
                     }
                     stream.seek(SeekFrom::Start(offset as u64))?;
                     let mut stored = vec![0u8; data.len()];
@@ -418,10 +442,13 @@ impl TransferReceiver {
             if transfer.state == TransferState::Committed {
                 return match self.catalog.get(&transfer.artifact_id)? {
                     Some(artifact) => Ok(artifact),
-                    None => refuse("catalog_damaged", "Committed artifact metadata is missing.", 409),
+                    None => {
+                        refuse("catalog_damaged", "Committed artifact metadata is missing.", 409)
+                    }
                 };
             }
-            if transfer.state != TransferState::Receiving || transfer.offset != transfer.size_bytes {
+            if transfer.state != TransferState::Receiving || transfer.offset != transfer.size_bytes
+            {
                 return refuse(
                     "transfer_incomplete",
                     "All declared bytes must arrive before commit.",
@@ -444,7 +471,11 @@ impl TransferReceiver {
                             }
                             Err(err) if not_found(&err) => {
                                 if transfer.size_bytes != 0 {
-                                    return refuse("transfer_damaged", "Transfer bytes are missing.", 409);
+                                    return refuse(
+                                        "transfer_damaged",
+                                        "Transfer bytes are missing.",
+                                        409,
+                                    );
                                 }
                                 // An empty artifact never received a chunk.
                                 open(root, &incoming, OpenMode::CreateNew)?
@@ -456,7 +487,11 @@ impl TransferReceiver {
                 };
                 let (size, sha256) = digest(&mut stream)?;
                 if size != transfer.size_bytes as u64 || sha256 != manifest.artifact.sha256 {
-                    return refuse("checksum_mismatch", "Final artifact checksum does not match.", 422);
+                    return refuse(
+                        "checksum_mismatch",
+                        "Final artifact checksum does not match.",
+                        422,
+                    );
                 }
                 fsx::sync(&stream)?;
                 drop(stream);
@@ -514,10 +549,15 @@ impl TransferReceiver {
         self.catalog.transaction(|conn| {
             let mut transfer = self.status(transfer_id)?;
             if transfer.state == TransferState::Committed {
-                return refuse("already_committed", "Delete the committed artifact explicitly.", 409);
+                return refuse(
+                    "already_committed",
+                    "Delete the committed artifact explicitly.",
+                    409,
+                );
             }
-            self.locations
-                .with_root(&transfer.location_id, |root| Ok(root.unlink(&incoming_name(&transfer))?))?;
+            self.locations.with_root(&transfer.location_id, |root| {
+                Ok(root.unlink(&incoming_name(&transfer))?)
+            })?;
             transfer.state = TransferState::Cancelled;
             self.save(conn, &mut transfer)?;
             self.locations.release_on(conn, &transfer.transfer_id)?;
@@ -543,6 +583,9 @@ pub(crate) mod hooks {
     }
 
     /// Run `action` once, just before this thread next opens a transfer file.
+    /// Only the test of directory-relative opens uses it, and those exist on
+    /// Unix alone.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn on_next_open(action: impl FnMut(&Path) + 'static) {
         BEFORE_OPEN.with(|slot| *slot.borrow_mut() = Some(Box::new(action)));
     }

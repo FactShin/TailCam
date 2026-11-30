@@ -60,3 +60,23 @@ a bug.
 | HomeKit | Bridge runs when HAP-python is installed | Settings are read and saved; `available` is false and `error` says the bridge is not in this build yet |
 | Retention cleanup | Every 5 minutes and at start | The same, from the housekeeping loop's first pass |
 
+
+## Unified storage
+
+The catalog, the transfer protocol and what is written to disk and to the database are the same,
+byte for byte where another node or a 1.10 process reads them. These are the differences:
+
+| What | 1.10 | 2.0 | Why |
+|---|---|---|---|
+| A number beyond 64 bits in a storage request (`policy_revision`, `expected_revision`) | Accepted | 422 with the fixed message | No such revision can exist |
+| `NaN` or `Infinity` as a number in a storage request or artifact metadata | Accepted in some fields | 422 | They are not JSON, and a peer cannot read them back |
+| Digits from other scripts in a number or UUID sent as text | Accepted | 422 | Only ASCII digits are read |
+| `GET /api/v1/artifacts/changes?after=` beyond 64 bits | 500 | 422 | |
+| A peer whose `/api/v1/node/config` carries a `node_id` that is not text | The destinations list answered 500 | That answer is ignored, like any other answer that cannot be used | One broken peer should not hide the others |
+| The worker that delivers queued content | Stopped for good on an unexpected error | Logs it and keeps going | Queued content must not wait for a restart |
+| Time limits on requests to a peer | Separate limits for connecting, reading and writing | One limit on how long a request may make no progress | Same purpose: a stalled peer is given up on; a slow, moving transfer is not |
+| Type of a file found by a migration preview | From the operating system's table of types | From a fixed table | The same answer on every node |
+| A location path starting with `~name` | Expanded to that user's home | Only `~` and `~/` are expanded | |
+| A storage folder on Windows | Recognised by volume serial and file index | Also by the 128-bit file id where the file system has one; a folder registered by 1.10 is still recognised | The file index is not unique on every file system |
+| A link or junction in place of a transfer's file on Windows | Followed | Refused | It is refused on every other system |
+| The database | One connection shared by all of storage | Storage opens its own connections | A reader never waits for a transfer being written; writers still queue for five seconds and then fail, as before |

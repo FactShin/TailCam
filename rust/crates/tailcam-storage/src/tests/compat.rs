@@ -65,9 +65,15 @@ fn every_python_row_is_read_and_written_back_unchanged() {
     assert_eq!(round_trips::<Artifact>(&service, "SELECT data FROM storage_changes"), 12);
     assert_eq!(round_trips::<StorageLocation>(&service, "SELECT data FROM storage_locations"), 2);
     assert_eq!(round_trips::<Transfer>(&service, "SELECT data FROM storage_transfers"), 7);
-    assert_eq!(round_trips::<TransferManifest>(&service, "SELECT manifest FROM storage_transfers"), 7);
     assert_eq!(
-        round_trips::<StoragePolicy>(&service, "SELECT value FROM storage_settings WHERE key='policy'"),
+        round_trips::<TransferManifest>(&service, "SELECT manifest FROM storage_transfers"),
+        7
+    );
+    assert_eq!(
+        round_trips::<StoragePolicy>(
+            &service,
+            "SELECT value FROM storage_settings WHERE key='policy'"
+        ),
         1
     );
     assert_eq!(
@@ -143,7 +149,10 @@ fn the_service_reads_a_python_node_s_state() {
     let transfers = service.list_transfers(50, 0).unwrap();
     assert_eq!(transfers.len(), 8);
     assert_eq!(transfers[0]["direction"], "outbound");
-    assert_eq!((&transfers[0]["state"], &transfers[0]["error_code"]), (&"failed".into(), &"owner_unavailable".into()));
+    assert_eq!(
+        (&transfers[0]["state"], &transfers[0]["error_code"]),
+        (&"failed".into(), &"owner_unavailable".into())
+    );
     // The spooled artifact is still within its retry schedule; nothing is due
     // for an owner nobody can reach, and the job is left as it was.
     let spooled = service
@@ -155,7 +164,10 @@ fn the_service_reads_a_python_node_s_state() {
     let migration = MigrationService::new(service.clone(), None).unwrap();
     let jobs = migration.list().unwrap();
     assert_eq!(jobs.len(), 1);
-    assert_eq!((jobs[0].state.as_str(), jobs[0].total_items, jobs[0].total_bytes), ("paused", 2, 20));
+    assert_eq!(
+        (jobs[0].state.as_str(), jobs[0].total_items, jobs[0].total_bytes),
+        ("paused", 2, 20)
+    );
     assert!(jobs[0].can_resume && jobs[0].can_cancel);
 }
 
@@ -178,10 +190,8 @@ fn sql_filters_see_this_implementation_s_json_as_they_see_python_s() {
     let before = (count(retained), count(active), count(children));
     assert_eq!(before, (1, 1, 1));
     // Rewrite every artifact and transfer through this implementation.
-    for artifact in service
-        .catalog
-        .list(&ArtifactFilter { limit: 1000, ..Default::default() })
-        .unwrap()
+    for artifact in
+        service.catalog.list(&ArtifactFilter { limit: 1000, ..Default::default() }).unwrap()
     {
         let local = service.catalog.local_path(&artifact.artifact_id).unwrap();
         service.catalog.save(&artifact, local.as_deref(), Some(false)).unwrap();

@@ -226,7 +226,9 @@ impl Validate for DestinationRef {
 }
 
 impl<'de> Deserialize<'de> for DestinationRef {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
         Self::check(&value).map_err(serde::de::Error::custom)
     }
@@ -254,7 +256,8 @@ impl Validate for RetentionPolicy {
     const NAME: &'static str = "RetentionPolicy";
 
     fn check(value: &Value) -> Check<Self> {
-        let fields = Fields::new(value, &["enabled", "max_age_seconds", "min_replicas", "protect"])?;
+        let fields =
+            Fields::new(value, &["enabled", "max_age_seconds", "min_replicas", "protect"])?;
         Ok(Self {
             enabled: fields.or("enabled", false, lax::boolean)?,
             max_age_seconds: fields.or("max_age_seconds", 0, bounded(0, MAX_INTEGER))?,
@@ -298,12 +301,10 @@ impl Validate for PolicyOverride {
             return Err("camera overrides require origin_node_id".to_string());
         }
         if has_origin {
-            origin_node_id = Some(
-                origin_node_id
-                    .as_deref()
-                    .and_then(lax::py_uuid)
-                    .ok_or_else(|| "origin_node_id: badly formed hexadecimal UUID string".to_string())?,
-            );
+            origin_node_id =
+                Some(origin_node_id.as_deref().and_then(lax::py_uuid).ok_or_else(|| {
+                    "origin_node_id: badly formed hexadecimal UUID string".to_string()
+                })?);
         }
         if camera_id.is_none() && content_kind.is_none() {
             return Err("an override requires camera_id or content_kind".to_string());
@@ -407,7 +408,11 @@ impl Validate for StoragePolicy {
             revision: fields.or("revision", 1, bounded(1, MAX_INTEGER))?,
             default_destination: fields.need("default_destination", DestinationRef::check)?,
             overrides: fields.or("overrides", Vec::new(), list(256, PolicyOverride::check))?,
-            outage_policy: fields.or("outage_policy", defaults.outage_policy, OutagePolicy::check)?,
+            outage_policy: fields.or(
+                "outage_policy",
+                defaults.outage_policy,
+                OutagePolicy::check,
+            )?,
             secondary_destination: fields.opt("secondary_destination", DestinationRef::check)?,
             zero_local_media: fields.or("zero_local_media", false, lax::boolean)?,
             spool_max_bytes: fields.or("spool_max_bytes", 0, bounded(0, MAX_INTEGER))?,
@@ -431,9 +436,14 @@ impl Validate for StoragePolicy {
                 defaults.source_cleanup,
                 SourceCleanup::check,
             )?,
-            retention: fields.or("retention", RetentionPolicy::default(), RetentionPolicy::check)?,
+            retention: fields.or(
+                "retention",
+                RetentionPolicy::default(),
+                RetentionPolicy::check,
+            )?,
         };
-        if policy.outage_policy == OutagePolicy::Secondary && policy.secondary_destination.is_none() {
+        if policy.outage_policy == OutagePolicy::Secondary && policy.secondary_destination.is_none()
+        {
             return Err("secondary outage policy requires a destination".to_string());
         }
         if policy.outage_policy == OutagePolicy::LocalSpool && policy.spool_max_bytes == 0 {
@@ -585,7 +595,9 @@ impl Validate for StorageLocation {
 }
 
 impl<'de> Deserialize<'de> for StorageLocation {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
         let raw = Box::<RawValue>::deserialize(deserializer)?;
         Self::from_json(raw.get()).map_err(serde::de::Error::custom)
     }
@@ -734,7 +746,11 @@ impl Validate for Artifact {
                 }
                 Ok(map.clone())
             })?,
-            retention: fields.or("retention", RetentionPolicy::default(), RetentionPolicy::check)?,
+            retention: fields.or(
+                "retention",
+                RetentionPolicy::default(),
+                RetentionPolicy::check,
+            )?,
             replicas: fields.or("replicas", Vec::new(), list(10, DestinationRef::check))?,
             owner_online: fields.opt("owner_online", lax::boolean)?,
             last_seen: fields.opt("last_seen", lax::float)?,
@@ -924,7 +940,11 @@ impl Validate for Admission {
                 SourceCleanup::AfterPrimaryCommit,
                 SourceCleanup::check,
             )?,
-            retention: fields.or("retention", RetentionPolicy::default(), RetentionPolicy::check)?,
+            retention: fields.or(
+                "retention",
+                RetentionPolicy::default(),
+                RetentionPolicy::check,
+            )?,
             secondary_destination: fields.opt("secondary_destination", DestinationRef::check)?,
         })
     }
@@ -1216,7 +1236,8 @@ mod tests {
 
     #[test]
     fn retried_content_is_the_same_despite_delivery_changes() {
-        let first = Artifact::validate(&artifact(json!({"metadata": {"n": 1, "ok": true}}))).unwrap();
+        let first =
+            Artifact::validate(&artifact(json!({"metadata": {"n": 1, "ok": true}}))).unwrap();
         let mut retried =
             Artifact::validate(&artifact(json!({"metadata": {"ok": 1, "n": 1.0}}))).unwrap();
         retried.owner_node_id = OTHER.to_string();
@@ -1358,7 +1379,8 @@ mod tests {
     fn request_bodies_follow_their_models() {
         assert!(LocationCreate::validate(&json!({"path": ""})).is_err());
         assert!(LocationCreate::validate(&json!({"path": "/x", "create": true})).is_err());
-        let created = LocationCreate::validate(&json!({"path": "/x", "make_default": "no"})).unwrap();
+        let created =
+            LocationCreate::validate(&json!({"path": "/x", "make_default": "no"})).unwrap();
         assert!(!created.make_default && created.label.is_empty());
         assert_eq!(
             LocationUpdate::validate(&json!({"label": null, "quota_bytes": null})).unwrap(),
@@ -1374,17 +1396,25 @@ mod tests {
         assert!(MigrationStart::validate(&json!({"preview_id": loose})).is_err());
         assert!(DestinationRef::validate(&json!({"node_id": loose})).is_ok());
         assert!(AdmissionRequest::validate(&json!({"kind": "nonsense"})).is_err());
-        assert!(AdmissionRequest::validate(&json!({"kind": "snapshot", "origin_node_id": 5})).is_err());
+        assert!(
+            AdmissionRequest::validate(&json!({"kind": "snapshot", "origin_node_id": 5})).is_err()
+        );
         let admission = AdmissionRequest::validate(&json!({"kind": "snapshot", "size_bytes": "5"}));
         assert_eq!(admission.unwrap().size_bytes, 5);
-        let kinds = |n: usize| json!({"source_location_id": NODE, "destination": {"node_id": NODE},
-                                      "content_kinds": vec!["snapshot"; n]});
+        let kinds = |n: usize| {
+            json!({"source_location_id": NODE, "destination": {"node_id": NODE},
+                                      "content_kinds": vec!["snapshot"; n]})
+        };
         assert!(MigrationPreviewRequest::validate(&kinds(11)).is_ok());
         assert!(MigrationPreviewRequest::validate(&kinds(12)).is_err());
-        assert!(PolicyUpdate::validate(&json!({"expected_revision": "1", "policy": policy(json!({}))}))
-            .is_ok());
-        assert!(PolicyUpdate::validate(&json!({"expected_revision": 0, "policy": policy(json!({}))}))
-            .is_err());
+        assert!(PolicyUpdate::validate(
+            &json!({"expected_revision": "1", "policy": policy(json!({}))})
+        )
+        .is_ok());
+        assert!(PolicyUpdate::validate(
+            &json!({"expected_revision": 0, "policy": policy(json!({}))})
+        )
+        .is_err());
         assert!(TransferManifest::validate(&json!({"nope": 1})).is_err());
         assert!(TransferManifest::validate(&json!({
             "artifact": artifact(json!({})), "destination": {"node_id": NODE}, "idempotency_key": "",

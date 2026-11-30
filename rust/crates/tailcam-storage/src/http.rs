@@ -263,7 +263,10 @@ impl PeerTransport for HttpTransport {
                     .headers()
                     .iter()
                     .map(|(name, value)| {
-                        (name.as_str().to_string(), String::from_utf8_lossy(value.as_bytes()).into_owned())
+                        (
+                            name.as_str().to_string(),
+                            String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                        )
                     })
                     .collect(),
             };
@@ -305,7 +308,10 @@ pub fn is_peer_base(base: &str) -> bool {
         match bracketed.split_once(']') {
             Some((host, _)) if host.starts_with('v') => host,
             Some((host, _))
-                if host.split('%').next().is_some_and(|ip| ip.parse::<std::net::Ipv6Addr>().is_ok()) =>
+                if host
+                    .split('%')
+                    .next()
+                    .is_some_and(|ip| ip.parse::<std::net::Ipv6Addr>().is_ok()) =>
             {
                 host
             }
@@ -398,10 +404,11 @@ mod tests {
             serve(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Seen: yes\r\n\r\nok", Duration::ZERO);
         let transport = HttpTransport::new();
         let payload = vec![7u8; 40_000];
-        let request = PeerRequest::new(Method::Put, format!("{url}/chunks"), Duration::from_secs(5))
-            .query("offset", "12")
-            .header("X-Chunk-SHA256", "abc")
-            .body(&payload);
+        let request =
+            PeerRequest::new(Method::Put, format!("{url}/chunks"), Duration::from_secs(5))
+                .query("offset", "12")
+                .header("X-Chunk-SHA256", "abc")
+                .body(&payload);
         let (mut status, mut seen_header, mut body) = (0, None, Vec::new());
         transport
             .send(
@@ -417,7 +424,10 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!((status, seen_header.as_deref(), body.as_slice()), (200, Some("yes"), &b"ok"[..]));
+        assert_eq!(
+            (status, seen_header.as_deref(), body.as_slice()),
+            (200, Some("yes"), &b"ok"[..])
+        );
         let raw = server.join().unwrap();
         let text = String::from_utf8_lossy(&raw).to_lowercase();
         assert!(text.starts_with("put /chunks?offset=12 http/1.1\r\n"), "{}", &text[..60]);
@@ -452,8 +462,10 @@ mod tests {
 
     #[test]
     fn an_error_from_the_head_callback_stops_before_the_body() {
-        let (url, server) =
-            serve(b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nabc", Duration::ZERO);
+        let (url, server) = serve(
+            b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nabc",
+            Duration::ZERO,
+        );
         let transport = HttpTransport::new();
         let mut body_parts = 0;
         let outcome = transport.send(

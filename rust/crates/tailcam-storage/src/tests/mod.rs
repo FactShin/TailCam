@@ -31,7 +31,8 @@ pub(crate) struct Scratch(pub PathBuf);
 
 impl Scratch {
     pub(crate) fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("tailcam-storage-{name}-{}", uuid::Uuid::new_v4()));
+        let path =
+            std::env::temp_dir().join(format!("tailcam-storage-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&path).unwrap();
         // Registered paths are compared against their resolved form.
         Self(std::fs::canonicalize(&path).unwrap())
@@ -67,10 +68,6 @@ impl Node {
             )
             .unwrap();
         Self { scratch, config, service }
-    }
-
-    pub(crate) fn db_path(&self) -> PathBuf {
-        self.scratch.path("state.db")
     }
 
     /// A second service over the same database, as after a restart.
@@ -145,15 +142,31 @@ impl Loopback {
             return Ok(serde_json::to_vec(&json!({ "items": owner.list_locations()? }))?);
         }
         if path == "/api/v1/transfers" {
-            return Ok(owner.transfers.begin(&TransferManifest::from_slice(body)?)?.to_json()?.into());
+            return Ok(owner
+                .transfers
+                .begin(&TransferManifest::from_slice(body)?)?
+                .to_json()?
+                .into());
         }
         if path.ends_with("/chunks") {
             if self.fail_chunk.load(Ordering::Relaxed) {
                 return Err(Error::Http("secret.invalid password=do-not-reflect".to_string()));
             }
-            let offset = request.query.iter().find(|(name, _)| *name == "offset").unwrap().1.parse().unwrap();
-            let digest = &request.headers.iter().find(|(name, _)| *name == "X-Chunk-SHA256").unwrap().1;
-            return Ok(owner.transfers.append(from_end(2), offset, body, digest)?.to_json()?.into());
+            let offset = request
+                .query
+                .iter()
+                .find(|(name, _)| *name == "offset")
+                .unwrap()
+                .1
+                .parse()
+                .unwrap();
+            let digest =
+                &request.headers.iter().find(|(name, _)| *name == "X-Chunk-SHA256").unwrap().1;
+            return Ok(owner
+                .transfers
+                .append(from_end(2), offset, body, digest)?
+                .to_json()?
+                .into());
         }
         if path.ends_with("/commit") {
             return Ok(owner.transfers.commit(from_end(2))?.to_json()?.into());
@@ -186,7 +199,8 @@ impl PeerTransport for Loopback {
             Ok(body) => (200, body),
             Err(Error::Storage(refusal)) => (
                 refusal.status_code,
-                serde_json::to_vec(&json!({"code": refusal.code, "detail": refusal.detail})).unwrap(),
+                serde_json::to_vec(&json!({"code": refusal.code, "detail": refusal.detail}))
+                    .unwrap(),
             ),
             Err(other) => return Err(other),
         };

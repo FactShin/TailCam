@@ -128,7 +128,12 @@ fn display_name(value: Option<&Value>) -> Option<String> {
 
 impl StoragePeerDirectory {
     pub fn new(service: Arc<StorageService>, registry: Arc<dyn PeerRegistry>) -> Self {
-        Self { service, registry, state: Mutex::new(State::default()), catalog_lock: Mutex::new(()) }
+        Self {
+            service,
+            registry,
+            state: Mutex::new(State::default()),
+            catalog_lock: Mutex::new(()),
+        }
     }
 
     /// The addresses worth asking, at most 32.
@@ -154,7 +159,9 @@ impl StoragePeerDirectory {
             }
             let host = reqwest::Url::parse(base)
                 .ok()
-                .and_then(|url| url.host_str().map(|host| host.trim_matches(['[', ']']).to_string()))
+                .and_then(|url| {
+                    url.host_str().map(|host| host.trim_matches(['[', ']']).to_string())
+                })
                 .unwrap_or_default();
             peers.push(ApprovedPeer {
                 key: format!("configured-{}", &sha256_hex(base.as_bytes())[..12]),
@@ -197,7 +204,9 @@ impl StoragePeerDirectory {
         );
         match outcome {
             Ok(()) => serde_json::from_slice(&body).map_err(|_| FetchError::Other),
-            Err(_) if status != 0 && !(200..300).contains(&status) => Err(FetchError::Status(status)),
+            Err(_) if status != 0 && !(200..300).contains(&status) => {
+                Err(FetchError::Status(status))
+            }
             Err(_) => Err(FetchError::Other),
         }
     }
@@ -259,12 +268,9 @@ impl StoragePeerDirectory {
         base: &str,
         timeout: Duration,
     ) -> std::result::Result<Option<Vec<StorageLocation>>, FetchError> {
-        let request = PeerRequest::new(
-            Method::Get,
-            format!("{base}/api/v1/storage/locations"),
-            timeout,
-        )
-        .header("Accept-Encoding", "identity");
+        let request =
+            PeerRequest::new(Method::Get, format!("{base}/api/v1/storage/locations"), timeout)
+                .header("Accept-Encoding", "identity");
         let mut status = 0u16;
         let mut body = Vec::new();
         let outcome = self.service.transport().send(

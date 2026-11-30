@@ -313,7 +313,12 @@ impl ArtifactCatalog {
                 }
                 if let Some(old) = &old {
                     if (&old.sha256, old.size_bytes, &old.origin_node_id, old.kind)
-                        != (&artifact.sha256, artifact.size_bytes, &artifact.origin_node_id, artifact.kind)
+                        != (
+                            &artifact.sha256,
+                            artifact.size_bytes,
+                            &artifact.origin_node_id,
+                            artifact.kind,
+                        )
                     {
                         return refuse(
                             "artifact_conflict",
@@ -343,7 +348,8 @@ impl ArtifactCatalog {
 
     fn owned_by(&self, owner_node_id: &str) -> Result<Vec<Artifact>> {
         let rows: Vec<String> = self.with(|conn| {
-            let mut statement = conn.prepare("SELECT data FROM storage_artifacts WHERE owner=?1")?;
+            let mut statement =
+                conn.prepare("SELECT data FROM storage_artifacts WHERE owner=?1")?;
             let rows = statement
                 .query_map([owner_node_id], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?;

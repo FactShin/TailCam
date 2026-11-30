@@ -117,9 +117,7 @@ impl LocationRegistry {
         })?;
         match row {
             Some(data) => StorageLocation::from_json(&data),
-            None => {
-                refuse("location_missing", "No registered storage location is available.", 503)
-            }
+            None => refuse("location_missing", "No registered storage location is available.", 503),
         }
     }
 
@@ -172,9 +170,8 @@ impl LocationRegistry {
                 }
                 let (location_id, token) = if marker_path.exists() {
                     // A drive this node registered before, back at a new path.
-                    self.read_own_marker(&marker_path).ok_or_else(|| {
-                        mount_changed("Storage marker belongs to another root.")
-                    })?
+                    self.read_own_marker(&marker_path)
+                        .ok_or_else(|| mount_changed("Storage marker belongs to another root."))?
                 } else {
                     let ids = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
                     self.write_marker(&marker_path, &ids.0, &ids.1)?;
@@ -224,7 +221,8 @@ impl LocationRegistry {
         if std::fs::metadata(marker_path).ok()?.len() > 1024 {
             return None;
         }
-        let marker: Value = serde_json::from_str(&std::fs::read_to_string(marker_path).ok()?).ok()?;
+        let marker: Value =
+            serde_json::from_str(&std::fs::read_to_string(marker_path).ok()?).ok()?;
         let marker = marker.as_object()?;
         if marker.get("node_id").and_then(Value::as_str) != Some(self.catalog.node_id.as_str()) {
             return None;
@@ -246,7 +244,8 @@ impl LocationRegistry {
             "token": token,
         });
         // Never over an existing file: a marker already there is someone's identity.
-        let mut stream = std::fs::OpenOptions::new().write(true).create_new(true).open(marker_path)?;
+        let mut stream =
+            std::fs::OpenOptions::new().write(true).create_new(true).open(marker_path)?;
         stream.write_all(tailcam_core::pyjson::dumps(&marker).as_bytes())?;
         stream.flush()?;
         fsx::sync(&stream)?;
@@ -366,9 +365,11 @@ impl LocationRegistry {
             return Ok(());
         }
         let (used, reserved) = self.accounting_on(conn, location_id)?;
-        let (used, reserved, size_wide) = (i128::from(used), i128::from(reserved), i128::from(size));
+        let (used, reserved, size_wide) =
+            (i128::from(used), i128::from(reserved), i128::from(size));
         let free = self.free(&root)?;
-        if location.quota_bytes != 0 && used + reserved + size_wide > i128::from(location.quota_bytes)
+        if location.quota_bytes != 0
+            && used + reserved + size_wide > i128::from(location.quota_bytes)
         {
             return refuse("quota_exceeded", "Storage quota cannot admit this artifact.", 507);
         }
@@ -377,7 +378,14 @@ impl LocationRegistry {
         }
         conn.execute(
             "INSERT INTO storage_reservations VALUES(?1,?2,?3,?4,?5,?6)",
-            params![token, location_id, size, category, Option::<String>::None, tailcam_store::now()],
+            params![
+                token,
+                location_id,
+                size,
+                category,
+                Option::<String>::None,
+                tailcam_store::now()
+            ],
         )?;
         Ok(())
     }
@@ -414,8 +422,8 @@ impl LocationRegistry {
                 let (used, reserved) = (i128::from(used), i128::from(reserved));
                 let mut available = (free - i128::from(location.reserve_bytes) - reserved).max(0);
                 if location.quota_bytes != 0 {
-                    available = available
-                        .min((i128::from(location.quota_bytes) - used - reserved).max(0));
+                    available =
+                        available.min((i128::from(location.quota_bytes) - used - reserved).max(0));
                 }
                 let narrow = |value: i128| {
                     i64::try_from(value).map_err(|_| Error::value("StorageLocation: byte count"))
@@ -451,7 +459,11 @@ impl LocationRegistry {
         ids.iter().map(|id| self.describe(Some(id))).collect()
     }
 
-    pub fn update(&self, location_id: &str, change: &LocationChange<'_>) -> Result<StorageLocation> {
+    pub fn update(
+        &self,
+        location_id: &str,
+        change: &LocationChange<'_>,
+    ) -> Result<StorageLocation> {
         self.catalog.transaction(|conn| {
             let mut location = self.get(Some(location_id))?;
             let root = self.verify(&location)?;
@@ -467,7 +479,11 @@ impl LocationRegistry {
             ] {
                 if let Some(value) = value {
                     if value < 0 {
-                        return refuse("invalid_location", "Storage limits must be nonnegative.", 422);
+                        return refuse(
+                            "invalid_location",
+                            "Storage limits must be nonnegative.",
+                            422,
+                        );
                     }
                     *slot = value;
                 }
@@ -475,7 +491,11 @@ impl LocationRegistry {
             let (used, reserved) = self.accounting_on(conn, location_id)?;
             let (used, reserved) = (i128::from(used), i128::from(reserved));
             if location.quota_bytes != 0 && used + reserved > i128::from(location.quota_bytes) {
-                return refuse("quota_exceeded", "Quota is below committed and reserved bytes.", 507);
+                return refuse(
+                    "quota_exceeded",
+                    "Quota is below committed and reserved bytes.",
+                    507,
+                );
             }
             if self.free(&root)? - reserved < i128::from(location.reserve_bytes) {
                 return refuse(

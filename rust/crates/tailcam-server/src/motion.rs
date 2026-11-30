@@ -5,6 +5,7 @@
 //! logs events, and (when motion clips are on) starts and stops a recording
 //! around each one.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -13,10 +14,12 @@ use std::time::Duration;
 use parking_lot::{Condvar, Mutex};
 use tailcam_capture::{Frame, FrameBuffer, FrameConsumer};
 use tailcam_imaging::motion::MotionDetector;
-use tailcam_imaging::ops;
+use tailcam_imaging::{jpeg, ops};
 use tailcam_media::snapshot::stamp;
 use tailcam_media::{safe_filename, write_thumbnail};
 use tailcam_notify::MotionEventData;
+use tailcam_storage::models::ContentKind;
+use tailcam_storage::{AdmitOptions, ArtifactOptions};
 
 use crate::ai::analysis_pixels;
 use crate::context::AppContext;
@@ -25,6 +28,9 @@ use crate::context::AppContext;
 /// images costs about a sixteenth of 1280-pixel ones and finds the same
 /// motion. Boxes are scaled back to full-frame pixels.
 const ANALYSIS_WIDTH: u32 = 320;
+/// An event thumbnail kept as an artifact: its largest width and JPEG quality.
+const EVIDENCE_WIDTH: u32 = 320;
+const EVIDENCE_QUALITY: u8 = 75;
 /// How long `stop` waits for the worker before leaving it to finish alone.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -56,21 +62,91 @@ pub struct MotionWorker {
     done: Receiver<()>,
 }
 
+/// A JPEG of the frame at most [`EVIDENCE_WIDTH`] wide. Unlike the gallery's
+/// thumbnails, a smaller frame is not enlarged.
+fn evidence_jpeg(frame: &Frame) -> Option<Vec<u8>> {
+    let width = EVIDENCE_WIDTH.min(frame.width.max(1));
+    let height =
+        ((u64::from(frame.height) * u64::from(width)) / u64::from(frame.width.max(1))).max(1);
+    let image = frame.rgb_at_least(width)?;
+    let small = ops::resize_exact(&image, width, height as u32).ok()?;
+    jpeg::encode(&small, EVIDENCE_QUALITY).ok()
+}
+
+/// Store an event's trigger frame through unified storage and point the
+/// event at it. The path is `None` when another node holds the bytes.
+fn store_event_thumbnail(
+    ctx: &AppContext,
+    camera_id: &str,
+    event_id: i64,
+    frame: &Frame,
+) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    let service = &ctx.storage_service;
+    // Admission is asked for before anything is encoded, with a bound no
+    // JPEG of this frame can exceed; the real size is checked on the way in.
+    let bound = i64::from(frame.width) * i64::from(frame.height) * 3 * 2 + 65536;
+    let plan = service.admit(
+        ContentKind::AnalysisEvidence,
+        &AdmitOptions { camera_id, expected_bytes: bound, ..AdmitOptions::default() },
+    )?;
+    let jpeg = evidence_jpeg(frame).ok_or("the frame could not be encoded")?;
+    let mut metadata = serde_json::Map::new();
+    metadata.insert("event_id".to_string(), event_id.into());
+    let artifact = service.put_bytes(
+        ContentKind::AnalysisEvidence,
+        &jpeg,
+        Some(&plan),
+        &ArtifactOptions {
+            camera_id: camera_id.to_string(),
+            metadata,
+            mime_type: "image/jpeg".to_string(),
+            ..ArtifactOptions::default()
+        },
+    )?;
+    service.catalog.alias("motion", &event_id.to_string(), "thumbnail", &artifact.artifact_id)?;
+    // The event row names a file only when this node holds the bytes.
+    let path = if artifact.owner_node_id == service.node_id {
+        Some(service.resolve(&artifact.artifact_id)?)
+    } else {
+        None
+    };
+    let recorded = path.as_ref().map(|path| path.display().to_string()).unwrap_or_default();
+    if let Err(error) = ctx.store.set_event_thumb(event_id, &recorded) {
+        tracing::debug!("event thumbnail failed: {error}");
+    }
+    Ok(path)
+}
+
 /// Save the frame that triggered an event as its thumbnail and, when
 /// something on this node labels frames, say what is in it. Runs on its own
 /// thread: it must never hold up the detection loop, and any failure only
 /// costs the thumbnail or the label.
 fn enrich_event(ctx: &AppContext, camera_id: &str, event_id: i64, frame: &Frame) {
     let mut thumbnail = None;
-    if ctx.has_role("storage") {
-        let name =
-            format!("event_{}_{}.jpg", safe_filename(camera_id), stamp(tailcam_store::now(), true));
-        if let Some(thumb) = write_thumbnail(&ctx.paths, frame, &name) {
-            if let Err(error) = ctx.store.set_event_thumb(event_id, &thumb.display().to_string()) {
-                tracing::debug!("event thumbnail failed: {error}");
+    // With unified storage on, the thumbnail is an artifact placed by the
+    // storage policy, on this node or another, whatever this node's roles.
+    match ctx.storage_service.enabled() {
+        Ok(true) => match store_event_thumbnail(ctx, camera_id, event_id, frame) {
+            Ok(path) => thumbnail = path,
+            Err(error) => tracing::debug!("event thumbnail failed: {error}"),
+        },
+        Ok(false) if ctx.has_role("storage") => {
+            let name = format!(
+                "event_{}_{}.jpg",
+                safe_filename(camera_id),
+                stamp(tailcam_store::now(), true)
+            );
+            if let Some(thumb) = write_thumbnail(&ctx.paths, frame, &name) {
+                if let Err(error) =
+                    ctx.store.set_event_thumb(event_id, &thumb.display().to_string())
+                {
+                    tracing::debug!("event thumbnail failed: {error}");
+                }
+                thumbnail = Some(thumb);
             }
-            thumbnail = Some(thumb);
         }
+        Ok(false) => {}
+        Err(error) => tracing::debug!("event thumbnail failed: {error}"),
     }
     let inference = &ctx.ai.inference;
     let analysis = if inference.enabled() {

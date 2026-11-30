@@ -30,7 +30,8 @@ pub fn destination_for(
             selected = Some((&rule.destination, rank));
         }
     }
-    selected.map_or_else(|| policy.default_destination.clone(), |(destination, _)| destination.clone())
+    selected
+        .map_or_else(|| policy.default_destination.clone(), |(destination, _)| destination.clone())
 }
 
 #[cfg(test)]
@@ -46,7 +47,8 @@ mod tests {
     #[test]
     fn policy_specificity_and_origin_camera_identity() {
         let (origin, other) = (node(0xa0), node(0xb0));
-        let destinations: Vec<DestinationRef> = (0..4).map(|n| DestinationRef::node(node(n))).collect();
+        let destinations: Vec<DestinationRef> =
+            (0..4).map(|n| DestinationRef::node(node(n))).collect();
         let policy = StoragePolicy::validate(&json!({
             "default_destination": destinations[0],
             "overrides": [

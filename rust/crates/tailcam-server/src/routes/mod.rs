@@ -74,7 +74,10 @@ pub fn table() -> Router {
     r.patch("/api/v1/storage/policy", sync(storage_v1::set_policy));
     r.get("/api/v1/storage/locations", sync(storage_v1::locations));
     r.get("/api/v1/storage/destinations", asynch(storage_v1::destinations));
-    r.post("/api/v1/storage/peer-identities/{node_id}/reset", sync(storage_v1::reset_peer_identity));
+    r.post(
+        "/api/v1/storage/peer-identities/{node_id}/reset",
+        sync(storage_v1::reset_peer_identity),
+    );
     r.post("/api/v1/storage/locations", sync(storage_v1::register_location));
     r.patch("/api/v1/storage/locations/{location_id}", sync(storage_v1::update_location));
     r.post("/api/v1/storage/admission", sync(storage_v1::preview_admission));
@@ -98,7 +101,10 @@ pub fn table() -> Router {
     r.post("/api/v1/storage/migrations", sync(storage_v1::migration_start));
     r.get("/api/v1/storage/migrations", sync(storage_v1::migrations));
     r.get("/api/v1/storage/migrations/{migration_id}", sync(storage_v1::migration));
-    r.post("/api/v1/storage/migrations/{migration_id}/{action}", sync(storage_v1::migration_action));
+    r.post(
+        "/api/v1/storage/migrations/{migration_id}/{action}",
+        sync(storage_v1::migration_action),
+    );
 
     // Fleet management and the reverse proxy.
     r.get("/api/v1/fleet/nodes/{node_key}/capabilities", asynch(fleet::capabilities));

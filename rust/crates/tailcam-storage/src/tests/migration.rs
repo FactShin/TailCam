@@ -41,7 +41,8 @@ fn fixture() -> Fixture {
             &Registration { create: true, make_default: false, ..Registration::default() },
         )
         .unwrap();
-    let destination = DestinationRef::new(node.service.node_id.clone(), Some(target.location_id.clone()));
+    let destination =
+        DestinationRef::new(node.service.node_id.clone(), Some(target.location_id.clone()));
     let service = open(&node);
     Fixture { node, service, source, target, destination }
 }
@@ -122,19 +123,37 @@ fn preview_does_not_copy_move_or_expose_private_manifest() {
     assert_eq!(
         keys,
         [
-            "preview_id", "expires_at", "source_location_id", "destination", "remove_source",
-            "item_count", "total_bytes", "can_start", "blockers", "items",
+            "preview_id",
+            "expires_at",
+            "source_location_id",
+            "destination",
+            "remove_source",
+            "item_count",
+            "total_bytes",
+            "can_start",
+            "blockers",
+            "items",
         ]
     );
     assert!(!shown.to_string().contains(source.to_str().unwrap()));
     assert!(shown["items"][0].get("reason").is_none());
     assert!(fixture.service.list().unwrap().is_empty());
     // The same location on both sides is not a migration.
-    let same = DestinationRef::new(fixture.node.service.node_id.clone(), Some(fixture.source.location_id.clone()));
-    assert_eq!(code(fixture.service.preview(&fixture.source.location_id, &same, None, false)), "same_location");
+    let same = DestinationRef::new(
+        fixture.node.service.node_id.clone(),
+        Some(fixture.source.location_id.clone()),
+    );
+    assert_eq!(
+        code(fixture.service.preview(&fixture.source.location_id, &same, None, false)),
+        "same_location"
+    );
     // A filter by kind leaves other content out of the plan.
-    let only_recordings =
-        fixture.service.preview(&fixture.source.location_id, &fixture.destination, Some(&[ContentKind::Recording]), false);
+    let only_recordings = fixture.service.preview(
+        &fixture.source.location_id,
+        &fixture.destination,
+        Some(&[ContentKind::Recording]),
+        false,
+    );
     let only_recordings = only_recordings.unwrap();
     assert_eq!(only_recordings.item_count, 0);
     assert_eq!(only_recordings.blockers, ["No eligible committed content in this location"]);
@@ -149,7 +168,10 @@ fn default_destination_resolved_and_frozen_in_preview() {
             .node
             .service
             .locations
-            .update(&location.location_id, &LocationChange { make_default: Some(true), ..Default::default() })
+            .update(
+                &location.location_id,
+                &LocationChange { make_default: Some(true), ..Default::default() },
+            )
             .unwrap();
     };
     make_default(&fixture.target);
@@ -179,10 +201,16 @@ fn reviewed_copy_and_move_keep_uuid_and_commit_verified_destination() {
         catalog.alias("media", "12", "file", &artifact.artifact_id).unwrap();
         let plan = fixture.preview(remove_source).unwrap();
         let first = fixture.service.start(&plan.preview_id).unwrap();
-        assert_eq!((first.state.as_str(), first.detail.as_str()), ("queued", "Reviewed copy queued"));
+        assert_eq!(
+            (first.state.as_str(), first.detail.as_str()),
+            ("queued", "Reviewed copy queued")
+        );
         assert!(first.can_cancel && !first.can_resume);
         // Submitting twice is the same job.
-        assert_eq!(fixture.service.start(&plan.preview_id).unwrap().migration_id, first.migration_id);
+        assert_eq!(
+            fixture.service.start(&plan.preview_id).unwrap().migration_id,
+            first.migration_id
+        );
         fixture.service.run();
         let job = fixture.service.get(&first.migration_id).unwrap();
         assert_eq!((job.state.as_str(), job.completed_items), ("completed", 1));
@@ -190,7 +218,10 @@ fn reviewed_copy_and_move_keep_uuid_and_commit_verified_destination() {
         assert!(!job.can_cancel && !job.can_resume);
         let saved = catalog.get(&artifact.artifact_id).unwrap().unwrap();
         assert_eq!(saved.location_id.as_deref(), Some(fixture.target.location_id.as_str()));
-        assert_eq!(std::fs::read(fixture.node.service.resolve(&saved.artifact_id).unwrap()).unwrap(), PAYLOAD);
+        assert_eq!(
+            std::fs::read(fixture.node.service.resolve(&saved.artifact_id).unwrap()).unwrap(),
+            PAYLOAD
+        );
         assert_eq!(source.exists(), !remove_source);
         let aliased = catalog.resolve_alias("media", "12", "file").unwrap().unwrap();
         assert_eq!(aliased.artifact_id, saved.artifact_id);
@@ -248,7 +279,10 @@ fn restart_preserves_private_reviewed_plan_and_pauses_queued_work() {
     assert_eq!(private.target_identity.location_id, fixture.target.location_id);
     // Resumption is explicit: a restart never carries on deleting by itself.
     let paused = restarted.get(&plan.preview_id).unwrap();
-    assert_eq!((paused.state.as_str(), paused.detail.as_str()), ("paused", "Interrupted; resume the reviewed plan"));
+    assert_eq!(
+        (paused.state.as_str(), paused.detail.as_str()),
+        ("paused", "Interrupted; resume the reviewed plan")
+    );
     assert!(source.exists());
     restarted.run();
     assert!(source.exists());
@@ -349,7 +383,8 @@ fn unexpected_transfer_exception_is_durable_and_sanitized() {
     fixture.service.run();
     let job = fixture.service.get(&plan.preview_id).unwrap();
     assert!(job.state == "failed" && job.can_resume);
-    let stored = serde_json::to_string(&fixture.service.load_job(&plan.preview_id).unwrap()).unwrap();
+    let stored =
+        serde_json::to_string(&fixture.service.load_job(&plan.preview_id).unwrap()).unwrap();
     assert!(!stored.contains("token") && !stored.contains("private.example"));
     assert_eq!(std::fs::read(&source).unwrap(), PAYLOAD);
     // A panic inside the transfer is recorded the same way.
@@ -427,25 +462,45 @@ fn legacy_index_uses_real_store_columns_and_does_not_move_files() {
     assert!(files.iter().all(|path| path.exists()));
     let kinds: Vec<&str> = plan.items.iter().map(|item| item.kind.as_str()).collect();
     for kind in [
-        "snapshot", "thumbnail", "timelapse_video", "timelapse_smooth", "timelapse_frame",
-        "training_sample", "analysis_evidence", "model_output",
+        "snapshot",
+        "thumbnail",
+        "timelapse_video",
+        "timelapse_smooth",
+        "timelapse_frame",
+        "training_sample",
+        "analysis_evidence",
+        "model_output",
     ] {
         assert!(kinds.contains(&kind), "{kind}");
     }
     // Each file is catalogued in place, under the id Python derives for it,
     // and the old names resolve to it.
     let catalog = &fixture.node.service.catalog;
-    let frame = catalog.resolve_alias("timelapse", &timelapse.to_string(), "frame/000001").unwrap().unwrap();
+    let frame = catalog
+        .resolve_alias("timelapse", &timelapse.to_string(), "frame/000001")
+        .unwrap()
+        .unwrap();
     assert_eq!(
         frame.artifact_id,
-        indexed_artifact_id(&fixture.node.service.node_id, "timelapse", &timelapse.to_string(), "frame/000001")
+        indexed_artifact_id(
+            &fixture.node.service.node_id,
+            "timelapse",
+            &timelapse.to_string(),
+            "frame/000001"
+        )
     );
-    assert_eq!((frame.kind, frame.mime_type.as_str(), frame.created_at), (ContentKind::TimelapseFrame, "image/jpeg", 1.0));
+    assert_eq!(
+        (frame.kind, frame.mime_type.as_str(), frame.created_at),
+        (ContentKind::TimelapseFrame, "image/jpeg", 1.0)
+    );
     assert_eq!(frame.metadata["legacy_variant"], "frame/000001");
-    assert_eq!(fixture.node.service.resolve(&frame.artifact_id).unwrap(), frames.join("000001.jpg"));
+    assert_eq!(
+        fixture.node.service.resolve(&frame.artifact_id).unwrap(),
+        frames.join("000001.jpg")
+    );
     let model = catalog.resolve_alias("model", "1", "file").unwrap().unwrap();
     assert_eq!(model.mime_type, "image/jpeg"); // the fixture's "model" is a .jpg
-    // Indexing again finds everything already catalogued.
+                                               // Indexing again finds everything already catalogued.
     assert_eq!(fixture.preview(false).unwrap().item_count, 10);
 }
 
@@ -496,7 +551,9 @@ fn move_cleans_only_the_reviewed_source_and_retains_other_replicas() {
     let (artifact, original) = fixture.add(PAYLOAD);
     let storage = &fixture.node.service;
     // Copy B -> A, then review moving A -> C. B was never approved for cleanup.
-    let copied = storage.transfer_artifact(&artifact.artifact_id, &fixture.destination, false, None).unwrap();
+    let copied = storage
+        .transfer_artifact(&artifact.artifact_id, &fixture.destination, false, None)
+        .unwrap();
     let source_a = storage.resolve(&copied.artifact_id).unwrap();
     let third = storage
         .register_location(
@@ -549,7 +606,11 @@ fn changed_owner_after_preview_requires_a_new_plan() {
     let (artifact, source) = fixture.add(PAYLOAD);
     let plan = fixture.preview(true).unwrap();
     // A different operation moved ownership after this preview was reviewed.
-    fixture.node.service.transfer_artifact(&artifact.artifact_id, &fixture.destination, false, None).unwrap();
+    fixture
+        .node
+        .service
+        .transfer_artifact(&artifact.artifact_id, &fixture.destination, false, None)
+        .unwrap();
     assert_eq!(code(fixture.service.start(&plan.preview_id)), "preview_stale");
     assert!(source.exists());
 }

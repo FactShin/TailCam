@@ -124,6 +124,23 @@ fn pass(ctx: &AppContext, seen: &mut Seen) {
 /// Delete media beyond the retention budget (size and age). Opt-in: nothing
 /// is ever deleted unless the user switched auto-cleanup on.
 pub fn prune_media(ctx: &AppContext) -> usize {
+    // With unified storage on, retention is each artifact's own setting and
+    // the gallery budget below does not apply, on any node.
+    match ctx.storage_service.enabled() {
+        Ok(true) => {
+            if ctx.has_role("storage") {
+                if let Err(error) = ctx.storage_service.prune(None, 100) {
+                    tracing::debug!("storage retention pass failed: {error}");
+                }
+            }
+            return 0;
+        }
+        Ok(false) => {}
+        Err(error) => {
+            tracing::debug!("retention prune failed: {error}");
+            return 0;
+        }
+    }
     let retention = ctx.config.read().retention.clone();
     if !ctx.has_role("storage") || !retention.enabled {
         return 0;
@@ -155,6 +172,20 @@ pub fn prune_media(ctx: &AppContext) -> usize {
         }
     };
     media.sort_by(|a, b| a.created_ts.total_cmp(&b.created_ts));
+    // Artifact retention is explicit and counts replicas. The gallery budget
+    // never grants permission to delete a family the catalog manages.
+    let mut unmanaged = Vec::with_capacity(media.len());
+    for record in media {
+        match ctx.storage_service.catalog.aliases("media", &record.id.to_string()) {
+            Ok(aliases) if aliases.is_empty() => unmanaged.push(record),
+            Ok(_) => {}
+            Err(error) => {
+                tracing::debug!("retention prune failed: {error}");
+                return 0;
+            }
+        }
+    }
+    let media = unmanaged;
 
     let mut removed = 0;
     let mut survivors = Vec::with_capacity(media.len());

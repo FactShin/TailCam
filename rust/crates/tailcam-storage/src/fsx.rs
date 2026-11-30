@@ -7,7 +7,6 @@
 //! (`dir_fd`, `O_NOFOLLOW`); on Windows, which has neither, it works by path
 //! and re-checks the location's identity instead.
 
-use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -191,6 +190,7 @@ struct NamedStat {
 
 #[cfg(unix)]
 mod platform {
+    use std::ffi::OsStr;
     use std::os::unix::fs::MetadataExt;
 
     use rustix::fs::{AtFlags, Mode, OFlags};
@@ -272,7 +272,8 @@ mod platform {
     }
 
     pub(super) fn named_stat(named: &NamedStat) -> io::Result<Stat> {
-        let stat = rustix::fs::statat(&named.dir, named.name.as_os_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+        let stat =
+            rustix::fs::statat(&named.dir, named.name.as_os_str(), AtFlags::SYMLINK_NOFOLLOW)?;
         let kind = rustix::fs::FileType::from_raw_mode(stat.st_mode);
         // The field types differ between architectures; the values do not.
         #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
@@ -381,7 +382,8 @@ mod platform {
                 }
             }
             let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-            let file = File::from(rustix::fs::openat(&dir, name.as_os_str(), flags, Mode::empty())?);
+            let file =
+                File::from(rustix::fs::openat(&dir, name.as_os_str(), flags, Mode::empty())?);
             Ok(Located { file, named: NamedStat { dir, name } })
         }
     }
@@ -459,8 +461,12 @@ mod platform {
         (i128::from(ticks) - EPOCH_DIFFERENCE) * 100
     }
 
-    /// Volume and file identity of an open handle, and its link count.
-    fn handle_identity(file: &File) -> io::Result<((u64, u128), (u64, u128), u64)> {
+    /// A volume serial number and a file id on that volume.
+    type Identity = (u64, u128);
+
+    /// Volume and file identity of an open handle, in the current form and in
+    /// the one a Python older than 3.12 reported, and its link count.
+    fn handle_identity(file: &File) -> io::Result<(Identity, Identity, u64)> {
         let handle = file.as_raw_handle() as HANDLE;
         // SAFETY: `handle` is a live handle owned by `file` for the duration
         // of both calls. Each call writes only into the plain-data struct it
@@ -539,7 +545,12 @@ mod platform {
         // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the
         // call, and `free` is a valid `u64` for the one out-parameter used.
         let ok = unsafe {
-            GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut())
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
         };
         if ok == 0 {
             return Err(io::Error::last_os_error());
@@ -659,7 +670,10 @@ mod tests {
     fn root_operations_stay_inside_the_root() {
         let base = scratch("root");
         let root = Root::open(&base).unwrap();
-        assert!(root.stat().unwrap().is_identity(stat(&base).unwrap().dev, stat(&base).unwrap().ino));
+        assert!(root
+            .stat()
+            .unwrap()
+            .is_identity(stat(&base).unwrap().dev, stat(&base).unwrap().ino));
         assert!(root.open_file("a", OpenMode::Existing).is_err());
         {
             use std::io::Write;
@@ -744,7 +758,10 @@ mod tests {
             base.join("real").join("missing").join("file")
         );
         assert_eq!(resolve(&base.join("link").join("deep").join("..")), base.join("real"));
-        assert_eq!(resolve(&base.join("real").join(".").join("deep")), base.join("real").join("deep"));
+        assert_eq!(
+            resolve(&base.join("real").join(".").join("deep")),
+            base.join("real").join("deep")
+        );
         assert!(resolve_strict(&base.join("missing")).is_err());
         assert!(is_symlink(&base.join("link")) && !is_symlink(&base.join("real")));
         assert!(is_within(&base.join("real").join("deep"), &base.join("real")));

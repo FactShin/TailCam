@@ -188,7 +188,12 @@ fn guess_mime_type(name: &str) -> &'static str {
 /// scheme (a URL-namespace UUID over the node id and the file's old name) is
 /// deliberately not the one `adopt_existing` uses; both exist in the field
 /// and each must keep producing the ids it always produced.
-pub fn indexed_artifact_id(node_id: &str, namespace: &str, legacy_id: &str, variant: &str) -> String {
+pub fn indexed_artifact_id(
+    node_id: &str,
+    namespace: &str,
+    legacy_id: &str,
+    variant: &str,
+) -> String {
     let name = format!("tailcam:{node_id}:{namespace}:{legacy_id}:{variant}");
     Uuid::new_v5(&Uuid::NAMESPACE_URL, name.as_bytes()).to_string()
 }
@@ -283,7 +288,9 @@ impl MigrationService {
     fn load<T: for<'de> Deserialize<'de>>(&self, table: &str, key: &str) -> Result<T> {
         let row: Option<String> = self.storage.catalog.with(|conn| {
             Ok(conn
-                .query_row(&format!("SELECT data FROM {table} WHERE id=?1"), [key], |row| row.get(0))
+                .query_row(&format!("SELECT data FROM {table} WHERE id=?1"), [key], |row| {
+                    row.get(0)
+                })
                 .optional()?)
         })?;
         match row {
@@ -324,7 +331,8 @@ impl MigrationService {
 
     fn jobs(&self) -> Result<Vec<Job>> {
         let rows: Vec<String> = self.storage.catalog.with(|conn| {
-            let mut statement = conn.prepare("SELECT data FROM storage_migrations ORDER BY rowid")?;
+            let mut statement =
+                conn.prepare("SELECT data FROM storage_migrations ORDER BY rowid")?;
             let rows =
                 statement.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
             Ok(rows)
@@ -398,7 +406,10 @@ impl MigrationService {
     fn alias_active(&self, namespace: &str, legacy_id: &str) -> Result<bool> {
         self.storage.catalog.with(|conn| {
             let exists = |sql: &str| -> Result<bool> {
-                Ok(conn.query_row(sql, [legacy_id], |row| row.get::<_, i64>(0)).optional()?.is_some())
+                Ok(conn
+                    .query_row(sql, [legacy_id], |row| row.get::<_, i64>(0))
+                    .optional()?
+                    .is_some())
             };
             match namespace {
                 "timelapse" => {
@@ -430,8 +441,8 @@ impl MigrationService {
 
     fn artifact_active(&self, artifact_id: &str) -> Result<bool> {
         let aliases: Vec<(String, String)> = self.storage.catalog.with(|conn| {
-            let mut statement =
-                conn.prepare("SELECT namespace,legacy_id FROM storage_aliases WHERE artifact_id=?1")?;
+            let mut statement = conn
+                .prepare("SELECT namespace,legacy_id FROM storage_aliases WHERE artifact_id=?1")?;
             let rows = statement
                 .query_map([artifact_id], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
@@ -648,7 +659,11 @@ impl MigrationService {
                     422,
                 );
             }
-            let previous = self.storage.catalog.resolve_alias(file.namespace, &file.legacy_id, &file.variant)?;
+            let previous = self.storage.catalog.resolve_alias(
+                file.namespace,
+                &file.legacy_id,
+                &file.variant,
+            )?;
             let mut reason = if file.active { "active output" } else { "" };
             // Whether the path is anything other than a plain file reached
             // without a link; an error means it cannot be examined at all.
@@ -687,10 +702,13 @@ impl MigrationService {
                 }
                 Err(other) => return Err(other),
             };
-            let invalid = |what: &str| Error::value(format!("Artifact: legacy {what} is not valid"));
-            let identity = indexed_artifact_id(node_id, file.namespace, &file.legacy_id, &file.variant);
+            let invalid =
+                |what: &str| Error::value(format!("Artifact: legacy {what} is not valid"));
+            let identity =
+                indexed_artifact_id(node_id, file.namespace, &file.legacy_id, &file.variant);
             let name = file_name(&path);
-            let destination = DestinationRef::new(node_id.clone(), Some(location.location_id.clone()));
+            let destination =
+                DestinationRef::new(node_id.clone(), Some(location.location_id.clone()));
             let artifact = Artifact {
                 artifact_id: identity.clone(),
                 owner_node_id: node_id.clone(),
@@ -720,7 +738,12 @@ impl MigrationService {
             }
             .revalidated()?;
             self.storage.catalog.save(&artifact, Some(&path_text(&path)?), None)?;
-            self.storage.catalog.alias(file.namespace, &file.legacy_id, &file.variant, &identity)?;
+            self.storage.catalog.alias(
+                file.namespace,
+                &file.legacy_id,
+                &file.variant,
+                &identity,
+            )?;
         }
         Ok(excluded)
     }
@@ -771,7 +794,9 @@ impl MigrationService {
                         Err(Error::value("destination refused"))
                     }
                 },
-                &mut collect_body(&mut body, LIMIT, || Error::value("destination answer is too large")),
+                &mut collect_body(&mut body, LIMIT, || {
+                    Error::value("destination answer is too large")
+                }),
             )
             .ok()?;
         let items = location_items(&body, false).filter(|items| items.len() <= 100)?;
@@ -808,16 +833,21 @@ impl MigrationService {
         reviewed: &StorageLocation,
     ) -> Result<()> {
         let target = self.destination(&destination.revalidated()?)?;
-        if (&target.location_id, &target.node_id, &target.path, &target.marker, target.device, target.inode)
-            != (
-                &reviewed.location_id,
-                &reviewed.node_id,
-                &reviewed.path,
-                &reviewed.marker,
-                reviewed.device,
-                reviewed.inode,
-            )
-        {
+        if (
+            &target.location_id,
+            &target.node_id,
+            &target.path,
+            &target.marker,
+            target.device,
+            target.inode,
+        ) != (
+            &reviewed.location_id,
+            &reviewed.node_id,
+            &reviewed.path,
+            &reviewed.marker,
+            reviewed.device,
+            reviewed.inode,
+        ) {
             return refuse("mount_changed", "The reviewed destination identity changed.", 503);
         }
         Ok(())
@@ -834,7 +864,8 @@ impl MigrationService {
     ) -> Result<PreviewPlan> {
         let source = self.storage.locations.get(Some(source_location_id))?;
         let target = self.destination(destination)?;
-        let destination = DestinationRef::new(target.node_id.clone(), Some(target.location_id.clone()));
+        let destination =
+            DestinationRef::new(target.node_id.clone(), Some(target.location_id.clone()));
         if (&destination.node_id, destination.location_id.as_ref())
             == (&source.node_id, Some(&source.location_id))
         {
@@ -872,7 +903,13 @@ impl MigrationService {
             let id = &artifact.artifact_id;
             if self.artifact_active(id)? {
                 if !excluded.iter().any(|item| item.artifact_id == *id) {
-                    excluded.push(skipped(id, &path, artifact.kind.as_str(), artifact.size_bytes, "active output"));
+                    excluded.push(skipped(
+                        id,
+                        &path,
+                        artifact.kind.as_str(),
+                        artifact.size_bytes,
+                        "active output",
+                    ));
                 }
                 continue;
             }
@@ -984,7 +1021,8 @@ impl MigrationService {
                 return Err(stale());
             }
             let (info, sha256) = self.fingerprint(Path::new(&item.path), source)?;
-            if (i128::from(info.size), info.mtime_ns) != (i128::from(item.size_bytes), item.mtime_ns)
+            if (i128::from(info.size), info.mtime_ns)
+                != (i128::from(item.size_bytes), item.mtime_ns)
                 || !info.is_recorded_file(item.inode, item.device)
                 || sha256 != item.sha256
             {
@@ -1003,7 +1041,11 @@ impl MigrationService {
 
     /// Whether an item already arrived, as it can have if an earlier run was
     /// interrupted after the destination committed.
-    fn destination_committed(&self, item: &ManifestItem, destination: &DestinationRef) -> Result<bool> {
+    fn destination_committed(
+        &self,
+        item: &ManifestItem,
+        destination: &DestinationRef,
+    ) -> Result<bool> {
         Ok(self.storage.catalog.get(&item.artifact_id)?.is_some_and(|artifact| {
             artifact.state.is_settled()
                 && artifact.owner_node_id == destination.node_id
@@ -1020,9 +1062,11 @@ impl MigrationService {
             // Double submission returns the same persistent operation.
             let existing: Option<String> = self.storage.catalog.with(|conn| {
                 Ok(conn
-                    .query_row("SELECT data FROM storage_migrations WHERE id=?1", [preview_id], |row| {
-                        row.get(0)
-                    })
+                    .query_row(
+                        "SELECT data FROM storage_migrations WHERE id=?1",
+                        [preview_id],
+                        |row| row.get(0),
+                    )
                     .optional()?)
             })?;
             if let Some(existing) = existing {
@@ -1091,7 +1135,9 @@ impl MigrationService {
                 let pending = if self.stop.is_set() {
                     None
                 } else {
-                    self.jobs().ok().and_then(|jobs| jobs.into_iter().find(|job| job.state == "queued"))
+                    self.jobs()
+                        .ok()
+                        .and_then(|jobs| jobs.into_iter().find(|job| job.state == "queued"))
                 };
                 let Some(pending) = pending else {
                     self.retire();

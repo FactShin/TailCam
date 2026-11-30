@@ -10,8 +10,7 @@ use super::{code, object_files, Node};
 use crate::catalog::ArtifactFilter;
 use crate::locations::{LocationChange, Registration, MARKER};
 use crate::models::{
-    Artifact, ArtifactState, ContentKind, DestinationRef, LocationState, RetentionPolicy,
-    Validate,
+    Artifact, ArtifactState, ContentKind, DestinationRef, LocationState, RetentionPolicy, Validate,
 };
 use crate::service::{AdmitOptions, ArtifactOptions};
 use crate::transfers::sha256_hex;
@@ -77,17 +76,29 @@ fn every_content_kind_is_committed_and_addressable() {
         let node = Node::new("kinds");
         let artifact = node
             .service
-            .put_bytes(kind, b"payload", None, &ArtifactOptions { camera_id: "cam".into(), ..options() })
+            .put_bytes(
+                kind,
+                b"payload",
+                None,
+                &ArtifactOptions { camera_id: "cam".into(), ..options() },
+            )
             .unwrap();
         assert_eq!(artifact.kind, kind);
         assert_eq!(artifact.state, ArtifactState::Committed);
         assert_eq!(artifact.owner_node_id, node.service.node_id);
         assert_eq!(artifact.sha256, sha256_hex(b"payload"));
-        assert_eq!(std::fs::read(node.service.resolve(&artifact.artifact_id).unwrap()).unwrap(), b"payload");
+        assert_eq!(
+            std::fs::read(node.service.resolve(&artifact.artifact_id).unwrap()).unwrap(),
+            b"payload"
+        );
         let listed = node
             .service
             .catalog
-            .list(&ArtifactFilter { kind: Some(kind), camera_id: Some("cam"), ..Default::default() })
+            .list(&ArtifactFilter {
+                kind: Some(kind),
+                camera_id: Some("cam"),
+                ..Default::default()
+            })
             .unwrap();
         assert_eq!(listed.len(), 1);
     }
@@ -101,8 +112,12 @@ fn location_default_changes_preserve_existing_bytes_and_frozen_plan() {
     let artifact = put(&node, ContentKind::Snapshot, b"old");
     let second = register(&node, "second", true);
     assert_ne!(first.location_id, second.location_id);
-    assert_eq!(std::fs::read(node.service.resolve(&artifact.artifact_id).unwrap()).unwrap(), b"old");
-    let frozen = node.service.put_bytes(ContentKind::Snapshot, b"frozen", Some(&plan), &options()).unwrap();
+    assert_eq!(
+        std::fs::read(node.service.resolve(&artifact.artifact_id).unwrap()).unwrap(),
+        b"old"
+    );
+    let frozen =
+        node.service.put_bytes(ContentKind::Snapshot, b"frozen", Some(&plan), &options()).unwrap();
     assert_eq!(frozen.location_id.as_deref(), Some(first.location_id.as_str()));
     let new = put(&node, ContentKind::Snapshot, b"new");
     assert_eq!(new.location_id.as_deref(), Some(second.location_id.as_str()));
@@ -133,7 +148,10 @@ fn replacement_root_and_copied_marker_still_rejected() {
     std::fs::create_dir(&root).unwrap();
     std::fs::copy(moved.join(MARKER), root.join(MARKER)).unwrap();
     assert_eq!(node.service.locations.describe(None).unwrap().state, LocationState::Changed);
-    assert!(node.service.put_bytes(ContentKind::Snapshot, b"must not land on boot disk", None, &options()).is_err());
+    assert!(node
+        .service
+        .put_bytes(ContentKind::Snapshot, b"must not land on boot disk", None, &options())
+        .is_err());
     let left: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name()).collect();
     assert_eq!(left, vec![std::ffi::OsString::from(MARKER)]);
 }
@@ -153,24 +171,40 @@ fn a_marker_is_written_once_and_identifies_the_root() {
     );
     // Registering the same root again changes nothing about its identity.
     let again = register(&node, "media", true);
-    assert_eq!((again.location_id, again.marker), (location.location_id.clone(), location.marker.clone()));
+    assert_eq!(
+        (again.location_id, again.marker),
+        (location.location_id.clone(), location.marker.clone())
+    );
     // A relative path, a negative limit and an over-long label are refused.
-    let refuse = |path: &str, options: &Registration<'_>| code(node.service.register_location(path, options));
+    let refuse = |path: &str, options: &Registration<'_>| {
+        code(node.service.register_location(path, options))
+    };
     assert_eq!(refuse("media", &Registration::default()), "invalid_location");
     let root = node.media();
     let root = root.to_str().unwrap();
-    assert_eq!(refuse(root, &Registration { quota_bytes: -1, ..Registration::default() }), "invalid_location");
+    assert_eq!(
+        refuse(root, &Registration { quota_bytes: -1, ..Registration::default() }),
+        "invalid_location"
+    );
     let long = "x".repeat(129);
-    assert_eq!(refuse(root, &Registration { label: &long, ..Registration::default() }), "invalid_location");
+    assert_eq!(
+        refuse(root, &Registration { label: &long, ..Registration::default() }),
+        "invalid_location"
+    );
     // A marker that is a link, or belongs to another node, is not adopted.
     let other = node.scratch.path("other");
     std::fs::create_dir(&other).unwrap();
-    std::fs::write(other.join(MARKER), marker.replace(&location.node_id, &Uuid::new_v4().to_string())).unwrap();
+    std::fs::write(
+        other.join(MARKER),
+        marker.replace(&location.node_id, &Uuid::new_v4().to_string()),
+    )
+    .unwrap();
     assert_eq!(refuse(other.to_str().unwrap(), &Registration::default()), "mount_changed");
     // A drive this node registered before is recognised at a new path by its marker.
     let moved = node.scratch.path("remounted");
     std::fs::rename(node.media(), &moved).unwrap();
-    let remounted = node.service.register_location(moved.to_str().unwrap(), &Registration::default()).unwrap();
+    let remounted =
+        node.service.register_location(moved.to_str().unwrap(), &Registration::default()).unwrap();
     assert_eq!(remounted.location_id, location.location_id);
     assert_eq!(remounted.state, LocationState::Ready);
 }
@@ -186,9 +220,13 @@ fn quota_and_reserve_are_write_admission() {
         code(node.service.put_bytes(ContentKind::Snapshot, b"x", None, &options())),
         "quota_exceeded"
     );
-    assert_eq!(code(update(LocationChange { quota_bytes: Some(4), ..Default::default() })), "quota_exceeded");
+    assert_eq!(
+        code(update(LocationChange { quota_bytes: Some(4), ..Default::default() })),
+        "quota_exceeded"
+    );
     node.service.locations.set_disk_free(|_| Ok(10));
-    update(LocationChange { quota_bytes: Some(0), reserve_bytes: Some(8), ..Default::default() }).unwrap();
+    update(LocationChange { quota_bytes: Some(0), reserve_bytes: Some(8), ..Default::default() })
+        .unwrap();
     assert!(node.service.put_bytes(ContentKind::Snapshot, b"123", None, &options()).is_err());
     assert_eq!(
         code(update(LocationChange { reserve_bytes: Some(11), ..Default::default() })),
@@ -196,7 +234,12 @@ fn quota_and_reserve_are_write_admission() {
     );
     // Limits near the top of the range do not overflow the arithmetic.
     node.service.locations.set_disk_free(|_| Ok(i64::MAX as u64));
-    update(LocationChange { quota_bytes: Some(i64::MAX), reserve_bytes: Some(0), ..Default::default() }).unwrap();
+    update(LocationChange {
+        quota_bytes: Some(i64::MAX),
+        reserve_bytes: Some(0),
+        ..Default::default()
+    })
+    .unwrap();
     let huge = AdmitOptions { expected_bytes: 1 << 62, ..Default::default() };
     assert_eq!(code(node.service.admit(ContentKind::Recording, &huge)), "artifact_too_large");
 }
@@ -227,7 +270,10 @@ fn concurrent_quota_reservations_do_not_overcommit() {
     let token = Uuid::new_v4().to_string();
     node.service.locations.reserve(&token, &location, 1, "test").unwrap();
     node.service.locations.reserve(&token, &location, 1, "test").unwrap();
-    assert_eq!(code(node.service.locations.reserve(&token, &location, 2, "test")), "reservation_conflict");
+    assert_eq!(
+        code(node.service.locations.reserve(&token, &location, 2, "test")),
+        "reservation_conflict"
+    );
     assert_eq!(code(node.service.locations.reserve("t", &location, -1, "test")), "invalid_size");
 }
 
@@ -237,8 +283,10 @@ fn workspace_budget_restart_and_zero_local_preflight() {
     let mut policy = node.service.get_policy().unwrap();
     policy.workspace_max_bytes = 10;
     node.service.set_policy(&policy, None).unwrap();
-    let lease =
-        node.service.workspace(ContentKind::ModelOutput, 6, &AdmitOptions::default(), None).unwrap();
+    let lease = node
+        .service
+        .workspace(ContentKind::ModelOutput, 6, &AdmitOptions::default(), None)
+        .unwrap();
     std::fs::write(lease.path.join("weights.pt"), b"123456").unwrap();
     assert_eq!(lease.check().unwrap(), 6);
     // The budget is in the database, so a restart still knows it is spent.
@@ -249,7 +297,10 @@ fn workspace_budget_restart_and_zero_local_preflight() {
     policy.default_destination = DestinationRef::node(Uuid::new_v4().to_string());
     node.service.set_policy(&policy, None).unwrap();
     let before = tree(&node.scratch.0);
-    assert!(node.service.workspace(ContentKind::ModelOutput, 1, &AdmitOptions::default(), None).is_err());
+    assert!(node
+        .service
+        .workspace(ContentKind::ModelOutput, 1, &AdmitOptions::default(), None)
+        .is_err());
     assert_eq!(tree(&node.scratch.0), before);
 }
 
@@ -277,8 +328,10 @@ fn tree(root: &Path) -> Vec<String> {
 #[test]
 fn workspace_overflow_and_failed_context_retains_recovery_state() {
     let node = Node::new("overflow");
-    let lease =
-        node.service.workspace(ContentKind::ModelOutput, 2, &AdmitOptions::default(), None).unwrap();
+    let lease = node
+        .service
+        .workspace(ContentKind::ModelOutput, 2, &AdmitOptions::default(), None)
+        .unwrap();
     let outcome = lease.run(|lease| {
         std::fs::write(lease.path.join("weights"), b"123")?;
         lease.check()
@@ -301,8 +354,10 @@ fn workspace_overflow_and_failed_context_retains_recovery_state() {
 #[test]
 fn a_link_in_a_workspace_is_refused() {
     let node = Node::new("workspace-link");
-    let lease =
-        node.service.workspace(ContentKind::ModelOutput, 100, &AdmitOptions::default(), None).unwrap();
+    let lease = node
+        .service
+        .workspace(ContentKind::ModelOutput, 100, &AdmitOptions::default(), None)
+        .unwrap();
     std::fs::create_dir(lease.path.join("nested")).unwrap();
     std::os::unix::fs::symlink("/etc/hostname", lease.path.join("nested").join("escape")).unwrap();
     assert_eq!(code(lease.check()), "unsafe_workspace");
@@ -329,7 +384,9 @@ fn restarted_workspace_cleanup_releases_only_recorded_reservation() {
     assert!(!lease.path.exists());
     assert_eq!(restarted.locations.describe(Some(&lease.location_id)).unwrap().reserved_bytes, 0);
     assert!(!restarted.release_workspace(&lease.path).unwrap());
-    let again = restarted.workspace(ContentKind::TimelapseFrame, 8, &AdmitOptions::default(), None).unwrap();
+    let again = restarted
+        .workspace(ContentKind::TimelapseFrame, 8, &AdmitOptions::default(), None)
+        .unwrap();
     again.run(|_| Ok(())).unwrap();
 }
 
@@ -347,7 +404,10 @@ fn workspace_cleanup_failure_preserves_reservation() {
     let Err(crate::Error::Storage(refusal)) = &failure else { panic!("{failure:?}") };
     assert_eq!((refusal.code, refusal.status_code), ("workspace_cleanup_failed", 503));
     assert!(!refusal.detail.contains(lease.path.to_str().unwrap()));
-    assert_eq!(node.service.locations.describe(Some(&lease.location_id)).unwrap().reserved_bytes, 8);
+    assert_eq!(
+        node.service.locations.describe(Some(&lease.location_id)).unwrap().reserved_bytes,
+        8
+    );
     assert_eq!(std::fs::read(&lease.path).unwrap(), b"frame");
     std::fs::remove_file(&lease.path).unwrap();
     assert!(node.service.release_workspace(&lease.path).unwrap());
@@ -374,7 +434,11 @@ fn workspace_cleanup_rejects_replacement_mount() {
         .service
         .catalog
         .with(|conn| {
-            Ok(conn.query_row("SELECT COALESCE(SUM(bytes),0) FROM storage_reservations", [], |r| r.get(0))?)
+            Ok(conn.query_row(
+                "SELECT COALESCE(SUM(bytes),0) FROM storage_reservations",
+                [],
+                |r| r.get(0),
+            )?)
         })
         .unwrap();
     assert_eq!(reserved, 8);
@@ -399,7 +463,10 @@ fn sibling_admissions_share_explicit_policy_snapshot() {
     changed.retention.max_age_seconds = 20;
     node.service.set_policy(&changed, None).unwrap();
     let second = with_snapshot(&snapshot, ContentKind::Annotation);
-    assert_eq!((first.policy_revision, second.policy_revision), (snapshot.revision, snapshot.revision));
+    assert_eq!(
+        (first.policy_revision, second.policy_revision),
+        (snapshot.revision, snapshot.revision)
+    );
     assert_eq!((first.workspace_max_bytes, second.workspace_max_bytes), (100, 100));
     assert_eq!((first.retention.max_age_seconds, second.retention.max_age_seconds), (10, 10));
     snapshot.retention.max_age_seconds = 30;
@@ -436,7 +503,10 @@ fn legacy_aliases_and_migration_to_new_root() {
         )
         .unwrap();
     assert!(!legacy.exists());
-    assert_eq!(std::fs::read(node.service.resolve(&moved.artifact_id).unwrap()).unwrap(), b"older picture");
+    assert_eq!(
+        std::fs::read(node.service.resolve(&moved.artifact_id).unwrap()).unwrap(),
+        b"older picture"
+    );
     let aliased = node.service.catalog.resolve_alias("media", "1", "").unwrap().unwrap();
     assert_eq!(aliased.artifact_id, artifact.artifact_id);
     assert_eq!(aliased.location_id.as_deref(), Some(other.location_id.as_str()));
@@ -469,7 +539,8 @@ fn delete_preserves_catalog_if_drive_missing_and_filters_tombstones() {
     let moved = root.with_file_name("gone");
     std::fs::rename(&root, &moved).unwrap();
     assert!(node.service.delete(&artifact.artifact_id).is_err());
-    let state = |node: &Node| node.service.catalog.get(&artifact.artifact_id).unwrap().unwrap().state;
+    let state =
+        |node: &Node| node.service.catalog.get(&artifact.artifact_id).unwrap().unwrap().state;
     assert_eq!(state(&node), ArtifactState::Committed);
     std::fs::rename(&moved, &root).unwrap();
     assert!(node.service.delete(&artifact.artifact_id).unwrap());
@@ -477,7 +548,11 @@ fn delete_preserves_catalog_if_drive_missing_and_filters_tombstones() {
     let list = |state| {
         node.service
             .catalog
-            .list(&ArtifactFilter { kind: Some(ContentKind::Snapshot), state, ..Default::default() })
+            .list(&ArtifactFilter {
+                kind: Some(ContentKind::Snapshot),
+                state,
+                ..Default::default()
+            })
             .unwrap()
     };
     assert!(list(None).is_empty());
@@ -545,7 +620,8 @@ fn catalog_pages_aliases_and_change_cursor() {
     let catalog = &node.service.catalog;
     let first = put(&node, ContentKind::Snapshot, b"first");
     let second = put(&node, ContentKind::Recording, b"second");
-    let page = |limit, offset| catalog.list(&ArtifactFilter { limit, offset, ..Default::default() });
+    let page =
+        |limit, offset| catalog.list(&ArtifactFilter { limit, offset, ..Default::default() });
     assert_eq!(page(50, 0).unwrap().len(), 2);
     assert_eq!(page(1, 1).unwrap().len(), 1);
     for (limit, offset) in [(0, 0), (1001, 0), (1, -1)] {
@@ -571,8 +647,14 @@ fn catalog_pages_aliases_and_change_cursor() {
     let variants: Vec<String> =
         catalog.aliases("media", "7").unwrap().into_iter().map(|alias| alias.variant).collect();
     assert_eq!(variants, ["file", "thumbnail"]);
-    assert_eq!(code(catalog.alias("media", "7", "x", &Uuid::new_v4().to_string())), "artifact_missing");
-    assert_eq!(code(catalog.alias(&"n".repeat(257), "7", "x", &first.artifact_id)), "invalid_alias");
+    assert_eq!(
+        code(catalog.alias("media", "7", "x", &Uuid::new_v4().to_string())),
+        "artifact_missing"
+    );
+    assert_eq!(
+        code(catalog.alias(&"n".repeat(257), "7", "x", &first.artifact_id)),
+        "invalid_alias"
+    );
     // Deleting the family deletes both, and reports it on the feed.
     assert_eq!(node.service.delete_family("media", "7").unwrap(), 2);
     assert_eq!(page(50, 0).unwrap().len(), 0);
@@ -596,7 +678,10 @@ fn frozen_admission_keeps_retention_and_workspace_limit() {
     node.service.set_policy(&policy, None).unwrap();
     let plan = node
         .service
-        .admit(ContentKind::ModelOutput, &AdmitOptions { requires_workspace: true, ..Default::default() })
+        .admit(
+            ContentKind::ModelOutput,
+            &AdmitOptions { requires_workspace: true, ..Default::default() },
+        )
         .unwrap();
     policy.retention.enabled = false;
     policy.workspace_max_bytes = 0;
@@ -608,14 +693,23 @@ fn frozen_admission_keeps_retention_and_workspace_limit() {
     std::fs::write(lease.path.join("weight.pt"), b"weights").unwrap();
     let artifact = node
         .service
-        .finalize(&lease.path.join("weight.pt"), ContentKind::ModelOutput, Some(&plan), false, &options())
+        .finalize(
+            &lease.path.join("weight.pt"),
+            ContentKind::ModelOutput,
+            Some(&plan),
+            false,
+            &options(),
+        )
         .unwrap();
     assert!(artifact.retention.enabled);
     assert_eq!(artifact.retention.max_age_seconds, 60);
     lease.release(true).unwrap();
     // The weights kept their extension under the opaque name.
     let stored = node.service.resolve(&artifact.artifact_id).unwrap();
-    assert_eq!(stored.file_name().unwrap().to_str().unwrap(), format!(".tailcam-object-{}.pt", artifact.artifact_id));
+    assert_eq!(
+        stored.file_name().unwrap().to_str().unwrap(),
+        format!(".tailcam-object-{}.pt", artifact.artifact_id)
+    );
 }
 
 #[test]
@@ -633,7 +727,10 @@ fn finalize_takes_a_plain_file_and_can_remove_it() {
     assert!(!source.exists());
     assert_eq!(artifact.size_bytes, 15);
     // A harmless requested extension wins over the kind's default.
-    assert_eq!(object_files(&node.media()), [format!(".tailcam-object-{}.json", artifact.artifact_id)]);
+    assert_eq!(
+        object_files(&node.media()),
+        [format!(".tailcam-object-{}.json", artifact.artifact_id)]
+    );
     assert_eq!(
         code(node.service.finalize(&source, ContentKind::Recording, None, false, &options)),
         "invalid_source"
@@ -662,7 +759,10 @@ fn artifact_cache_does_not_require_new_output_destination() {
         })
         .unwrap();
     assert!(!lease.path.exists());
-    assert_eq!(code(node.service.workspace_for_artifact(&Uuid::new_v4().to_string(), 7)), "artifact_missing");
+    assert_eq!(
+        code(node.service.workspace_for_artifact(&Uuid::new_v4().to_string(), 7)),
+        "artifact_missing"
+    );
 }
 
 #[test]
@@ -720,8 +820,10 @@ fn existing_artifact_retention_can_be_changed_without_rewriting_bytes() {
     let path = node.service.resolve(&artifact.artifact_id).unwrap();
     let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
     let protect = |protect| {
-        node.service
-            .set_retention(&artifact.artifact_id, &RetentionPolicy { protect, ..Default::default() })
+        node.service.set_retention(
+            &artifact.artifact_id,
+            &RetentionPolicy { protect, ..Default::default() },
+        )
     };
     assert!(protect(true).unwrap().retention.protect);
     assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), modified);
@@ -737,12 +839,19 @@ fn the_storage_role_gates_every_write() {
     let artifact = put(&node, ContentKind::Snapshot, b"kept");
     let disabled = node.restarted_with(super::storage_disabled());
     let location = node.default_location();
-    let role_disabled = |outcome: crate::Result<()>| matches!(outcome, Err(crate::Error::RoleDisabled(_)));
+    let role_disabled =
+        |outcome: crate::Result<()>| matches!(outcome, Err(crate::Error::RoleDisabled(_)));
     assert!(role_disabled(
-        disabled.register_location(node.media().to_str().unwrap(), &Registration::default()).map(drop)
+        disabled
+            .register_location(node.media().to_str().unwrap(), &Registration::default())
+            .map(drop)
     ));
-    assert!(role_disabled(disabled.update_location(&location, &LocationChange::default()).map(drop)));
-    assert!(role_disabled(disabled.put_bytes(ContentKind::Snapshot, b"x", None, &options()).map(drop)));
+    assert!(role_disabled(
+        disabled.update_location(&location, &LocationChange::default()).map(drop)
+    ));
+    assert!(role_disabled(
+        disabled.put_bytes(ContentKind::Snapshot, b"x", None, &options()).map(drop)
+    ));
     assert!(role_disabled(disabled.delete(&artifact.artifact_id).map(drop)));
     assert!(role_disabled(
         disabled.set_retention(&artifact.artifact_id, &RetentionPolicy::default()).map(drop)

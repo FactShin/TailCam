@@ -223,7 +223,11 @@ impl WorkspaceLease {
         if remove {
             std::fs::remove_dir_all(&self.path)?;
         } else if self.path.exists() && std::fs::read_dir(&self.path)?.next().is_some() {
-            return refuse("workspace_not_empty", "Retained files must keep their reservation.", 409);
+            return refuse(
+                "workspace_not_empty",
+                "Retained files must keep their reservation.",
+                409,
+            );
         }
         self.locations.release(&self.token)?;
         *self.closed.lock() = true;
@@ -285,17 +289,19 @@ impl StorageService {
         node_id: &str,
         role_check: Option<RoleCheck>,
     ) -> Result<Self> {
-        let node_id =
-            lax::py_uuid(node_id).ok_or_else(|| Error::value("node id is not a UUID"))?;
+        let node_id = lax::py_uuid(node_id).ok_or_else(|| Error::value("node id is not a UUID"))?;
         let role_check: RoleCheck = role_check.unwrap_or_else(|| Arc::new(|| Ok(())));
         let active_roles = config.read().node.roles.clone();
         let catalog = Arc::new(ArtifactCatalog::new(store, &node_id)?);
         let locations = Arc::new(LocationRegistry::new(catalog.clone()));
         let transfers = {
             let (catalog, config, node_id) = (catalog.clone(), config.clone(), node_id.clone());
-            TransferReceiver::new(catalog.clone(), locations.clone(), role_check.clone(), move || {
-                Ok(load_policy(&catalog, &config, &node_id)?.artifact_max_bytes)
-            })
+            TransferReceiver::new(
+                catalog.clone(),
+                locations.clone(),
+                role_check.clone(),
+                move || Ok(load_policy(&catalog, &config, &node_id)?.artifact_max_bytes),
+            )
         };
         Ok(Self {
             config,
@@ -564,7 +570,9 @@ impl StorageService {
         if expected_bytes > policy.artifact_max_bytes {
             return refuse("artifact_too_large", "Artifact exceeds the configured limit.", 413);
         }
-        if options.requires_workspace && (policy.zero_local_media || policy.workspace_max_bytes == 0) {
+        if options.requires_workspace
+            && (policy.zero_local_media || policy.workspace_max_bytes == 0)
+        {
             return refuse(
                 "workspace_forbidden",
                 "This execution needs local scratch; policy forbids it.",
@@ -600,14 +608,21 @@ impl StorageService {
                     }
                     self.destination(secondary, expected_bytes)?
                 }
-                _ if policy.outage_policy == OutagePolicy::LocalSpool && !policy.zero_local_media => {
+                _ if policy.outage_policy == OutagePolicy::LocalSpool
+                    && !policy.zero_local_media =>
+                {
                     if expected_bytes > policy.spool_max_bytes {
-                        return refuse("spool_full", "Artifact exceeds the local spool budget.", 507);
+                        return refuse(
+                            "spool_full",
+                            "Artifact exceeds the local spool budget.",
+                            507,
+                        );
                     }
                     let local =
                         self.destination(&DestinationRef::node(&self.node_id), expected_bytes)?;
-                    self.catalog
-                        .with(|conn| self.check_spool(conn, expected_bytes, policy.spool_max_bytes))?;
+                    self.catalog.with(|conn| {
+                        self.check_spool(conn, expected_bytes, policy.spool_max_bytes)
+                    })?;
                     spooled = true;
                     local
                 }
@@ -692,7 +707,11 @@ impl StorageService {
                 return refuse("artifact_conflict", "Artifact UUID has different content.", 409);
             }
             if existing.state == ArtifactState::Deleted {
-                return refuse("artifact_deleted", "A deleted artifact UUID cannot be reused.", 409);
+                return refuse(
+                    "artifact_deleted",
+                    "A deleted artifact UUID cannot be reused.",
+                    409,
+                );
             }
             return Ok(existing);
         }
@@ -726,7 +745,9 @@ impl StorageService {
         } else {
             Transfer::validate(&self.post_json(peer, "/api/v1/transfers", &manifest)?)?
         };
-        if transfer.artifact_id != artifact.artifact_id || transfer.size_bytes != artifact.size_bytes {
+        if transfer.artifact_id != artifact.artifact_id
+            || transfer.size_bytes != artifact.size_bytes
+        {
             return refuse("invalid_peer_response", "Peer transfer identity does not match.", 502);
         }
         if !(0..=artifact.size_bytes).contains(&transfer.offset) {
@@ -738,7 +759,8 @@ impl StorageService {
             if self.stop.is_set() {
                 return refuse("service_stopping", "Storage service is stopping.", 503);
             }
-            let wanted = (MAX_CHUNK_BYTES as i64).min(artifact.size_bytes - transfer.offset) as usize;
+            let wanted =
+                (MAX_CHUNK_BYTES as i64).min(artifact.size_bytes - transfer.offset) as usize;
             let read = read_full(stream, &mut buffer[..wanted])?;
             if read == 0 {
                 return refuse("source_changed", "Source content changed during transfer.", 409);
@@ -747,7 +769,12 @@ impl StorageService {
             let chunk_digest = sha256_hex(chunk);
             let expected = transfer.offset + read as i64;
             transfer = if local {
-                self.transfers.append(&transfer.transfer_id, transfer.offset, chunk, &chunk_digest)?
+                self.transfers.append(
+                    &transfer.transfer_id,
+                    transfer.offset,
+                    chunk,
+                    &chunk_digest,
+                )?
             } else {
                 Transfer::validate(&self.peer_json(
                     peer,
@@ -762,7 +789,11 @@ impl StorageService {
                 )?)?
             };
             if transfer.offset != expected {
-                return refuse("invalid_peer_response", "Peer acknowledged an unexpected offset.", 502);
+                return refuse(
+                    "invalid_peer_response",
+                    "Peer acknowledged an unexpected offset.",
+                    502,
+                );
             }
         }
         let committed = if local {
@@ -856,15 +887,19 @@ impl StorageService {
                     && !admission.spooled
                     && admission.destination == admission.requested_destination
                 {
-                    let fallback = match (&admission.outage_policy, &admission.secondary_destination) {
-                        (OutagePolicy::LocalSpool, _) if admission.spool_max_bytes != 0 => Some(
-                            self.destination(&DestinationRef::node(&self.node_id), artifact.size_bytes)?,
-                        ),
-                        (OutagePolicy::Secondary, Some(secondary)) => {
-                            Some(self.destination(secondary, artifact.size_bytes)?)
-                        }
-                        _ => None,
-                    };
+                    let fallback =
+                        match (&admission.outage_policy, &admission.secondary_destination) {
+                            (OutagePolicy::LocalSpool, _) if admission.spool_max_bytes != 0 => {
+                                Some(self.destination(
+                                    &DestinationRef::node(&self.node_id),
+                                    artifact.size_bytes,
+                                )?)
+                            }
+                            (OutagePolicy::Secondary, Some(secondary)) => {
+                                Some(self.destination(secondary, artifact.size_bytes)?)
+                            }
+                            _ => None,
+                        };
                     if let Some(fallback) = fallback {
                         let mut recovery = admission.clone();
                         recovery.spooled = admission.outage_policy == OutagePolicy::LocalSpool;
@@ -939,7 +974,11 @@ impl StorageService {
         options: &ArtifactOptions,
     ) -> Result<Artifact> {
         if data.len() > 64 * 1024 * 1024 {
-            return refuse("payload_too_large", "Use a file transfer for content above 64 MiB.", 413);
+            return refuse(
+                "payload_too_large",
+                "Use a file transfer for content above 64 MiB.",
+                413,
+            );
         }
         let size = data.len() as i64;
         let admission = self.plan(kind, admission, options, size)?;
@@ -1021,7 +1060,11 @@ impl StorageService {
         artifact_cache: bool,
     ) -> Result<WorkspaceLease> {
         if admission.is_none() && self.get_policy()?.zero_local_media {
-            return refuse("workspace_forbidden", "Zero-local-media policy forbids scratch files.", 409);
+            return refuse(
+                "workspace_forbidden",
+                "Zero-local-media policy forbids scratch files.",
+                409,
+            );
         }
         // Analysis and training nodes need scratch for their own outputs and
         // for artifacts they read, whether or not they also store media.
@@ -1103,7 +1146,11 @@ impl StorageService {
 
     /// Scratch for reading an existing artifact. Unlike new output, this does
     /// not need a destination to be available.
-    pub fn workspace_for_artifact(&self, artifact_id: &str, max_bytes: i64) -> Result<WorkspaceLease> {
+    pub fn workspace_for_artifact(
+        &self,
+        artifact_id: &str,
+        max_bytes: i64,
+    ) -> Result<WorkspaceLease> {
         let artifact = self.existing(artifact_id)?;
         let policy = self.get_policy()?;
         if policy.zero_local_media || policy.workspace_max_bytes == 0 {
@@ -1163,7 +1210,11 @@ impl StorageService {
         }
         if path.exists() && std::fs::remove_dir_all(path).is_err() {
             // The reservation stays: the files still occupy the space.
-            return refuse("workspace_cleanup_failed", "Workspace files could not be removed.", 503);
+            return refuse(
+                "workspace_cleanup_failed",
+                "Workspace files could not be removed.",
+                503,
+            );
         }
         self.locations.release(&token)?;
         Ok(true)
@@ -1190,7 +1241,8 @@ impl StorageService {
         };
         let root = self.locations.verify(&self.locations.get(Some(location_id))?)?;
         let path = PathBuf::from(local);
-        if fsx::is_symlink(&path) || !path.is_file() || !fsx::is_within(&fsx::resolve(&path), &root) {
+        if fsx::is_symlink(&path) || !path.is_file() || !fsx::is_within(&fsx::resolve(&path), &root)
+        {
             return refuse(
                 "artifact_missing",
                 "Artifact bytes are unavailable on their registered mount.",
@@ -1214,7 +1266,9 @@ impl StorageService {
             }
             return refuse("workspace_conflict", "Cached artifact verification failed.", 409);
         }
-        if i128::from(lease.check()?) + i128::from(artifact.size_bytes) > i128::from(lease.max_bytes) {
+        if i128::from(lease.check()?) + i128::from(artifact.size_bytes)
+            > i128::from(lease.max_bytes)
+        {
             return refuse("workspace_full", "Artifact exceeds the remaining scratch budget.", 507);
         }
         let pending = lease.path.join(format!("{name}.pending"));
@@ -1316,9 +1370,9 @@ impl StorageService {
         let mut location: Option<StorageLocation> = None;
         for candidate in self.locations.list()? {
             if fsx::is_within(&source, Path::new(&candidate.path))
-                && location.as_ref().is_none_or(|best| {
-                    candidate.path.chars().count() > best.path.chars().count()
-                })
+                && location
+                    .as_ref()
+                    .is_none_or(|best| candidate.path.chars().count() > best.path.chars().count())
             {
                 location = Some(candidate);
             }
@@ -1327,7 +1381,11 @@ impl StorageService {
             Some(location) => location,
             None => self.locations.register(
                 &path_text(source.parent().unwrap_or(Path::new("/")))?,
-                &Registration { label: "Legacy media", make_default: false, ..Registration::default() },
+                &Registration {
+                    label: "Legacy media",
+                    make_default: false,
+                    ..Registration::default()
+                },
             )?,
         };
         self.locations.verify(&location)?;
@@ -1388,7 +1446,12 @@ impl StorageService {
         remove_source: bool,
         source_location_id: Option<&str>,
     ) -> Result<Artifact> {
-        self.transfer_to(artifact_id, || destination.revalidated(), remove_source, source_location_id)
+        self.transfer_to(
+            artifact_id,
+            || destination.revalidated(),
+            remove_source,
+            source_location_id,
+        )
     }
 
     /// [`transfer_artifact`](Self::transfer_artifact) with the destination
@@ -1409,7 +1472,10 @@ impl StorageService {
         let desired = destination()?;
         let source_location_id = source_location_id.filter(|id| !id.is_empty());
         let already_committed = desired.node_id == artifact.owner_node_id
-            && desired.location_id.as_ref().is_none_or(|wanted| Some(wanted) == artifact.location_id.as_ref())
+            && desired
+                .location_id
+                .as_ref()
+                .is_none_or(|wanted| Some(wanted) == artifact.location_id.as_ref())
             && artifact.state.is_settled();
         let (target, mut result) = if already_committed {
             (
@@ -1435,12 +1501,17 @@ impl StorageService {
                 })
                 || !result.state.is_settled()
             {
-                return refuse("invalid_commit", "Owner did not confirm the requested handoff.", 502);
+                return refuse(
+                    "invalid_commit",
+                    "Owner did not confirm the requested handoff.",
+                    502,
+                );
             }
             self.catalog.save(&result, None, Some(false))?;
             return Ok(result);
         } else {
-            if source_location_id.is_some_and(|reviewed| artifact.location_id.as_deref() != Some(reviewed))
+            if source_location_id
+                .is_some_and(|reviewed| artifact.location_id.as_deref() != Some(reviewed))
             {
                 return refuse(
                     "source_changed",
@@ -1478,7 +1549,9 @@ impl StorageService {
         if remove_source {
             let removed: Vec<(String, String)> = remaining
                 .iter()
-                .filter(|(location, _)| source_location_id.is_none_or(|reviewed| location == reviewed))
+                .filter(|(location, _)| {
+                    source_location_id.is_none_or(|reviewed| location == reviewed)
+                })
                 .cloned()
                 .collect();
             if !removed.is_empty() {
@@ -1486,7 +1559,11 @@ impl StorageService {
             }
             let remaining_count = 1 + remaining.len() as i64 - removed.len() as i64;
             if remaining_count < artifact.retention.min_replicas {
-                return refuse("replicas_required", "Source copy is required by the replica policy.", 409);
+                return refuse(
+                    "replicas_required",
+                    "Source copy is required by the replica policy.",
+                    409,
+                );
             }
             for (location, path) in &removed {
                 self.remove_copy(&artifact, location, Path::new(path))?;
@@ -1529,7 +1606,8 @@ impl StorageService {
             let (size, sha256) = transfers::digest(&mut std::fs::File::open(path)?)?;
             let after = fsx::stat(path)?;
             if (size, sha256.as_str()) != (artifact.size_bytes as u64, artifact.sha256.as_str())
-                || (before.ino, before.size, before.mtime_ns) != (after.ino, after.size, after.mtime_ns)
+                || (before.ino, before.size, before.mtime_ns)
+                    != (after.ino, after.size, after.mtime_ns)
             {
                 return refuse(
                     "source_changed",
@@ -1565,7 +1643,11 @@ impl StorageService {
         Ok(())
     }
 
-    pub fn set_retention(&self, artifact_id: &str, retention: &RetentionPolicy) -> Result<Artifact> {
+    pub fn set_retention(
+        &self,
+        artifact_id: &str,
+        retention: &RetentionPolicy,
+    ) -> Result<Artifact> {
         self.check_role()?;
         let selected = retention.revalidated()?;
         self.catalog.transaction(|conn| {

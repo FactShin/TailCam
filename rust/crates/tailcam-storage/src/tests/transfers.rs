@@ -12,14 +12,15 @@ use crate::catalog::ArtifactFilter;
 use crate::error::{Error, Result};
 use crate::http::{PeerHead, PeerRequest, PeerTransport};
 use crate::models::{
-    Artifact, ArtifactState, ContentKind, DestinationRef, OutagePolicy, Transfer,
-    TransferManifest, TransferState, Validate, MAX_CHUNK_BYTES,
+    Artifact, ArtifactState, ContentKind, DestinationRef, OutagePolicy, Transfer, TransferManifest,
+    TransferState, Validate, MAX_CHUNK_BYTES,
 };
 use crate::service::{ArtifactOptions, StorageService};
 use crate::transfers::{artifact_filename, hooks, sha256_hex, TransferReceiver};
 
 fn manifest(owner: &Node, payload: &[u8]) -> TransferManifest {
-    let destination = json!({"node_id": owner.service.node_id, "location_id": owner.default_location()});
+    let destination =
+        json!({"node_id": owner.service.node_id, "location_id": owner.default_location()});
     TransferManifest::validate(&json!({
         "artifact": {
             "artifact_id": Uuid::new_v4().to_string(),
@@ -38,7 +39,12 @@ fn manifest(owner: &Node, payload: &[u8]) -> TransferManifest {
     .unwrap()
 }
 
-fn append(receiver: &TransferReceiver, transfer: &Transfer, offset: i64, data: &[u8]) -> Result<Transfer> {
+fn append(
+    receiver: &TransferReceiver,
+    transfer: &Transfer,
+    offset: i64,
+    data: &[u8],
+) -> Result<Transfer> {
     receiver.append(&transfer.transfer_id, offset, data, &sha256_hex(data))
 }
 
@@ -241,7 +247,8 @@ fn recovery_refuses_a_final_file_with_the_wrong_bytes() {
     hooks::fail_after_rename(true);
     let _ = transfers.commit(&transfer.transfer_id);
     hooks::fail_after_rename(false);
-    std::fs::write(owner.media().join(artifact_filename(&declaration.artifact)), b"tampered").unwrap();
+    std::fs::write(owner.media().join(artifact_filename(&declaration.artifact)), b"tampered")
+        .unwrap();
     assert_eq!(code(transfers.commit(&transfer.transfer_id)), "checksum_mismatch");
     assert_eq!(listed(&owner.service), 0);
     // And with no file at all, the declared bytes are simply missing.
@@ -434,7 +441,10 @@ fn source_retries_same_artifact_id_without_duplicate_owner_files() {
     transport.fail_chunk.store(false, Ordering::Relaxed);
     let result = retry().unwrap();
     assert_eq!(retry().unwrap(), result);
-    assert_eq!(owner.service.transfers.list(50, 0).unwrap()[0].transfer_id, first_transfer.transfer_id);
+    assert_eq!(
+        owner.service.transfers.list(50, 0).unwrap()[0].transfer_id,
+        first_transfer.transfer_id
+    );
     assert_eq!(listed(&owner.service), 1);
     // The same id with other bytes is a different artifact, and refused.
     let other = source.service.put_bytes(ContentKind::Snapshot, b"other", None, &options);
@@ -458,7 +468,8 @@ fn spools_if_owner_disconnects_after_admission() {
 
 #[test]
 fn secondary_owner_handoff_updates_both_catalogs() {
-    let (source, primary, secondary) = (Node::new("source"), Node::new("primary"), Node::new("secondary"));
+    let (source, primary, secondary) =
+        (Node::new("source"), Node::new("primary"), Node::new("secondary"));
     attach(&source.service, &secondary.service);
     let mut policy = source.service.get_policy().unwrap();
     policy.default_destination = DestinationRef::node(primary.service.node_id.clone());
@@ -497,12 +508,14 @@ fn a_replaced_source_file_is_never_cleaned_up() {
     assert_eq!(std::fs::read(&old_path).unwrap(), b"replacement user data");
     assert_eq!(listed(&owner.service), 0);
     std::fs::write(&old_path, b"original bytes").unwrap();
-    let result = source.service.transfer_artifact(&artifact.artifact_id, &target, true, None).unwrap();
+    let result =
+        source.service.transfer_artifact(&artifact.artifact_id, &target, true, None).unwrap();
     assert_eq!(result.artifact_id, artifact.artifact_id);
     assert!(!old_path.exists());
     assert_eq!(owner.service.transfers.list(50, 0).unwrap().len(), 1);
     // Asking again for what is already so is not a second transfer.
-    let again = source.service.transfer_artifact(&artifact.artifact_id, &target, true, None).unwrap();
+    let again =
+        source.service.transfer_artifact(&artifact.artifact_id, &target, true, None).unwrap();
     assert_eq!(again.owner_node_id, owner.service.node_id);
     assert_eq!(owner.service.transfers.list(50, 0).unwrap().len(), 1);
 }
@@ -516,14 +529,23 @@ fn a_copy_keeps_the_source_as_a_replica() {
         .service
         .register_location(
             node.scratch.path("second").to_str().unwrap(),
-            &crate::locations::Registration { create: true, make_default: false, ..Default::default() },
+            &crate::locations::Registration {
+                create: true,
+                make_default: false,
+                ..Default::default()
+            },
         )
         .unwrap();
-    let target = DestinationRef::new(node.service.node_id.clone(), Some(second.location_id.clone()));
-    let copied = node.service.transfer_artifact(&artifact.artifact_id, &target, false, None).unwrap();
+    let target =
+        DestinationRef::new(node.service.node_id.clone(), Some(second.location_id.clone()));
+    let copied =
+        node.service.transfer_artifact(&artifact.artifact_id, &target, false, None).unwrap();
     assert_eq!(copied.state, ArtifactState::Replicated);
     assert_eq!(copied.location_id.as_deref(), Some(second.location_id.as_str()));
-    assert_eq!(copied.replicas, [DestinationRef::new(node.service.node_id.clone(), Some(first.clone()))]);
+    assert_eq!(
+        copied.replicas,
+        [DestinationRef::new(node.service.node_id.clone(), Some(first.clone()))]
+    );
     assert_eq!(object_files(&node.media()).len(), 1);
     assert_eq!(read(&node.service, &copied), b"two places");
     // A policy of two copies keeps the sources even when a move is asked for.
@@ -534,7 +556,11 @@ fn a_copy_keeps_the_source_as_a_replica() {
         .service
         .register_location(
             node.scratch.path("third").to_str().unwrap(),
-            &crate::locations::Registration { create: true, make_default: false, ..Default::default() },
+            &crate::locations::Registration {
+                create: true,
+                make_default: false,
+                ..Default::default()
+            },
         )
         .unwrap();
     let onward = DestinationRef::new(node.service.node_id.clone(), Some(third.location_id.clone()));
@@ -557,11 +583,22 @@ fn transfer_listing_has_common_public_shape() {
     spool_policy(&source, &owner, 10);
     put(&source, b"bytes").unwrap();
     let records = source.service.list_transfers(50, 0).unwrap();
-    let directions: Vec<&str> = records.iter().map(|item| item["direction"].as_str().unwrap()).collect();
+    let directions: Vec<&str> =
+        records.iter().map(|item| item["direction"].as_str().unwrap()).collect();
     assert!(directions.contains(&"receiver") && directions.contains(&"outbound"));
     let keys = [
-        "transfer_id", "artifact_id", "location_id", "offset", "size_bytes", "state", "created_at",
-        "updated_at", "error_code", "direction", "requested_destination", "actual_owner_node_id",
+        "transfer_id",
+        "artifact_id",
+        "location_id",
+        "offset",
+        "size_bytes",
+        "state",
+        "created_at",
+        "updated_at",
+        "error_code",
+        "direction",
+        "requested_destination",
+        "actual_owner_node_id",
     ];
     for item in &records {
         let item = item.as_object().unwrap();
@@ -614,8 +651,19 @@ fn expired_spool_stops_retrying_and_explicit_deletion_frees_budget() {
     assert_eq!(
         job.keys().map(String::as_str).collect::<Vec<_>>(),
         [
-            "id", "artifact_id", "destination", "state", "created_at", "updated_at", "attempts",
-            "error_code", "spooled", "spool_token", "source_cleanup", "expires_at", "next_attempt",
+            "id",
+            "artifact_id",
+            "destination",
+            "state",
+            "created_at",
+            "updated_at",
+            "attempts",
+            "error_code",
+            "spooled",
+            "spool_token",
+            "source_cleanup",
+            "expires_at",
+            "next_attempt",
             "source_location_id",
         ]
     );
@@ -637,7 +685,10 @@ fn expired_spool_stops_retrying_and_explicit_deletion_frees_budget() {
     let state = |id: &str| source.service.catalog.get(id).unwrap().unwrap().state;
     assert_eq!(state(&artifact.artifact_id), ArtifactState::Failed);
     let (_, job) = outbound_job(&source.service);
-    assert_eq!((&job["state"], &job["error_code"], &job["attempts"]), (&json!("failed"), &json!("spool_expired"), &json!(1)));
+    assert_eq!(
+        (&job["state"], &job["error_code"], &job["attempts"]),
+        (&json!("failed"), &json!("spool_expired"), &json!(1))
+    );
     // An expired job is left alone by later passes, but can be asked for by id.
     assert_eq!(source.service.retry_pending(None, 10).unwrap(), 0);
     assert_eq!(outbound_job(&source.service).1["attempts"], json!(1));

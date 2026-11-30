@@ -18,7 +18,9 @@ use tailcam_core::pyjson;
 use uuid::Uuid;
 
 use crate::error::{refuse, Error, Result, StorageError};
-use crate::models::{Admission, Artifact, ArtifactState, Contract, DestinationRef, Transfer, Validate};
+use crate::models::{
+    Admission, Artifact, ArtifactState, Contract, DestinationRef, Transfer, Validate,
+};
 use crate::service::StorageService;
 
 type Job = Map<String, Value>;
@@ -103,9 +105,11 @@ impl StorageService {
     /// An artifact was deleted: stop delivering it and free its spool budget.
     pub(crate) fn cancel_delivery_on(&self, conn: &Connection, artifact_id: &str) -> Result<()> {
         let outbound: Option<String> = conn
-            .query_row("SELECT data FROM storage_outbound WHERE artifact_id=?1", [artifact_id], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT data FROM storage_outbound WHERE artifact_id=?1",
+                [artifact_id],
+                |row| row.get(0),
+            )
             .optional()?;
         let Some(outbound) = outbound else { return Ok(()) };
         let mut job = parse(&outbound)?;
@@ -115,7 +119,9 @@ impl StorageService {
             "UPDATE storage_outbound SET data=?1 WHERE artifact_id=?2",
             params![pyjson::dumps(&job), artifact_id],
         )?;
-        if let Some(token) = job.get("spool_token").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+        if let Some(token) =
+            job.get("spool_token").and_then(Value::as_str).filter(|t| !t.is_empty())
+        {
             self.locations.release_on(conn, token)?;
         }
         Ok(())
@@ -227,7 +233,8 @@ impl StorageService {
                 Ok(()) => {
                     job.insert("state".to_string(), "replicated".into());
                     job.insert("error_code".to_string(), Value::Null);
-                    let token = job.get("spool_token").and_then(Value::as_str).filter(|t| !t.is_empty());
+                    let token =
+                        job.get("spool_token").and_then(Value::as_str).filter(|t| !t.is_empty());
                     if let Some(token) = token {
                         self.locations.release(token)?;
                     }
@@ -238,7 +245,10 @@ impl StorageService {
                 // fault in this node and is not.
                 Err(err @ (Error::Storage(_) | Error::RoleDisabled(_))) => {
                     job.insert("state".to_string(), "failed".into());
-                    job.insert("error_code".to_string(), err.code().unwrap_or("role_disabled").into());
+                    job.insert(
+                        "error_code".to_string(),
+                        err.code().unwrap_or("role_disabled").into(),
+                    );
                     let mut current = self.catalog.get(&artifact.artifact_id)?.unwrap_or(artifact);
                     if spooled && current.owner_node_id == self.node_id {
                         current.state = ArtifactState::Failed;

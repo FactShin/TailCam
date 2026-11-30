@@ -36,8 +36,8 @@ use tailcam_storage::models::requests::{
     MigrationStart, PolicyUpdate,
 };
 use tailcam_storage::models::{
-    Artifact, ArtifactState, ContentKind, RetentionPolicy, TransferManifest, Validate, MAX_CHUNK_BYTES,
-    MAX_INTEGER,
+    Artifact, ArtifactState, ContentKind, RetentionPolicy, TransferManifest, Validate,
+    MAX_CHUNK_BYTES, MAX_INTEGER,
 };
 use tailcam_storage::{
     AdmitOptions, ApprovedPeer, LocationChange, MigrationService, PeerRegistry, Registration,
@@ -46,7 +46,7 @@ use tailcam_storage::{
 use tailcam_store::{NewAudit, Store};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use crate::api::{bytes as reply_bytes, json as reply, ok, ApiError, HandlerResult, Req, Response};
+use crate::api::{json as reply, ok, ApiError, HandlerResult, Req, Response};
 use crate::context::{AppContext, StartError};
 use crate::principal::{self, Principal, Role};
 use crate::validate::{int, text, Fields, Loc, Problem, Problems};
@@ -72,8 +72,9 @@ impl From<tailcam_storage::Error> for ApiError {
 
 /// The request body, refused if it is larger than the protocol allows.
 fn bounded_body(req: &Req, maximum: usize) -> Result<&[u8], ApiError> {
-    let too_large =
-        || ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request exceeds the storage protocol limit");
+    let too_large = || {
+        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "Request exceeds the storage protocol limit")
+    };
     if let Some(length) = req.header("content-length") {
         match length.trim().parse::<u64>() {
             Ok(length) if length <= maximum as u64 => {}
@@ -281,9 +282,9 @@ pub fn preview_admission(ctx: &AppContext, req: &Req) -> HandlerResult {
             body["detail"] = "Destination is available".into();
             Ok(reply(&body))
         }
-        Err(tailcam_storage::Error::Storage(refusal)) => Ok(reply(
-            &json!({ "allowed": false, "code": refusal.code, "detail": refusal.detail }),
-        )),
+        Err(tailcam_storage::Error::Storage(refusal)) => {
+            Ok(reply(&json!({ "allowed": false, "code": refusal.code, "detail": refusal.detail })))
+        }
         Err(other) => Err(other.into()),
     }
 }
@@ -413,7 +414,9 @@ pub fn transfer_artifact(ctx: &AppContext, req: &Req) -> HandlerResult {
     // prevents stale ownership metadata from creating recursive peer calls.
     let item = ctx.storage_service.catalog.get(&artifact_id)?;
     if item.is_none_or(|item| item.owner_node_id != ctx.node_id) {
-        return Err(ApiError::conflict("Transfer must be requested from the current artifact owner"));
+        return Err(ApiError::conflict(
+            "Transfer must be requested from the current artifact owner",
+        ));
     }
     Ok(reply(&ctx.storage_service.transfer_artifact(
         &artifact_id,
@@ -570,12 +573,17 @@ pub async fn artifact_response(ctx: Arc<AppContext>, item: Artifact, req: &Req) 
     }
     // Only types a browser renders safely are shown in place; anything else
     // is a download with a neutral type, whatever the artifact claims to be.
-    let inline = matches!(item.mime_type.as_str(), "image/jpeg" | "image/png" | "image/webp" | "video/mp4");
-    let media_type = if inline { item.mime_type.clone() } else { "application/octet-stream".to_string() };
+    let inline =
+        matches!(item.mime_type.as_str(), "image/jpeg" | "image/png" | "image/webp" | "video/mp4");
+    let media_type =
+        if inline { item.mime_type.clone() } else { "application/octet-stream".to_string() };
     let mut headers = vec![
         (HeaderName::from_static("x-content-type-options"), HeaderValue::from_static("nosniff")),
         (CACHE_CONTROL, HeaderValue::from_static("no-store")),
-        (CONTENT_DISPOSITION, HeaderValue::from_static(if inline { "inline" } else { "attachment" })),
+        (
+            CONTENT_DISPOSITION,
+            HeaderValue::from_static(if inline { "inline" } else { "attachment" }),
+        ),
     ];
 
     let hop = req.header("x-tailcam-artifact-hop").is_some_and(|hop| !hop.is_empty());
@@ -584,7 +592,9 @@ pub async fn artifact_response(ctx: Arc<AppContext>, item: Artifact, req: &Req) 
         match lookup.storage_service.resolve(&wanted.artifact_id) {
             Ok(path) => return Ok(Source::Local(path)),
             // This node should have the bytes and does not: say why.
-            Err(tailcam_storage::Error::Storage(refusal)) if wanted.owner_node_id == lookup.node_id => {
+            Err(tailcam_storage::Error::Storage(refusal))
+                if wanted.owner_node_id == lookup.node_id =>
+            {
                 return Err(tailcam_storage::Error::Storage(refusal).into());
             }
             Err(tailcam_storage::Error::Storage(_)) => {}
@@ -594,7 +604,9 @@ pub async fn artifact_response(ctx: Arc<AppContext>, item: Artifact, req: &Req) 
         // two nodes each believe the other owns the artifact, the request
         // would circle between them.
         if hop {
-            return Err(ApiError::conflict("Artifact ownership changed; refresh its catalog entry"));
+            return Err(ApiError::conflict(
+                "Artifact ownership changed; refresh its catalog entry",
+            ));
         }
         match lookup.storage_peers.resolve(&wanted.owner_node_id)? {
             Some(base) => Ok(Source::Peer(base)),
@@ -655,7 +667,10 @@ pub async fn artifact_response(ctx: Arc<AppContext>, item: Artifact, req: &Req) 
         return Err(failed());
     }
     let header = |name: &str| {
-        upstream.headers().get(name).map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
+        upstream
+            .headers()
+            .get(name)
+            .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
     };
     if header("content-encoding").is_some_and(|encoding| encoding != "identity") {
         return Err(failed());
@@ -693,27 +708,30 @@ pub async fn artifact_response(ctx: Arc<AppContext>, item: Artifact, req: &Req) 
     // Relay the bytes as they arrive, and stop the response short if the
     // owner sends more or fewer than it declared.
     let expected = expected as u64;
-    let body = stream::unfold((upstream, 0u64, false), move |(mut upstream, received, done)| async move {
-        if done {
-            return None;
-        }
-        match upstream.chunk().await {
-            Ok(Some(part)) => {
-                let received = received + part.len() as u64;
-                if received > expected {
-                    let error = std::io::Error::other("Artifact response exceeded its declared length");
-                    return Some((Err(error), (upstream, received, true)));
+    let body =
+        stream::unfold((upstream, 0u64, false), move |(mut upstream, received, done)| async move {
+            if done {
+                return None;
+            }
+            match upstream.chunk().await {
+                Ok(Some(part)) => {
+                    let received = received + part.len() as u64;
+                    if received > expected {
+                        let error =
+                            std::io::Error::other("Artifact response exceeded its declared length");
+                        return Some((Err(error), (upstream, received, true)));
+                    }
+                    Some((Ok(part), (upstream, received, false)))
                 }
-                Some((Ok(part), (upstream, received, false)))
+                Ok(None) if received == expected => None,
+                Ok(None) => {
+                    let error =
+                        std::io::Error::other("Artifact response ended before its declared length");
+                    Some((Err(error), (upstream, received, true)))
+                }
+                Err(error) => Some((Err(std::io::Error::other(error)), (upstream, received, true))),
             }
-            Ok(None) if received == expected => None,
-            Ok(None) => {
-                let error = std::io::Error::other("Artifact response ended before its declared length");
-                Some((Err(error), (upstream, received, true)))
-            }
-            Err(error) => Some((Err(std::io::Error::other(error)), (upstream, received, true))),
-        }
-    });
+        });
     Ok(respond(
         StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
         &media_type,
@@ -792,7 +810,11 @@ fn python_int(text: &str) -> Option<i128> {
         Some(rest) => (true, rest),
         None => (false, text.strip_prefix('+').unwrap_or(text)),
     };
-    if digits.is_empty() || digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
+    if digits.is_empty()
+        || digits.starts_with('_')
+        || digits.ends_with('_')
+        || digits.contains("__")
+    {
         return None;
     }
     let cleaned: String = digits.chars().filter(|c| *c != '_').collect();
@@ -945,10 +967,16 @@ async fn file_response(
         },
         _ => Vec::new(),
     };
-    let spans: Vec<(u64, u64)> = ranges.iter().map(|(start, end)| (*start as u64, *end as u64)).collect();
+    let spans: Vec<(u64, u64)> =
+        ranges.iter().map(|(start, end)| (*start as u64, *end as u64)).collect();
 
     let (status, content_type, length, segments) = match spans.as_slice() {
-        [] => (StatusCode::OK, media_type.to_string(), size, vec![Segment::File { start: 0, end: size }]),
+        [] => (
+            StatusCode::OK,
+            media_type.to_string(),
+            size,
+            vec![Segment::File { start: 0, end: size }],
+        ),
         [(start, end)] => {
             headers.push((CONTENT_RANGE, header(&format!("bytes {start}-{}/{size}", end - 1))?));
             (
@@ -1003,36 +1031,33 @@ fn file_stream(
     let segments = segments.into_iter().collect::<std::collections::VecDeque<_>>();
     stream::unfold((file, segments, None::<u64>), |(mut file, mut segments, position)| async move {
         loop {
-            match segments.front_mut()? {
+            match segments.pop_front()? {
                 Segment::Bytes(bytes) => {
-                    let bytes = std::mem::take(bytes);
-                    segments.pop_front();
                     return Some((Ok(Bytes::from(bytes)), (file, segments, position)));
                 }
-                Segment::File { start, end } if start >= end => {
-                    segments.pop_front();
-                }
+                Segment::File { start, end } if start >= end => {}
                 Segment::File { start, end } => {
-                    if position != Some(*start) {
-                        if let Err(error) = file.seek(std::io::SeekFrom::Start(*start)).await {
+                    if position != Some(start) {
+                        if let Err(error) = file.seek(std::io::SeekFrom::Start(start)).await {
                             segments.clear();
                             return Some((Err(error), (file, segments, None)));
                         }
                     }
-                    let mut buffer = vec![0u8; (*end - *start).min(CHUNK) as usize];
+                    let mut buffer = vec![0u8; (end - start).min(CHUNK) as usize];
                     return match file.read(&mut buffer).await {
                         // The file is shorter than it was when its length was
                         // declared: end the response rather than pad it.
                         Ok(0) => {
                             segments.clear();
-                            let error = std::io::Error::other("artifact file is shorter than expected");
+                            let error =
+                                std::io::Error::other("artifact file is shorter than expected");
                             Some((Err(error), (file, segments, None)))
                         }
                         Ok(read) => {
                             buffer.truncate(read);
-                            *start += read as u64;
-                            let position = Some(*start);
-                            Some((Ok(Bytes::from(buffer)), (file, segments, position)))
+                            let start = start + read as u64;
+                            segments.push_front(Segment::File { start, end });
+                            Some((Ok(Bytes::from(buffer)), (file, segments, Some(start))))
                         }
                         Err(error) => {
                             segments.clear();
@@ -1090,7 +1115,9 @@ pub struct StorageServices {
 
 fn start_error(err: tailcam_storage::Error) -> StartError {
     match err {
-        tailcam_storage::Error::Sqlite(err) => StartError::Store(tailcam_store::StoreError::Sqlite(err)),
+        tailcam_storage::Error::Sqlite(err) => {
+            StartError::Store(tailcam_store::StoreError::Sqlite(err))
+        }
         tailcam_storage::Error::Io(err) => StartError::Io(err),
         other => StartError::Io(std::io::Error::other(other.to_string())),
     }
@@ -1106,15 +1133,19 @@ pub fn build(
     candidates: cluster::Candidates,
     local_host: &str,
 ) -> Result<StorageServices, StartError> {
-    let role_check: tailcam_storage::RoleCheck = Arc::new(move || {
-        if has_storage_role {
-            Ok(())
-        } else {
-            Err(RoleDisabledError::new("storage"))
-        }
-    });
+    let role_check: tailcam_storage::RoleCheck =
+        Arc::new(
+            move || {
+                if has_storage_role {
+                    Ok(())
+                } else {
+                    Err(RoleDisabledError::new("storage"))
+                }
+            },
+        );
     let service = Arc::new(
-        StorageService::new(config.clone(), store, node_id, Some(role_check)).map_err(start_error)?,
+        StorageService::new(config.clone(), store, node_id, Some(role_check))
+            .map_err(start_error)?,
     );
     let peers = Arc::new(StoragePeerDirectory::new(
         service.clone(),
@@ -1130,7 +1161,9 @@ pub fn build(
     // being a cycle.
     let resolver: tailcam_storage::ResolvePeer = {
         let peers = Arc::downgrade(&peers);
-        Arc::new(move |node_id: &str| peers.upgrade().and_then(|peers| peers.resolve(node_id).ok()?))
+        Arc::new(move |node_id: &str| {
+            peers.upgrade().and_then(|peers| peers.resolve(node_id).ok()?)
+        })
     };
     service.set_resolve_peer(resolver.clone());
     let migration =
@@ -1138,37 +1171,21 @@ pub fn build(
     Ok(StorageServices { service, peers, migration })
 }
 
-/// What storage does when the node starts: enforce retention once, then start
-/// the worker that delivers queued content.
+/// Start the worker that delivers queued content to its destination.
+/// Retention is enforced by the monitor's first pass, which runs alongside.
 ///
-/// Hook points for the producers that are not ported yet (recorder,
-/// snapshots, timelapse, training): each publishes through
-/// `ctx.storage_service` (`admit`, then `put_bytes` or `finalize`) whenever
-/// `ctx.storage_service.enabled()` is true, and the older media routes
-/// resolve a legacy id with `catalog.resolve_alias` and answer through
-/// [`artifact_response`] before falling back to the old path.
+/// TODO(producers): with unified storage on, 1.10 also places recordings,
+/// snapshots, timelapses and delegated captures through this service, and
+/// this build does not yet: `tailcam-media` still writes them to the media
+/// folder. Each takes a plan from `admit` before it starts, stores with
+/// `put_bytes` or, for an encoder's output, `workspace` then `finalize`,
+/// and names the result with `catalog.alias` (`media`/`timelapse`, the row
+/// id, `file`/`thumbnail`/`video`/`smooth`/`frame/NNNNNN`). The older media
+/// URLs, deleting a gallery item, retention and motion thumbnails already
+/// go through the catalog.
 pub fn startup(ctx: &AppContext) {
-    prune(ctx);
     if let Err(err) = ctx.storage_service.start(5.0) {
         tracing::warn!("could not start storage delivery: {err}");
-    }
-}
-
-/// Expire artifacts whose retention says so. Opt-in twice over: unified
-/// storage must be enabled, and the artifact's own retention must be.
-///
-/// TODO(monitor loop): the Python node repeats this every five minutes from
-/// its monitor loop (`web/context.py`, `_prune_media`), alongside the legacy
-/// gallery prune. Call it from there when that loop is ported.
-pub fn prune(ctx: &AppContext) {
-    match ctx.storage_service.enabled() {
-        Ok(true) if ctx.has_role("storage") => {
-            if let Err(err) = ctx.storage_service.prune(None, 100) {
-                tracing::debug!("storage retention pass failed: {err}");
-            }
-        }
-        Ok(_) => {}
-        Err(err) => tracing::debug!("could not read the storage policy: {err}"),
     }
 }
 
@@ -1192,8 +1209,14 @@ mod tests {
         assert_eq!(spans("bytes=6-7, 0-2, 2-4", 10), Some(vec![(0, 5), (6, 8)]));
         // Parts that are not ranges are skipped as long as one is left.
         assert_eq!(spans("bytes=x-y, 1-2, -, 5", 10), Some(vec![(1, 3)]));
-        assert!(matches!(parse_ranges("bytes", 10), Err(RangeError::Malformed("Malformed range header."))));
-        assert!(matches!(parse_ranges("items=0-1", 10), Err(RangeError::Malformed("Only support bytes range"))));
+        assert!(matches!(
+            parse_ranges("bytes", 10),
+            Err(RangeError::Malformed("Malformed range header."))
+        ));
+        assert!(matches!(
+            parse_ranges("items=0-1", 10),
+            Err(RangeError::Malformed("Only support bytes range"))
+        ));
         assert!(matches!(
             parse_ranges("bytes=", 10),
             Err(RangeError::Malformed("Range header: range must be requested"))
@@ -1214,7 +1237,15 @@ mod tests {
         assert_eq!(single_range("bytes=0-1"), Some(("0", "1")));
         assert_eq!(single_range("bytes=5-"), Some(("5", "")));
         assert_eq!(single_range("bytes=-5"), Some(("", "5")));
-        for bad in ["bytes=-", "bytes=0-1,2-3", "bytes= 0-1", "Bytes=0-1", "bytes=a-b", "0-1", "bytes=0-1-2"] {
+        for bad in [
+            "bytes=-",
+            "bytes=0-1,2-3",
+            "bytes= 0-1",
+            "Bytes=0-1",
+            "bytes=a-b",
+            "0-1",
+            "bytes=0-1-2",
+        ] {
             assert_eq!(single_range(bad), None, "{bad}");
         }
         assert_eq!(parse_content_range("bytes 0-1/5"), Some((0, 1, 5)));
@@ -1237,8 +1268,10 @@ mod tests {
     #[test]
     fn invalid_ids_are_reported_as_pydantic_reports_them() {
         let problems = Problems::new();
-        assert_eq!(uuid_value("3FD954C3-536F-4088-BE66-55E81216F16B", "path", "artifact_id", &problems),
-                   "3fd954c3-536f-4088-be66-55e81216f16b");
+        assert_eq!(
+            uuid_value("3FD954C3-536F-4088-BE66-55E81216F16B", "path", "artifact_id", &problems),
+            "3fd954c3-536f-4088-be66-55e81216f16b"
+        );
         assert!(problems.finish().is_ok());
         uuid_value("nope", "path", "artifact_id", &problems);
         let Err(ApiError::Validation(list)) = problems.finish() else { panic!() };
