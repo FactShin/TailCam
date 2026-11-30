@@ -9,9 +9,8 @@ license.workspace = true
 [dependencies]
 tailcam-core.workspace = true
 parking_lot.workspace = true
-# Declared here rather than through the workspace table: an alert with a
-# thumbnail is a multipart upload, and nothing in this crate streams a body.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "multipart"] }
+# An alert with a thumbnail is a multipart upload.
+reqwest = { workspace = true, features = ["multipart"] }
 # No default features: they add a second TLS crypto backend (aws-lc). The
 # broker connection uses the rustls + ring stack reqwest already brings.
 rumqttc = { version = "0.25", default-features = false, features = ["use-rustls-no-provider"] }

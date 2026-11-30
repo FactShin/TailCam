@@ -27,6 +27,7 @@ base64 = "0.22"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 clap = { version = "4", features = ["derive"] }
+flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http = "1"
 http-body-util = "0.1"
@@ -37,12 +38,17 @@ parking_lot = "0.12"
 percent-encoding = "2"
 rand = "0.9"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "stream"] }
+# Both sets of trusted roots: the bundled ones, so a machine with no
+# certificate store still works, and the system's own (including
+# SSL_CERT_FILE), so a network that inspects TLS with its own authority does
+# too. 1.x honoured the system store through Python.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "rustls-tls-native-roots", "json", "stream"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 rust-embed = { version = "8", features = ["debug-embed"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "process", "fs", "io-util"] }
 toml = { version = "0.8", features = ["preserve_order"] }

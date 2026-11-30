@@ -29,6 +29,7 @@ mod setup;
 mod status;
 mod tailscale_cmd;
 mod term;
+mod update_cmd;
 
 #[derive(Parser)]
 #[command(
@@ -204,7 +205,7 @@ fn main() -> ExitCode {
         Some(Command::Doctor) => finish(doctor::command()),
         Some(Command::Cameras) => finish(status::cameras_command()),
         Some(Command::Config(args)) => config_cmd::command(args),
-        Some(Command::Update { .. }) => unavailable("update"),
+        Some(Command::Update { check }) => finish(update_cmd::command(check)),
         Some(Command::InstallService) => service::install_command(),
         Some(Command::UninstallService) => service::uninstall_command(),
         Some(Command::Start) => service::start_command(),

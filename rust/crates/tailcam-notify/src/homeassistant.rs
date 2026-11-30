@@ -1210,6 +1210,7 @@ mod tests {
         node.config.lock().mqtt_username = "ha".to_string();
         node.publisher.start();
         let packets = broker.wait("the refused attempt", |log| !log.is_empty());
+        let first_attempt = Instant::now();
         let Packet::Connect(connect) = &packets[0] else {
             panic!("expected CONNECT first, got {:?}", packets[0]);
         };
@@ -1221,11 +1222,14 @@ mod tests {
         assert_eq!(broker.seen().len(), 1, "nothing is published on a refused connection");
 
         // The password is fixed on the broker; the next attempt (a second
-        // after the first) goes through and everything is announced.
-        let refused = Instant::now();
+        // after the first) goes through and everything is announced. The
+        // wait is measured from the first attempt, with room for a slow
+        // machine to have noticed that attempt late: the point is that the
+        // retry is not immediate.
         broker.refusing.store(false, Ordering::SeqCst);
         let packets = broker.wait("the announcement", |log| publishes(log).len() >= 4);
-        assert!(refused.elapsed() >= Duration::from_millis(700), "{:?}", refused.elapsed());
+        let waited = first_attempt.elapsed();
+        assert!(waited >= Duration::from_millis(500), "{waited:?}");
         assert!(node.publisher.connected());
         assert_eq!(packets.iter().filter(|p| matches!(p, Packet::Connect(_))).count(), 2);
         assert_eq!(publishes(&packets)[0], sent("tailcam/availability", "online", 1, true));

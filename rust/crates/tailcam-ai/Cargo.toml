@@ -12,7 +12,7 @@ tailcam-imaging.workspace = true
 tailcam-store.workspace = true
 base64.workspace = true
 parking_lot.workspace = true
-reqwest = { workspace = true, features = ["blocking"] }
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
