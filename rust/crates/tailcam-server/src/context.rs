@@ -50,6 +50,9 @@ pub struct AppContext {
     pub remote_feeds: RemoteFeedRegistry,
     /// The async runtime, for blocking code that has to make a network call.
     pub runtime: tokio::runtime::Handle,
+    /// The server's own request handling, once `App::new` has installed it:
+    /// how the MCP tools call this node's API from inside the process.
+    pub dispatch: OnceLock<crate::loopback::Dispatch>,
     /// The roles this process was started with, in canonical order. Changing
     /// `[node] roles` takes a restart; these never change while running.
     active_roles: Vec<String>,
@@ -181,6 +184,7 @@ impl AppContext {
             timelapse,
             remote_feeds,
             runtime,
+            dispatch: OnceLock::new(),
             active_roles,
             local_host,
             tailscale,

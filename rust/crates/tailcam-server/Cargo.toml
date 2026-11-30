@@ -12,6 +12,7 @@ tailcam-capture.workspace = true
 tailcam-core.workspace = true
 tailcam-fleet.workspace = true
 tailcam-imaging.workspace = true
+tailcam-mcp.workspace = true
 tailcam-media.workspace = true
 tailcam-notify.workspace = true
 tailcam-storage.workspace = true

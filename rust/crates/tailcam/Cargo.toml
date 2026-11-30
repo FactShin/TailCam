@@ -23,6 +23,7 @@ path = "src/bin/tailcamw.rs"
 tailcam-capture.workspace = true
 tailcam-core.workspace = true
 tailcam-fleet.workspace = true
+tailcam-mcp.workspace = true
 tailcam-media.workspace = true
 tailcam-server.workspace = true
 tailcam-store.workspace = true

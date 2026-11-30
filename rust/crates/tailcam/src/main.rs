@@ -19,6 +19,7 @@ mod doctor;
 mod fleet;
 mod homekit;
 mod logging;
+mod mcp_cmd;
 mod migrate;
 mod plugins_cmd;
 mod probe;
@@ -220,7 +221,7 @@ fn main() -> ExitCode {
         }
         Some(Command::Homekit) => finish(homekit::command()),
         Some(Command::Tailscale(command)) => finish(tailscale_cmd::command(command)),
-        Some(Command::Mcp(_)) => unavailable("mcp"),
+        Some(Command::Mcp(McpCommand::Stdio)) => finish(mcp_cmd::stdio_command()),
         Some(Command::App(_)) => unavailable("app"),
         Some(Command::ServiceReadiness(args)) => service::readiness::command(args),
         None => ExitCode::from(2),
