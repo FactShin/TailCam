@@ -15,6 +15,7 @@ use crate::logging::Verbosity;
 use crate::term::finish;
 
 mod addon_cmd;
+mod app_cmd;
 mod config_cmd;
 mod doctor;
 mod fleet;
@@ -146,15 +147,6 @@ enum AppCommand {
     Uninstall,
 }
 
-/// A command that exists in 1.x and is not part of this build yet.
-fn unavailable(name: &str) -> ExitCode {
-    eprintln!(
-        "`tailcam {name}` is not available in this TailCam {} build yet.",
-        tailcam_core::VERSION
-    );
-    ExitCode::from(2)
-}
-
 /// How much library logging a one-shot command lets through to the
 /// terminal, as 1.x chose per command. `None`: the command sets up its own.
 fn verbosity(command: &Command) -> Option<Verbosity> {
@@ -227,7 +219,16 @@ fn main() -> ExitCode {
         Some(Command::Tailscale(command)) => finish(tailscale_cmd::command(command)),
         Some(Command::Mcp(McpCommand::Stdio)) => finish(mcp_cmd::stdio_command()),
         Some(Command::Addon(command)) => finish(addon_cmd::command(command)),
-        Some(Command::App(_)) => unavailable("app"),
+        Some(Command::App(args)) => finish(match args.command {
+            Some(AppCommand::Install { autostart }) => app_cmd::install(autostart),
+            Some(AppCommand::Uninstall) => app_cmd::uninstall(),
+            None => app_cmd::command(&app_cmd::Request {
+                url: args.url,
+                no_window: args.no_window,
+                check: args.check,
+                smoke: args.smoke,
+            }),
+        }),
         Some(Command::ServiceReadiness(args)) => service::readiness::command(args),
         None => ExitCode::from(2),
     }

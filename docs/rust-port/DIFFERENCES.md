@@ -153,4 +153,4 @@ the edges:
 | Optional features (`tailcam[homekit]`, `[training]`, ...) | pip extras in the server's environment | `tailcam addon install homekit` (and `training`, `activelearning`, `florence2`, `qwen-vl`, `plugins`), into a private environment under the data directory |
 | Container image | Python runtime with OpenCV | No Python. Same entrypoint, same volumes, same environment variables |
 | The manual inside the dashboard | Describes pip and virtual environments | On a 2.x server: the native install, the upgrade from 1.x and the Python add-on. On a 1.x server: unchanged |
-| Desktop app (`tailcam app`) | Tray icon and dashboard window (pywebview, pystray) | Not in this build yet; the command says so |
+| Desktop app (`tailcam app`) | Tray icon and an embedded dashboard window (pywebview, pystray); the browser when the window library was missing | Opens the dashboard in the browser, and `tailcam app install` adds a launcher (applications menu, `~/Applications/TailCam.app`, Start menu). No tray icon and no embedded window; `--no-window` and `--autostart` say so. The service already starts at login without a tray |

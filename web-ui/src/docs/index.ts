@@ -3,6 +3,7 @@
 
 import overview from "./md/overview.md?raw";
 import desktop from "./md/desktop.md?raw";
+import desktopNative from "./md/desktop-native.md?raw";
 import installation from "./md/installation.md?raw";
 import installationNative from "./md/installation-native.md?raw";
 import pythonAddon from "./md/python-addon.md?raw";
@@ -58,7 +59,7 @@ export const DOCS: DocPage[] = [
   { slug: "overview", title: "Welcome", group: "Getting started", body: overview,
     summary: "What TailCam is and where to go next." },
   { slug: "desktop", title: "Desktop app", group: "Getting started", body: desktop,
-    nativeNote: true,
+    native: desktopNative,
     summary: "Menu-bar app for macOS (Linux/Windows next): dashboard window, service controls, fleet nodes." },
   { slug: "installation", title: "Installation", group: "Getting started", body: installation,
     native: installationNative,
