@@ -96,3 +96,14 @@ byte for byte where another node or a 1.10 process reads them. These are the dif
 | A storage folder on Windows | Recognised by volume serial and file index | Also by the 128-bit file id where the file system has one; a folder registered by 1.10 is still recognised | The file index is not unique on every file system |
 | A link or junction in place of a transfer's file on Windows | Followed | Refused | It is refused on every other system |
 | The database | One connection shared by all of storage | Storage opens its own connections | A reader never waits for a transfer being written; writers still queue for five seconds and then fail, as before |
+
+## Updating and the network
+
+| What | 1.10 | 2.0 |
+|---|---|---|
+| Where an update comes from | `pip install` of the `main` branch | The latest published release: one archive per platform, checked against the release's `SHA256SUMS` |
+| What "newer" means | The first run of numbers in the version | Every number, then a pre-release is older than its release (`2.0.0-beta.1` before `2.0.0`) |
+| Windows update | Hands over to the PowerShell installer in a background window | The same swap as elsewhere: the running program is renamed aside, the new one put in place |
+| `tailcam update` when GitHub cannot be reached | Says so | Says so, with the reason |
+| Trusted certificate authorities | The system's (through Python) | The system's, including `SSL_CERT_FILE`, plus a bundled set so a machine with no certificate store still works |
+

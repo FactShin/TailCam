@@ -391,11 +391,44 @@ pub fn browse(ctx: &AppContext, req: &Req) -> HandlerResult {
     }))
 }
 
-/// `GET /api/update`: whether a newer release exists, for the dashboard banner.
-pub fn update_check(_ctx: &AppContext, _req: &Req) -> HandlerResult {
+/// How long a successful lookup of the latest release is reused: the
+/// dashboard asks on every load, and the release list must not be hammered.
+const UPDATE_CACHE: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// The latest released version, or `None` if it cannot be found out.
+fn latest_version(ctx: &AppContext) -> Option<String> {
+    static CACHE: parking_lot::Mutex<Option<(std::time::Instant, String)>> =
+        parking_lot::Mutex::new(None);
+    if let Some((at, version)) = CACHE.lock().as_ref() {
+        if at.elapsed() < UPDATE_CACHE {
+            return Some(version.clone());
+        }
+    }
+    let http = &ctx.ai.http;
+    let body: Result<bytes::Bytes, reqwest::Error> = http.block(async {
+        let request = http
+            .downloads
+            .get(tailcam_core::update::LATEST_RELEASE_URL)
+            .header("User-Agent", concat!("tailcam/", env!("CARGO_PKG_VERSION")))
+            .timeout(std::time::Duration::from_secs(6));
+        request.send().await?.error_for_status()?.bytes().await
+    });
+    let version = tailcam_core::update::Release::parse(&body.ok()?).ok()?.version;
+    // Only a successful lookup is remembered.
+    *CACHE.lock() = Some((std::time::Instant::now(), version.clone()));
+    Some(version)
+}
+
+/// `GET /api/update`: whether a newer release exists, for the dashboard's
+/// banner.
+pub fn update_check(ctx: &AppContext, _req: &Req) -> HandlerResult {
+    let latest = latest_version(ctx);
+    let available = latest
+        .as_deref()
+        .is_some_and(|latest| tailcam_core::update::newer(latest, tailcam_core::VERSION));
     Ok(reply(&serde_json::json!({
         "current": tailcam_core::VERSION,
-        "latest": null,
-        "available": false,
+        "latest": latest,
+        "available": available,
     })))
 }
