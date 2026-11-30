@@ -440,7 +440,9 @@ mod tests {
 
     #[test]
     fn a_silent_peer_is_given_up_on_and_a_refusing_one_fails_at_once() {
-        let (url, server) = serve(b"", Duration::from_millis(600));
+        // The peer stays silent ten times longer than the request waits, so
+        // a slow test machine cannot blur which of the two ended it.
+        let (url, server) = serve(b"", Duration::from_millis(2000));
         let transport = HttpTransport::new();
         let started = Instant::now();
         let outcome = transport.send(
@@ -449,7 +451,7 @@ mod tests {
             &mut |_| Ok(()),
         );
         assert!(matches!(outcome, Err(Error::Http(_))));
-        assert!(started.elapsed() < Duration::from_millis(550));
+        assert!(started.elapsed() < Duration::from_millis(1800));
         server.join().unwrap();
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         let outcome = transport.send(

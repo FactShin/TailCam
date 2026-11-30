@@ -1,0 +1,5 @@
+# The marketplace index pins the SHA-256 of each plugin file, and the Rust
+# build compares installed plugins against those hashes. A checkout must not
+# rewrite their line endings, on any platform.
+marketplace/index.json text eol=lf
+marketplace/plugins/*.py text eol=lf

@@ -159,7 +159,8 @@ mod tests {
     fn install_writes_the_agent_and_reloads_it() {
         let home = scratch_home("launchd-install");
         let mut runner = Recorder::default();
-        let path = home.join("Library/LaunchAgents/com.tailcam.plist");
+        // Joined piece by piece, as the installer does (see the systemd test).
+        let path = home.join("Library").join("LaunchAgents").join("com.tailcam.plist");
         let message = install(&home, "/opt/tailcam/bin/tailcam", &mut runner);
         assert_eq!(message, format!("Installed launchd agent at {}", path.display()));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), PYTHON_PLIST);

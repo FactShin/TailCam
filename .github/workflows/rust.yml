@@ -56,7 +56,7 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Unit tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
   conformance:
     name: Conformance (Rust binary)

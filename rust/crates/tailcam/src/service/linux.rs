@@ -183,7 +183,9 @@ WantedBy=default.target
         let home = scratch_home("systemd-install");
         let mut runner = Recorder::default();
         let message = install(&home, "/opt/tailcam/bin/tailcam", &mut runner);
-        let path = home.join(".config/systemd/user/tailcam.service");
+        // Joined piece by piece, as the installer does: this test also runs
+        // on Windows, where one join of "a/b" keeps the forward slash.
+        let path = home.join(".config").join("systemd").join("user").join("tailcam.service");
         assert_eq!(
             message,
             format!("Installed systemd user service at {} (restarted)", path.display())
