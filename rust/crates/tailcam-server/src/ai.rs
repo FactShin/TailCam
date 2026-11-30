@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use parking_lot::{Mutex, RwLock};
 use serde_json::Value;
 use tailcam_ai::{
-    BuiltinDetector, Http, InferenceRouter, ModelPuller, NoLoader, OllamaAnalyzer, RemoteDetector,
+    BuiltinDetector, Http, InferenceRouter, ModelLoader, ModelPuller, OllamaAnalyzer,
+    RemoteDetector,
 };
 use tailcam_capture::Frame;
 use tailcam_core::config::AppConfig;
@@ -43,6 +44,7 @@ impl AiServices {
         runtime: tokio::runtime::Handle,
         analysis: bool,
         context: LateContext,
+        loader: Box<dyn ModelLoader>,
     ) -> Self {
         let http = Http::new(runtime);
         let analyzer = Arc::new(OllamaAnalyzer::new(config.clone(), http.clone()));
@@ -60,8 +62,8 @@ impl AiServices {
             move || context.get().and_then(Weak::upgrade).and_then(|ctx| ctx.remote_detector()),
             move || analysis,
             // Trained models are Python pickles; they load through the
-            // optional Python add-on, which this build does not have yet.
-            Box::new(NoLoader),
+            // optional Python add-on.
+            loader,
         ));
         Self {
             pulls: ModelPuller::new(config.clone(), http.clone()),

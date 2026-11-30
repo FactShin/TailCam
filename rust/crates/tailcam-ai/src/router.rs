@@ -52,6 +52,13 @@ pub enum Loaded {
 /// detection models.
 pub trait ModelLoader: Send + Sync {
     fn load(&self, record: &ModelRecord, detect_conf: f64) -> Option<Loaded>;
+
+    /// Whether the model has weights to load at all. A model whose training
+    /// has not finished has none. A loader that can fetch weights the
+    /// catalog keeps elsewhere knows of more than the path in the row.
+    fn has_weights(&self, record: &ModelRecord) -> bool {
+        !record.path.is_empty()
+    }
 }
 
 /// The loader of a build with no training engine: nothing loads.
@@ -185,7 +192,7 @@ impl InferenceRouter {
                 return;
             }
         };
-        if record.path.is_empty() {
+        if !self.loader.has_weights(&record) {
             active.load_error = "this model has no weights yet — train it first".to_string();
             return;
         }

@@ -22,6 +22,7 @@ tailcam-media = { path = "crates/tailcam-media" }
 tailcam-notify = { path = "crates/tailcam-notify" }
 tailcam-server = { path = "crates/tailcam-server" }
 tailcam-storage = { path = "crates/tailcam-storage" }
+tailcam-studio = { path = "crates/tailcam-studio" }
 
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"

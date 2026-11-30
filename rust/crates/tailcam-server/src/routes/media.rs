@@ -420,7 +420,7 @@ pub fn get_timelapse(ctx: &AppContext, req: &Req) -> HandlerResult {
 
 // -- files -------------------------------------------------------------------
 
-type Params = [(String, String)];
+pub(crate) type Params = [(String, String)];
 
 /// The artifact behind one of the older media URLs, served the way artifacts
 /// are. `None` when the catalog has no such alias, and the row's own path is
@@ -442,7 +442,7 @@ async fn managed(
 }
 
 /// Look a record's file up off the request threads, then stream it.
-async fn serve_record(
+pub(crate) async fn serve_record(
     ctx: Arc<AppContext>,
     req: Req,
     id_name: &'static str,
@@ -461,7 +461,7 @@ async fn serve_record(
     files::serve(&req, &path, forced_type, missing).await
 }
 
-fn path_of(value: Option<String>) -> Option<PathBuf> {
+pub(crate) fn path_of(value: Option<String>) -> Option<PathBuf> {
     value.filter(|path| !path.is_empty()).map(PathBuf::from)
 }
 

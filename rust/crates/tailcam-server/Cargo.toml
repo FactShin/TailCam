@@ -18,6 +18,7 @@ tailcam-media.workspace = true
 tailcam-notify.workspace = true
 tailcam-storage.workspace = true
 tailcam-store.workspace = true
+tailcam-studio.workspace = true
 axum.workspace = true
 bytes.workspace = true
 futures-util.workspace = true

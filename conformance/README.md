@@ -51,6 +51,7 @@ Useful switches:
 | `test_motion.py` | Motion events, clips, crash recovery, dataset samples |
 | `test_roles.py` | Hub, capture-only and storage-only nodes; node config; invalid config |
 | `test_settings.py` | Every settings endpoint against its schema; request-body rules |
+| `test_training.py` | Datasets, samples, boxes, the model registry, training runs and active learning, as a node without torch or the Label Studio SDK does them |
 | `test_mcp.py` | MCP over HTTP and stdio, against the golden tool list |
 | `test_storage.py` | Locations, the resumable transfer protocol, catalog, policy |
 | `test_fleet.py` | Three nodes: hub, capture-only, storage-only; proxy; delegated capture |

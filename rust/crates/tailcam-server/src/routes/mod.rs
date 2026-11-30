@@ -8,9 +8,10 @@ use http::Method;
 
 use crate::api::{ApiError, HandlerResult, Req};
 use crate::context::AppContext;
-use crate::router::{asynch, sync, Handler, Router};
+use crate::router::{asynch, sync, Router};
 use crate::spa;
 
+pub mod active;
 pub mod ai;
 pub mod cameras;
 pub mod fleet;
@@ -25,15 +26,9 @@ pub mod storage_v1;
 pub mod stream;
 pub mod system;
 pub mod timelapse;
+pub mod training;
 pub mod v2;
 pub mod v2_ai;
-
-/// A route that exists in 1.x and is not served by this build yet.
-fn todo(what: &'static str) -> Handler {
-    std::sync::Arc::new(move |_ctx, _req| {
-        Box::pin(async move { Err(ApiError::not_implemented(what)) })
-    })
-}
 
 fn gone(_ctx: &AppContext, _req: &Req) -> HandlerResult {
     Err(ApiError::not_found("Not Found"))
@@ -77,8 +72,8 @@ pub fn table() -> Router {
     r.get("/timelapse/{tl_id}/thumbnail", asynch(media::timelapse_thumbnail));
     r.get("/timelapse/{tl_id}/smooth", asynch(media::timelapse_smooth));
     r.get("/timelapse/{tl_id}/frame/{frame_number}", asynch(media::timelapse_frame));
-    r.get("/datasets/sample/{sample_id}/thumbnail", todo("Dataset samples"));
-    r.get("/datasets/sample/{sample_id}/image", todo("Dataset samples"));
+    r.get("/datasets/sample/{sample_id}/thumbnail", asynch(training::sample_thumbnail));
+    r.get("/datasets/sample/{sample_id}/image", asynch(training::sample_image));
 
     // Node management.
     r.get("/api/v1/node/capabilities", sync(node_v1::capabilities));
@@ -133,17 +128,17 @@ pub fn table() -> Router {
     r.route(&proxy_methods, "/proxy/{key}/{path:path}", asynch(fleet::proxy));
 
     // Active learning.
-    r.get("/api/active-learning", todo("Active learning"));
-    r.post("/api/active-learning/settings", todo("Active learning"));
-    r.post("/api/active-learning/start", todo("Active learning"));
-    r.post("/api/active-learning/stop", todo("Active learning"));
-    r.get("/api/active-learning/backends", todo("Active learning"));
-    r.get("/api/active-learning/finetune-backends", todo("Active learning"));
-    r.post("/api/active-learning/labelstudio/test", todo("Active learning"));
-    r.get("/api/active-learning/labelstudio/projects", todo("Active learning"));
-    r.post("/api/active-learning/sync", todo("Active learning"));
-    r.post("/api/active-learning/train", todo("Active learning"));
-    r.post("/api/active-learning/runs/{run_id}/stop", todo("Active learning"));
+    r.get("/api/active-learning", sync(active::info));
+    r.post("/api/active-learning/settings", sync(active::update_settings));
+    r.post("/api/active-learning/start", sync(active::start));
+    r.post("/api/active-learning/stop", sync(active::stop));
+    r.get("/api/active-learning/backends", sync(active::labeling_backends));
+    r.get("/api/active-learning/finetune-backends", sync(active::finetune_backends));
+    r.post("/api/active-learning/labelstudio/test", sync(active::test_label_studio));
+    r.get("/api/active-learning/labelstudio/projects", sync(active::label_studio_projects));
+    r.post("/api/active-learning/sync", sync(active::sync));
+    r.post("/api/active-learning/train", sync(active::train));
+    r.post("/api/active-learning/runs/{run_id}/stop", sync(active::stop_run));
 
     // Recording on behalf of another node.
     r.post(
@@ -200,27 +195,27 @@ pub fn table() -> Router {
     r.post("/api/postprocess", sync(timelapse::set_postprocess));
 
     // Training.
-    r.get("/api/training", todo("Training"));
-    r.post("/api/training/collection", todo("Training"));
-    r.get("/api/datasets", todo("Training"));
-    r.post("/api/datasets", todo("Training"));
-    r.get("/api/datasets/{dataset_id}", todo("Training"));
-    r.delete("/api/datasets/{dataset_id}", todo("Training"));
-    r.post("/api/datasets/{dataset_id}/import-events", todo("Training"));
-    r.get("/api/datasets/{dataset_id}/samples", todo("Training"));
-    r.patch("/api/samples/{sample_id}", todo("Training"));
-    r.delete("/api/samples/{sample_id}", todo("Training"));
-    r.get("/api/samples/{sample_id}/annotations", todo("Training"));
-    r.put("/api/samples/{sample_id}/annotations", todo("Training"));
-    r.get("/api/models", todo("Training"));
-    r.post("/api/models", todo("Training"));
-    r.post("/api/models/{model_id}/activate", todo("Training"));
-    r.post("/api/models/deactivate", todo("Training"));
-    r.delete("/api/models/{model_id}", todo("Training"));
-    r.post("/api/training/runs", todo("Training"));
-    r.get("/api/training/runs", todo("Training"));
-    r.get("/api/training/runs/{run_id}", todo("Training"));
-    r.post("/api/training/runs/{run_id}/stop", todo("Training"));
+    r.get("/api/training", sync(training::info));
+    r.post("/api/training/collection", sync(training::update_collection));
+    r.get("/api/datasets", sync(training::list_datasets));
+    r.post("/api/datasets", sync(training::create_dataset));
+    r.get("/api/datasets/{dataset_id}", sync(training::get_dataset));
+    r.delete("/api/datasets/{dataset_id}", sync(training::delete_dataset));
+    r.post("/api/datasets/{dataset_id}/import-events", sync(training::import_events));
+    r.get("/api/datasets/{dataset_id}/samples", sync(training::list_samples));
+    r.patch("/api/samples/{sample_id}", sync(training::relabel_sample));
+    r.delete("/api/samples/{sample_id}", sync(training::delete_sample));
+    r.get("/api/samples/{sample_id}/annotations", sync(training::get_annotations));
+    r.put("/api/samples/{sample_id}/annotations", sync(training::set_annotations));
+    r.get("/api/models", sync(training::list_models));
+    r.post("/api/models", sync(training::register_model));
+    r.post("/api/models/{model_id}/activate", sync(training::activate_model));
+    r.post("/api/models/deactivate", sync(training::deactivate_model));
+    r.delete("/api/models/{model_id}", sync(training::delete_model));
+    r.post("/api/training/runs", sync(training::start_run));
+    r.get("/api/training/runs", sync(training::list_runs));
+    r.get("/api/training/runs/{run_id}", sync(training::get_run));
+    r.post("/api/training/runs/{run_id}/stop", sync(training::stop_run));
 
     // Settings.
     r.get("/api/system", sync(system::info));

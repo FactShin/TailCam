@@ -22,4 +22,7 @@ tracing.workspace = true
 tract-onnx.workspace = true
 
 [dev-dependencies]
+# float_roundtrip: the fixtures hold numbers Python printed, and the tests
+# compare them exactly with what the Rust functions compute.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 uuid.workspace = true

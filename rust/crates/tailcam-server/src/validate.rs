@@ -177,10 +177,11 @@ fn to_text(value: &Value) -> Result<String, Fault> {
     }
 }
 
-/// A float the way Python prints it in a message: `1.0`, not `1`.
+/// A float bound the way pydantic words it in a message: a whole number
+/// without a fraction (`1`, not `1.0`), and never with an exponent.
 fn py_float(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e16 {
-        format!("{value:.1}")
+    if value.fract() == 0.0 {
+        format!("{value:.0}")
     } else {
         format!("{value}")
     }
@@ -778,6 +779,28 @@ mod tests {
                 "msg": "Input should be less than or equal to 60", "input": 99, "ctx": {"le": 60}
             })
         );
+    }
+
+    /// The wording pydantic 2.14 gives for the same bounds.
+    #[test]
+    fn float_bounds_are_worded_as_pydantic_words_them() {
+        let problems = Problems::new();
+        let body = fields(json!({"a": 1.5, "b": 0, "c": 1, "d": 1}), &problems);
+        body.opt_float("a", float().le(1.0));
+        let problem = only(&problems);
+        assert_eq!(problem["msg"], "Input should be less than or equal to 1");
+        assert_eq!(problem["ctx"], json!({"le": 1.0}));
+        body.opt_float("b", float().gt(0.0));
+        assert_eq!(only(&problems)["msg"], "Input should be greater than 0");
+        body.opt_float("c", float().le(0.5));
+        assert_eq!(only(&problems)["msg"], "Input should be less than or equal to 0.5");
+        body.opt_float("d", float().ge(1e16));
+        assert_eq!(
+            only(&problems)["msg"],
+            "Input should be greater than or equal to 10000000000000000"
+        );
+        body.opt_float("d", float().le(1e-5));
+        assert_eq!(only(&problems)["msg"], "Input should be less than or equal to 0.00001");
     }
 
     #[test]

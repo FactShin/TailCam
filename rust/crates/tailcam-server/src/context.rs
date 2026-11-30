@@ -16,6 +16,7 @@ use tailcam_fleet::{cluster, ClusterService, TailscaleClient};
 use tailcam_media::{RecordingService, SnapshotService, TimelapseService};
 use tailcam_storage::{MigrationService, StoragePeerDirectory, StorageService};
 use tailcam_store::Store;
+use tailcam_studio::{ActiveLearningService, TrainingService};
 
 use crate::ai::AiServices;
 use crate::alerts::Alerts;
@@ -78,6 +79,10 @@ pub struct AppContext {
     pub ai: AiServices,
     /// Notification channels and the Home Assistant publisher.
     pub alerts: Alerts,
+    /// Datasets, samples, the model registry and training runs.
+    pub training: Arc<TrainingService>,
+    /// The watch, label, review and fine-tune loop.
+    pub active_learning: Arc<ActiveLearningService>,
     /// The plugin registry as last fetched.
     pub market: crate::routes::plugins::Market,
     monitor: Monitor,
@@ -158,6 +163,8 @@ impl AppContext {
             &local_host,
         )?;
         let me = Arc::new(OnceLock::new());
+        // One engine for both: training a model and running one.
+        let ml = crate::training::engine(&paths);
         let ai = AiServices::new(
             &config,
             &store,
@@ -165,6 +172,7 @@ impl AppContext {
             runtime.clone(),
             active_roles.iter().any(|role| role == "analysis"),
             me.clone(),
+            Box::new(crate::training::AddonLoader::new(&ml, &storage.service)),
         );
         let alerts = Alerts::new(
             &config,
@@ -172,6 +180,18 @@ impl AppContext {
             &local_host,
             runtime.clone(),
             active_roles.iter().any(|role| role == "capture"),
+        );
+        let (training, active_learning) = crate::training::build(
+            &config,
+            &store,
+            &paths,
+            &manager,
+            &ai,
+            &alerts,
+            &storage.service,
+            &local_host,
+            &active_roles,
+            &ml,
         );
         Ok(Self {
             paths,
@@ -200,6 +220,8 @@ impl AppContext {
             motion_workers: Mutex::new(HashMap::new()),
             ai,
             alerts,
+            training,
+            active_learning,
             market: Default::default(),
             monitor: Monitor::default(),
             me,
@@ -363,6 +385,12 @@ impl AppContext {
             }
             Err(err) => tracing::warn!("could not mark interrupted training runs: {err}"),
         }
+        if self.has_role("training") {
+            // The base model's registry entry, and collection if it was on.
+            if let Err(error) = self.training.startup() {
+                tracing::warn!("training could not start: {error}");
+            }
+        }
         if self.has_role("capture") {
             // Start every worker now so status reflects reality from the
             // first poll: the dashboard only streams cameras that report online.
@@ -422,8 +450,10 @@ impl AppContext {
         self.capture.stop_all(self);
         self.timelapse.shutdown();
         self.remote_feeds.shutdown();
-        self.ai.inference.shutdown();
+        self.active_learning.shutdown();
+        self.training.shutdown();
         self.manager.stop_all();
+        self.ai.inference.shutdown();
         self.storage_service.close();
     }
 }

@@ -114,6 +114,24 @@ byte for byte where another node or a 1.10 process reads them. These are the dif
 | A link or junction in place of a transfer's file on Windows | Followed | Refused | It is refused on every other system |
 | The database | One connection shared by all of storage | Storage opens its own connections | A reader never waits for a transfer being written; writers still queue for five seconds and then fail, as before |
 
+## Training and active learning
+
+The routes, the database rows and the files on disk are the same as 1.10; a dataset made by one
+opens in the other. What differs:
+
+| What | 1.10 | 2.0 | Why |
+|---|---|---|---|
+| Where training and trained models run | In the server process, when Ultralytics is installed beside it | In the Python add-on, as a process that exists only while a model is loaded or a run is in progress | PyTorch is hundreds of megabytes; it is not kept around for nothing, and a crash in it cannot take the server down |
+| "Is an engine installed?" | Imports PyTorch in the server | Asked of the add-on's Python without importing, and remembered for ten minutes | Opening the Training page does not start PyTorch |
+| A frame saved as a sample from a JPEG camera | Re-encoded at quality 88 | Saved as the camera sent it | No second lossy pass |
+| Frames given to labelers and the vision model | Full size | Decoded at reduced size, at least 768 wide | Boxes are fractions of the frame, so they mean the same |
+| Export text files on Windows | `\r\n` line endings | `\n` everywhere | One export, whatever made it |
+| The exported `dataset.zip` | Written by Python's `zipfile` | A stored ZIP written natively; same contents, not the same bytes | |
+| A model kept as a zipped folder | Unpacked | Refused | 1.10 never writes one: the only source, vision-model fine-tuning, is refused under unified storage |
+| A Label Studio rectangle with unreadable numbers | The whole sync fails with a 500 | That rectangle is skipped | One bad annotation should not block the rest |
+| Stopping collection and starting it again at once | Could leave the old thread running | Each start has its own stop flag | A race in 1.10 |
+| Training's progress bars | Printed to the server's output | Switched off; epochs are reported to the run record | Every redraw would be a log line |
+
 ## Agent access (MCP)
 
 The tool list, schemas, resources, prompts and every reply are the same as 1.10. What differs is at
