@@ -1628,6 +1628,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "tailcam-mcp"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "bytes",
+ "http",
+ "percent-encoding",
+ "regex",
+ "reqwest",
+ "serde_json",
+ "tailcam-core",
+ "tailcam-fleet",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "tailcam-media"
 version = "2.0.0-alpha.1"
 dependencies = [
