@@ -4,6 +4,8 @@
 import overview from "./md/overview.md?raw";
 import desktop from "./md/desktop.md?raw";
 import installation from "./md/installation.md?raw";
+import installationNative from "./md/installation-native.md?raw";
+import pythonAddon from "./md/python-addon.md?raw";
 import docker from "./md/docker.md?raw";
 import quickstart from "./md/quickstart.md?raw";
 import cameras from "./md/cameras.md?raw";
@@ -36,15 +38,34 @@ export interface DocPage {
   group: string;
   summary: string;
   body: string;
+  /** The page as it reads on a TailCam 2 (native) server, when that differs. */
+  native?: string;
+  /** Only meaningful on a TailCam 2 server; hidden on 1.x. */
+  nativeOnly?: boolean;
+  /**
+   * The page still describes 1.x in places (pip, extras). On a TailCam 2
+   * server it gets a short note saying how to read those.
+   */
+  nativeNote?: boolean;
+}
+
+/** The text of a page for the kind of server the dashboard is talking to. */
+export function docBody(doc: DocPage, native: boolean): string {
+  return native && doc.native ? doc.native : doc.body;
 }
 
 export const DOCS: DocPage[] = [
   { slug: "overview", title: "Welcome", group: "Getting started", body: overview,
     summary: "What TailCam is and where to go next." },
   { slug: "desktop", title: "Desktop app", group: "Getting started", body: desktop,
+    nativeNote: true,
     summary: "Menu-bar app for macOS (Linux/Windows next): dashboard window, service controls, fleet nodes." },
   { slug: "installation", title: "Installation", group: "Getting started", body: installation,
+    native: installationNative,
     summary: "Install TailCam, optional extras, and Tailscale." },
+  { slug: "python-addon", title: "The Python add-on", group: "Getting started", body: pythonAddon,
+    nativeOnly: true,
+    summary: "The optional helper behind third-party plugins, HomeKit and model training." },
   { slug: "docker", title: "Running in Docker", group: "Getting started", body: docker,
     summary: "Run TailCam isolated in a container, with Tailscale." },
   { slug: "quickstart", title: "Quick start", group: "Getting started", body: quickstart,
@@ -62,13 +83,16 @@ export const DOCS: DocPage[] = [
   { slug: "ai-analysis", title: "AI analysis", group: "Intelligence", body: ai,
     summary: "Label motion events locally with Ollama." },
   { slug: "training", title: "Training & models", group: "Intelligence", body: training,
+    nativeNote: true,
     summary: "Datasets, training runs, and model lifecycle." },
   { slug: "active-learning", title: "Active learning", group: "Intelligence", body: activeLearning,
+    nativeNote: true,
     summary: "Human-in-the-loop labeling with Label Studio, Florence-2, Qwen2.5-VL." },
   { slug: "notifications", title: "Notifications", group: "Intelligence", body: notifications,
     summary: "Discord / Telegram / webhook alerts for motion, offline, and training." },
 
   { slug: "home-automation", title: "Home automation", group: "Network & fleet", body: homeAutomation,
+    nativeNote: true,
     summary: "Apple HomeKit cameras + Home Assistant (MJPEG cameras and MQTT)." },
 
   { slug: "tailscale", title: "Tailscale setup", group: "Network & fleet", body: tailscale,
@@ -90,16 +114,20 @@ export const DOCS: DocPage[] = [
     summary: "Transports, confirmation rules, and audit." },
 
   { slug: "cli", title: "CLI reference", group: "Reference", body: cli,
+    nativeNote: true,
     summary: "Every tailcam command and environment variable." },
   { slug: "configuration", title: "Configuration", group: "Reference", body: configuration,
     summary: "Every config section and setting." },
   { slug: "plugins", title: "Plugins", group: "Reference", body: plugins,
+    nativeNote: true,
     summary: "Extend TailCam with AI providers and notification channels." },
   { slug: "api", title: "API reference", group: "Reference", body: api,
     summary: "REST, streams, management, and MCP endpoints." },
   { slug: "troubleshooting", title: "Troubleshooting", group: "Reference", body: troubleshooting,
+    nativeNote: true,
     summary: "Fixes for common problems." },
   { slug: "faq", title: "FAQ", group: "Reference", body: faq,
+    nativeNote: true,
     summary: "Quick answers to common questions." },
 ];
 
