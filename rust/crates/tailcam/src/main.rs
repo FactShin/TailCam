@@ -14,6 +14,7 @@ use tailcam_core::paths::Paths;
 use crate::logging::Verbosity;
 use crate::term::finish;
 
+mod addon_cmd;
 mod config_cmd;
 mod doctor;
 mod fleet;
@@ -96,6 +97,9 @@ enum Command {
     /// Model Context Protocol server for agents.
     #[command(subcommand, arg_required_else_help = true)]
     Mcp(McpCommand),
+    /// The optional Python add-on: third-party plugins, model training, HomeKit.
+    #[command(subcommand, arg_required_else_help = true)]
+    Addon(addon_cmd::AddonCommand),
     /// Desktop app: menu-bar/tray icon + dashboard window.
     App(AppArgs),
     /// Verify on loopback that the running server is this install.
@@ -222,6 +226,7 @@ fn main() -> ExitCode {
         Some(Command::Homekit) => finish(homekit::command()),
         Some(Command::Tailscale(command)) => finish(tailscale_cmd::command(command)),
         Some(Command::Mcp(McpCommand::Stdio)) => finish(mcp_cmd::stdio_command()),
+        Some(Command::Addon(command)) => finish(addon_cmd::command(command)),
         Some(Command::App(_)) => unavailable("app"),
         Some(Command::ServiceReadiness(args)) => service::readiness::command(args),
         None => ExitCode::from(2),

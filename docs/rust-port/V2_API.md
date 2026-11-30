@@ -185,7 +185,7 @@ There are four things that can analyze a frame, and the view shows each one's st
 |---|---|---|
 | `builtin` | The detector that ships with TailCam: boxes and labels for 80 everyday classes, no setup. It downloads its model the first time it is needed. | `ready`, `downloading`, `idle`, `off`, `error`, `routed`, `unavailable` |
 | `node` | Another TailCam node doing the detection for this one (`[detection] node`), so a small device can stream while a bigger one thinks. | `reachable`, `unreachable`, `off` |
-| `ollama` | A vision model, for event descriptions in plain words. Optional. Normally Ollama (`provider` is `ollama`). With the OpenAI-compatible analyzer plugin installed and `[ai] provider = "openai"`, it is that endpoint instead (`provider` is `openai`), and only `ready` and `off` apply: the endpoint may be a paid one, so it is not called just to see whether it answers. | `ready`, `model_missing`, `unreachable`, `off`, `unavailable` |
+| `ollama` | A vision model, for event descriptions in plain words. Optional. Normally Ollama (`provider` is `ollama`). With the OpenAI-compatible analyzer plugin installed and `[ai] provider = "openai"`, it is that endpoint instead (`provider` is `openai`), and only `ready` and `off` apply: the endpoint may be a paid one, so it is not called just to see whether it answers. An analyzer from a Python plugin works the same way, with the plugin's provider id in `provider`. | `ready`, `model_missing`, `unreachable`, `off`, `unavailable` |
 | `model` | A model you trained or imported and made active. | `loaded`, `error`, `none` |
 
 `boxes.source` and `labels.source` say which of them is used right now. Every source that is not

@@ -1,8 +1,11 @@
 //! `tailcam plugins`, `plugin-install` and `plugin-remove`.
 //!
 //! Plugins are single Python files in `<config-dir>/plugins/`, installed by
-//! hand or from the marketplace. This build lists, installs and removes
-//! them; it does not run them (that is the job of a Python plugin host).
+//! hand or from the marketplace. The four published ones are part of the
+//! server, which runs its own code for them while the published file is
+//! installed and enabled. Any other file is somebody's Python, which the
+//! server runs in the Python add-on's plugin host when the machine has a
+//! Python (`tailcam addon status`).
 //!
 //! The marketplace part is ported from `src/tailcam/plugins/market.py`. The
 //! registry is a static `index.json` in which each entry pins the plugin
@@ -109,7 +112,7 @@ fn listing(config: &AppConfig, dir: &Path, style: Style) -> String {
             "; built in"
         } else {
             waiting += 1;
-            "; needs the Python add-on"
+            "; Python plugin"
         };
         table.row(vec![
             plugin.id.as_str().into(),
@@ -135,8 +138,8 @@ fn listing(config: &AppConfig, dir: &Path, style: Style) -> String {
     ];
     if waiting > 0 {
         lines.push(format!(
-            "{} {waiting} plugin file(s) are Python that needs the Python add-on, which is not \
-             part of this build yet. They are kept, not run.",
+            "{} {waiting} plugin file(s) are Python, which the server runs in its Python add-on. \
+             `tailcam addon status` shows whether this machine has a Python for it.",
             style.paint(Paint::Yellow, "note:")
         ));
     }
@@ -174,8 +177,8 @@ pub fn install_command(plugin_id: &str) -> Result<u8, String> {
             if plugins::native_for(&paths.plugins_dir(), &installed.file).is_none() {
                 say!(
                     out,
-                    "{} this plugin is Python that needs the Python add-on, which is not part \
-                     of this build yet. The file is kept for it.",
+                    "{} this plugin is Python, which the server runs in its Python add-on. \
+                     `tailcam addon status` shows whether this machine has a Python for it.",
                     style.paint(Paint::Yellow, "note:")
                 );
             }
@@ -407,9 +410,9 @@ mod tests {
         // Anybody's own file is Python this build cannot run.
         config.plugins.disabled.clear();
         let text = listing(&config, &dir, Style::PLAIN);
-        assert!(text.contains("mine.py (installed by hand; needs the Python add-on)"), "{text}");
+        assert!(text.contains("mine.py (installed by hand; Python plugin)"), "{text}");
         assert!(text.contains("note: 1 plugin file(s) are Python"), "{text}");
-        assert!(text.ends_with("They are kept, not run."), "{text}");
+        assert!(text.ends_with("shows whether this machine has a Python for it."), "{text}");
 
         // Published plugins add their channel or provider to the summary.
         std::fs::remove_file(dir.join("mine.py")).unwrap();

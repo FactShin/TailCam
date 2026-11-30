@@ -12,6 +12,7 @@ web/context.py:95-125 and 483-498, web/routes_api.py:1416-1600.
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -85,6 +86,9 @@ def node(make_module_node: Callable[..., Node], sink: Sink) -> Node:
     node = make_module_node(
         "plugins",
         start=False,
+        # No Python for this node to run other people's plugins with: what
+        # it does with the published four must not depend on having one.
+        env={"TAILCAM_PYTHON": str(Path(__file__).with_name("no-such-python"))},
         config={
             "motion": {"cooldown_seconds": 1.0, "record_tail_seconds": 0.2, "auto_record": False},
             "notifications": {"enabled": True, "cooldown_seconds": 0.0},
@@ -262,9 +266,9 @@ def test_disabling_a_plugin_takes_effect_without_a_restart(node: Node) -> None:
 
 
 @pytest.mark.v2
-def test_any_other_plugin_is_kept_but_not_run(node: Node) -> None:
-    # An edited copy of a published plugin is somebody's own code. The
-    # reference would run it; a build with no Python says that it does not.
+def test_without_python_any_other_plugin_is_kept_and_said_not_to_run(node: Node) -> None:
+    # An edited copy of a published plugin is somebody's own code, and so is
+    # any other file. Running those takes a Python, and this node has none.
     folder = node.config_dir / "plugins"
     mine = folder / "mine.py"
     edited = folder / "slack_notifier.py"
@@ -285,6 +289,7 @@ def test_any_other_plugin_is_kept_but_not_run(node: Node) -> None:
             "mine.py",
             "slack_notifier.py",
         ]
+        assert all("is not a working Python" in error for error in market["load_errors"])
         info = node.client.get("/api/plugins", expect=200).json()
         assert "slack" not in ids(info["notification_channels"])
         assert info["errors"] == market["load_errors"]
@@ -294,3 +299,193 @@ def test_any_other_plugin_is_kept_but_not_run(node: Node) -> None:
         market = node.client.post("/api/plugins/reload", expect=200).json()
     assert all(entry["loaded"] for entry in market["installed"])
     assert not is_reference()
+
+
+# -- somebody's own plugin ---------------------------------------------------------
+
+MINE = """
+\"\"\"A plugin as its author wrote it for 1.x, using only the standard library.\"\"\"
+
+import json
+import urllib.request
+
+from tailcam import paths
+from tailcam.plugins.sdk import PluginInfo, get_logger, hookimpl, plugin_settings
+
+log = get_logger("plugin.mine")
+print("plugins may print; it must not disturb anything")
+
+
+class SinkChannel:
+    id = "sinkpost"
+    name = "Sink"
+
+    def configured(self, config):
+        return bool(plugin_settings("mine").get("url"))
+
+    def send(self, event, config):
+        record = {"kind": event.kind, "title": event.title, "body": event.body,
+                  "severity": event.severity}
+        request = urllib.request.Request(
+            plugin_settings("mine")["url"], data=json.dumps(record).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(request, timeout=10).read()
+
+
+class Journal:
+    id = "journal"
+    name = "Journal"
+
+    def on_motion(self, event):
+        line = {"camera_id": event.camera_id, "label": event.label, "event_id": event.event_id}
+        with (paths.data_dir() / "mine-journal.jsonl").open("a") as handle:
+            handle.write(json.dumps(line) + "\\n")
+
+
+class Sizer:
+    def __init__(self, config):
+        self._config = config
+
+    @property
+    def enabled(self):
+        return bool(self._config.enabled)
+
+    def analyze(self, image):
+        from tailcam.ai.analyzer import Analysis
+
+        height, width = image.shape[:2]
+        return Analysis(label="widget", description=f"{width}x{height}", confidence=0.75)
+
+
+class SizerProvider:
+    id = "sizer"
+    name = "Sizer"
+    description = "Labels everything a widget."
+
+    def build(self, config):
+        return Sizer(config)
+
+
+@hookimpl
+def tailcam_notification_channels():
+    return [SinkChannel()]
+
+
+@hookimpl
+def tailcam_event_hooks():
+    return [Journal()]
+
+
+@hookimpl
+def tailcam_analyzer_providers():
+    return [SizerProvider()]
+
+
+@hookimpl
+def tailcam_plugin_info():
+    return [PluginInfo(id="mine", name="Mine", kind="other", description="A test.", version="0.1")]
+"""
+
+
+def test_somebody_elses_python_plugin_runs(make_node: Callable[..., Node], sink: Sink) -> None:
+    # The reference imports the file into itself. A build that is not Python
+    # runs it in a Python of the machine's; here, the one running this test.
+    node = make_node(
+        "plugins-python",
+        start=False,
+        env={"TAILCAM_PYTHON": sys.executable},
+        config={
+            "motion": {"cooldown_seconds": 1.0, "record_tail_seconds": 0.2, "auto_record": False},
+            "notifications": {"enabled": True, "cooldown_seconds": 0.0},
+            "ai": {"enabled": True, "provider": "sizer"},
+            "plugins": {
+                "registry_url": "http://127.0.0.1:1/index.json",
+                "settings": {"mine": {"url": f"{sink.url}/mine"}},
+            },
+        },
+    )
+    node.configure()
+    folder = node.config_dir / "plugins"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "mine.py").write_text(MINE, encoding="utf-8")
+    (folder / "broken.py").write_text("raise RuntimeError('broken on purpose')\n", encoding="utf-8")
+    node.start()
+
+    info = node.client.get("/api/plugins", expect=200).json()
+    assert ids(info["plugins"]) == ["mine", "builtin-channels", "builtin-ollama"]
+    assert info["plugins"][0] == {
+        "id": "mine",
+        "name": "Mine",
+        "kind": "other",
+        "description": "A test.",
+        "version": "0.1",
+        "builtin": False,
+    }
+    assert info["analyzer_providers"][0] == {
+        "id": "sizer",
+        "name": "Sizer",
+        "description": "Labels everything a widget.",
+    }
+    assert ids(info["notification_channels"]) == ["sinkpost", "discord", "telegram", "webhook"]
+    # One bad plugin is reported and does not stop the others.
+    assert info["errors"] == ["broken.py: broken on purpose"]
+    market = node.client.get("/api/plugins/market", expect=200).json()
+    assert {entry["id"]: entry["loaded"] for entry in market["installed"]} == {
+        "broken": False,
+        "mine": True,
+    }
+
+    # Its channel.
+    sent = node.client.post("/api/notifications/test", expect=200).json()
+    assert sent["detail"] == "Test sent to sinkpost"
+    (test_alert,) = sink.to("/mine")
+    assert json.loads(test_alert["body"]) == {
+        "kind": "test",
+        "title": "TailCam test notification",
+        "body": "If you can read this, your TailCam notifications are wired up. 🎉",
+        "severity": "info",
+    }
+
+    # Its analyzer labels motion, its hook sees the event, its channel is told.
+    camera = node.camera_id()
+    journal = node.data_dir / "mine-journal.jsonl"
+    node.client.patch(f"/api/cameras/{camera}", json={"motion_enabled": True}, expect=200)
+    try:
+
+        def labelled() -> dict[str, Any] | None:
+            if not journal.is_file():
+                return None
+            lines = [json.loads(line) for line in journal.read_text().splitlines()]
+            return next((line for line in lines if line["label"]), None)
+
+        line = wait_for(labelled, timeout=30, what="the plugin's hook to see a labelled event")
+        alert = wait_for(
+            lambda: next(
+                (
+                    json.loads(request["body"])
+                    for request in sink.to("/mine")
+                    if json.loads(request["body"])["kind"] == "motion"
+                ),
+                None,
+            ),
+            timeout=30,
+            what="a motion alert on the plugin's channel",
+        )
+    finally:
+        node.client.patch(f"/api/cameras/{camera}", json={"motion_enabled": False}, expect=200)
+    assert (line["camera_id"], line["label"]) == (camera, "widget")
+    events = node.client.get("/api/events", params={"scope": "local"}, expect=200).json()
+    event = next(event for event in events if event["id"] == line["event_id"])
+    assert event["label"] == "widget"
+    assert alert["title"] == f"Widget · {camera}"
+    assert alert["severity"] == "warning"
+
+    # Disabled, it is gone at once, and what it contributed with it.
+    toggled = node.client.post(
+        "/api/plugins/installed/mine/toggle", json={"enabled": False}, expect=200
+    ).json()
+    assert {entry["id"]: entry["loaded"] for entry in toggled["installed"]}["mine"] is False
+    info = node.client.get("/api/plugins", expect=200).json()
+    assert "mine" not in ids(info["plugins"])
+    assert "sinkpost" not in ids(info["notification_channels"])

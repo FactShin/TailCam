@@ -174,11 +174,19 @@ export function AiSetup() {
           icon={<IconSparkle size={16} />}
           state={ollama.state}
           used={usedFor(setup, "ollama")}
-          title={ollama.provider === "openai" ? "Vision model (OpenAI-compatible)" : undefined}
+          title={
+            ollama.provider === "openai"
+              ? "Vision model (OpenAI-compatible)"
+              : ollama.provider && ollama.provider !== "ollama"
+                ? `Vision model (${ollama.provider} plugin)`
+                : undefined
+          }
           blurb={
             ollama.provider === "openai"
               ? "Describes each event in plain words using the OpenAI-compatible endpoint you set up. Frames leave this node only for that endpoint."
-              : "Describes each event in plain words using a vision model running in Ollama. Optional."
+              : ollama.provider && ollama.provider !== "ollama"
+                ? "Describes each event using an analyzer from a plugin you installed. Where frames go is up to that plugin."
+                : "Describes each event in plain words using a vision model running in Ollama. Optional."
           }
           facts={[ollama.model, ollama.base_url, ollama.installed.length > 0 && `${ollama.installed.length} installed`]}
           nextStep={ollama.next_step}

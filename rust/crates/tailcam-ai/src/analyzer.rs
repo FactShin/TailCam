@@ -63,18 +63,47 @@ pub(crate) fn coerce(data: &Value) -> Option<Analysis> {
 /// Reads the OpenAI-compatible endpoint's settings as they are right now.
 pub type OpenAiSettings = Arc<dyn Fn() -> OpenAiEndpoint + Send + Sync>;
 
-/// The vision model that puts a label on a frame: Ollama, or an
-/// OpenAI-compatible endpoint while that provider is installed and chosen.
+/// Runs the plugin analyzer with the given provider id on a frame.
+pub type RunPluginAnalyzer = Arc<dyn Fn(&str, &RgbImage) -> Option<Analysis> + Send + Sync>;
+
+/// Analyzers that Python plugins contribute: the provider ids on offer, and
+/// the call that runs one of them.
+#[derive(Clone)]
+pub struct PluginAnalyzers {
+    pub ids: Vec<String>,
+    pub run: RunPluginAnalyzer,
+}
+
+/// The vision model that puts a label on a frame: Ollama, unless `[ai]
+/// provider` names another one that is installed (the OpenAI-compatible
+/// endpoint, or an analyzer from a Python plugin).
 pub struct OllamaAnalyzer {
     config: Arc<RwLock<AppConfig>>,
     http: Http,
     /// Present while the OpenAI-compatible provider is installed.
     openai: RwLock<Option<OpenAiSettings>>,
+    plugins: RwLock<Option<PluginAnalyzers>>,
 }
 
 impl OllamaAnalyzer {
     pub fn new(config: Arc<RwLock<AppConfig>>, http: Http) -> Self {
-        Self { config, http, openai: RwLock::new(None) }
+        Self { config, http, openai: RwLock::new(None), plugins: RwLock::new(None) }
+    }
+
+    /// Make the analyzers of Python plugins available, or take them away.
+    pub fn set_plugins(&self, plugins: Option<PluginAnalyzers>) {
+        *self.plugins.write() = plugins;
+    }
+
+    /// The plugin analyzer that answers: the one `[ai] provider` names, if a
+    /// loaded plugin offers it.
+    pub fn plugin_provider(&self) -> Option<String> {
+        if self.openai().is_some() {
+            return None;
+        }
+        let provider = self.config.read().ai.provider.clone();
+        let plugins = self.plugins.read();
+        plugins.as_ref()?.ids.contains(&provider).then_some(provider)
     }
 
     pub fn enabled(&self) -> bool {
@@ -139,6 +168,11 @@ impl OllamaAnalyzer {
         }
         if let Some(endpoint) = self.openai() {
             return openai::analyze(&self.http, &endpoint, image);
+        }
+        if let Some(provider) = self.plugin_provider() {
+            // Cloned out first: the call can take as long as a model does.
+            let run = self.plugins.read().as_ref().map(|plugins| plugins.run.clone());
+            return run.and_then(|run| run(&provider, image));
         }
         let image = Self::encode(image)?;
         let payload = json!({

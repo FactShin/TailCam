@@ -10,6 +10,7 @@ license = "MIT"
 repository = "https://github.com/factshin/tailcam"
 
 [workspace.dependencies]
+tailcam-addon = { path = "crates/tailcam-addon" }
 tailcam-ai = { path = "crates/tailcam-ai" }
 tailcam-core = { path = "crates/tailcam-core" }
 tailcam-store = { path = "crates/tailcam-store" }

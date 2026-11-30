@@ -22,6 +22,7 @@ fn source_name(ctx: &AppContext, source: &str) -> &'static str {
     match source {
         "model" => "your own model",
         "ollama" if ctx.ai.analyzer.openai().is_some() => "the OpenAI-compatible vision endpoint",
+        "ollama" if ctx.ai.analyzer.plugin_provider().is_some() => "a plugin's vision analyzer",
         "ollama" => "the Ollama vision model",
         "node" => "the detection node",
         "builtin" => "the built-in detector",
@@ -168,6 +169,23 @@ fn ollama(ctx: &AppContext) -> Value {
             "enabled": enabled,
             "base_url": endpoint.base_url,
             "model": endpoint.model,
+            "model_present": true,
+            "installed": [],
+            "next_step": next_step,
+        });
+    }
+    if let (true, Some(plugin)) = (ctx.has_role("analysis"), ctx.ai.analyzer.plugin_provider()) {
+        // A Python plugin does the labelling. What it talks to is its own
+        // business; all that is known here is that it is loaded.
+        let next_step = (!enabled).then(|| {
+            format!("The {plugin} analyzer plugin is loaded. Turn on AI labelling to use it.")
+        });
+        return json!({
+            "state": if enabled { "ready" } else { "off" },
+            "provider": plugin,
+            "enabled": enabled,
+            "base_url": "",
+            "model": model,
             "model_present": true,
             "installed": [],
             "next_step": next_step,

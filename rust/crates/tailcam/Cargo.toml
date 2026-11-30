@@ -20,6 +20,7 @@ name = "tailcamw"
 path = "src/bin/tailcamw.rs"
 
 [dependencies]
+tailcam-addon.workspace = true
 tailcam-capture.workspace = true
 tailcam-core.workspace = true
 tailcam-fleet.workspace = true

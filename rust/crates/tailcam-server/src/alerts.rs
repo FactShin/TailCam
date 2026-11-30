@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
+use tailcam_addon::PluginHost;
 use tailcam_capture::{CameraManager, CameraStatus};
 use tailcam_core::config::AppConfig;
 use tailcam_notify::{
@@ -22,6 +23,8 @@ pub struct Alerts {
     ha_apply: Mutex<()>,
     /// The motion event log, while that plugin is installed.
     event_log: RwLock<Option<EventLogger>>,
+    /// Python plugins with hooks for motion events, while any are loaded.
+    plugin_hooks: RwLock<Option<Arc<PluginHost>>>,
 }
 
 /// Every camera on this node as the integrations see it, in discovery order.
@@ -58,6 +61,7 @@ impl Alerts {
             ha_mqtt: Mutex::new(None),
             ha_apply: Mutex::new(()),
             event_log: RwLock::new(None),
+            plugin_hooks: RwLock::new(None),
         }
     }
 
@@ -101,6 +105,11 @@ impl Alerts {
         }
     }
 
+    /// Point motion events at the Python plugin host, or away from it.
+    pub fn set_plugin_hooks(&self, host: Option<Arc<PluginHost>>) {
+        *self.plugin_hooks.write() = host;
+    }
+
     /// Switch the motion event log on or off (plugin reload).
     pub fn set_event_log(&self, log: Option<EventLogger>) {
         *self.event_log.write() = log;
@@ -121,6 +130,11 @@ impl Alerts {
             if let Err(error) = log.on_motion(event) {
                 tracing::warn!("the motion event log could not be written: {error}");
             }
+        }
+        // Queued, not run here: a Python hook may take its time.
+        let hooks = self.plugin_hooks.read().clone();
+        if let Some(host) = hooks {
+            host.motion(event);
         }
     }
 

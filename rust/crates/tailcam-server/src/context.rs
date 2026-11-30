@@ -411,6 +411,7 @@ impl AppContext {
         self.monitor.stop();
         self.storage_migration.shutdown();
         self.alerts.shutdown();
+        self.market.shutdown();
         let workers: Vec<MotionWorker> =
             self.motion_workers.lock().drain().map(|(_, worker)| worker).collect();
         for worker in workers {

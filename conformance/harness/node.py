@@ -12,6 +12,7 @@ Python reference launcher, ``conformance/pyref.py``.
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 import shlex
@@ -205,8 +206,9 @@ class Node:
                 args += ["--roles", ",".join(self.roles)]
             result = self.cli(*args)
             assert result.returncode == 0, f"setup failed: {result.stdout}\n{result.stderr}"
-            patch: dict[str, dict[str, Any]] = {}
-            _merge(patch, BASE_CONFIG)
+            # A copy: merging a node's own settings into the shared defaults
+            # would hand them to every node configured after it.
+            patch: dict[str, dict[str, Any]] = copy.deepcopy(BASE_CONFIG)
             _merge(patch, self.config_patch)
             self.patch_config(patch)
         self._configured = True

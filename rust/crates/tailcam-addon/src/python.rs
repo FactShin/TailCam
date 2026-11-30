@@ -1,0 +1,171 @@
+//! Finding a Python to run the add-on with.
+//!
+//! In order: the one named in `TAILCAM_PYTHON`; the add-on's own environment
+//! under the data directory (made by `tailcam addon install`); and, where the
+//! caller allows it, whatever `python3` or `python` is on the path. The
+//! plugin host needs nothing beyond the standard library, so any Python will
+//! do for it. Training does not: its libraries have to be importable, which
+//! in practice means the add-on's own environment.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// The oldest Python the add-on's code runs on.
+pub const MINIMUM: (u32, u32) = (3, 9);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// Named in `TAILCAM_PYTHON`.
+    Chosen,
+    /// The add-on's own environment.
+    Environment,
+    /// Found on the path.
+    System,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Python {
+    pub path: PathBuf,
+    pub version: (u32, u32),
+    pub origin: Origin,
+}
+
+/// Where the add-on's own environment lives.
+pub fn environment_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("addon").join("venv")
+}
+
+/// The interpreter inside an environment, wherever the platform puts it.
+pub fn environment_python(environment: &Path) -> PathBuf {
+    if cfg!(windows) {
+        environment.join("Scripts").join("python.exe")
+    } else {
+        environment.join("bin").join("python")
+    }
+}
+
+/// A child that must not open a console window on Windows, where the server
+/// may be running with none.
+pub fn quiet(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+/// Ask `path` for its version. `None` when it is not a working Python (the
+/// Windows store placeholder, for one), or does not answer in time.
+pub fn probe(path: &Path) -> Option<(u32, u32)> {
+    let mut command = Command::new(path);
+    command
+        .args(["-c", "import sys; print(sys.version_info[0], sys.version_info[1])"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = quiet(&mut command).spawn().ok()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let output = child.wait_with_output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut parts = text.split_whitespace().map(str::parse::<u32>);
+    Some((parts.next()?.ok()?, parts.next()?.ok()?))
+}
+
+fn usable(path: PathBuf, origin: Origin) -> Result<Python, String> {
+    match probe(&path) {
+        Some(version) if version >= MINIMUM => Ok(Python { path, version, origin }),
+        Some((major, minor)) => Err(format!(
+            "{} is Python {major}.{minor}; the add-on needs {}.{} or newer",
+            path.display(),
+            MINIMUM.0,
+            MINIMUM.1
+        )),
+        None => Err(format!("{} is not a working Python", path.display())),
+    }
+}
+
+/// The Python to use. `system` allows falling back to one on the path.
+pub fn find(data_dir: &Path, system: bool) -> Result<Python, String> {
+    if let Some(chosen) = std::env::var_os("TAILCAM_PYTHON").filter(|value| !value.is_empty()) {
+        // Named on purpose: if it does not work, say so instead of quietly
+        // using a different one.
+        return usable(PathBuf::from(chosen), Origin::Chosen);
+    }
+    let own = environment_python(&environment_dir(data_dir));
+    if own.is_file() {
+        if let Ok(python) = usable(own, Origin::Environment) {
+            return Ok(python);
+        }
+    }
+    if system {
+        for name in ["python3", "python"] {
+            if let Ok(python) = usable(PathBuf::from(name), Origin::System) {
+                return Ok(python);
+            }
+        }
+    }
+    Err(if system {
+        "No Python 3.9 or newer was found. Install Python, or run `tailcam addon install`."
+            .to_string()
+    } else {
+        "The Python add-on is not installed. Run `tailcam addon install`.".to_string()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn something_that_is_not_python_is_refused() {
+        let missing = std::env::temp_dir().join("tailcam-no-such-python");
+        assert_eq!(probe(&missing), None);
+        let refused = usable(missing, Origin::Chosen).unwrap_err();
+        assert!(refused.ends_with("is not a working Python"), "{refused}");
+    }
+
+    #[test]
+    fn the_environment_interpreter_is_where_the_platform_puts_it() {
+        let environment = environment_dir(Path::new("data"));
+        assert_eq!(environment, Path::new("data").join("addon").join("venv"));
+        let python = environment_python(&environment);
+        assert!(python.starts_with(&environment));
+        let name = python.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name, if cfg!(windows) { "python.exe" } else { "python" });
+    }
+
+    #[test]
+    fn a_python_on_the_path_is_found_and_described() {
+        // Every machine these tests run on has one; a machine without is
+        // told so by `find`, which is the other thing checked here.
+        let empty = std::env::temp_dir().join("tailcam-addon-nothing-here");
+        match find(&empty, true) {
+            Ok(python) => {
+                assert!(python.version >= MINIMUM);
+                assert_eq!(probe(&python.path), Some(python.version));
+            }
+            Err(reason) => assert!(reason.starts_with("No Python 3.9 or newer"), "{reason}"),
+        }
+        if std::env::var_os("TAILCAM_PYTHON").is_none() {
+            let reason = find(&empty, false).unwrap_err();
+            assert_eq!(reason, "The Python add-on is not installed. Run `tailcam addon install`.");
+        }
+    }
+}

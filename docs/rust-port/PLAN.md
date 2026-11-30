@@ -30,11 +30,12 @@ the Rust binary is held to in CI.
 | Three-node fleet | Passes with the Rust binary as the camera node, the storage node, the hub, or all three, next to Python 1.10 nodes. |
 | Unified storage (catalog, locations, policy, transfers, outbound queue, migration; 29 routes) | **Done** as a service: the storage file passes, and transfers were checked over real HTTP in every direction between Rust and Python 1.10 nodes. Motion thumbnails and deletes go through the catalog. **Not yet:** recordings, snapshots and timelapses still write to the media folder when unified storage is on, so a Rust node with a storage policy applied behaves differently from 1.10 until those producers are ported. |
 | Notifications (Discord, Telegram, webhook) and Home Assistant over MQTT | **Done.** Request bodies and the MQTT packet sequence were compared byte for byte with what Python sends. Not yet tried against a real broker or a real Discord or Telegram. |
-| Settings pages | AI, detection, notifications and integrations **done**. Plugins **done**: the registry, checksum-verified install, enable, remove, and the four published plugins (ntfy, Slack, motion event log, OpenAI-compatible analyzer) built in natively. Any other Python plugin file is kept but not run until the Python add-on exists, and the responses say which. Agent access **done**. HomeKit settings are kept, but the bridge itself is not in this build yet and says so. |
+| Settings pages | AI, detection, notifications and integrations **done**. Plugins **done**: the registry, checksum-verified install, enable, remove, and the four published plugins (ntfy, Slack, motion event log, OpenAI-compatible analyzer) built in natively. Any other Python plugin runs in the Python add-on's plugin host (a child process, started only when one is installed), with any Python 3.9+ on the machine; without one the responses say why it is not running. Agent access **done**. HomeKit settings are kept, but the bridge itself is not in this build yet and says so. |
 | Analysis role (built-in detector, Ollama, detection node, inference routing) | **Done.** The built-in detector is YOLOv4-tiny from the official weights, checked against a pinned SHA-256 and run on a pure-Rust engine: no OpenCV. On sample photos it finds the same objects as OpenCV with boxes within about 1%, in about 120 ms a frame on one core where OpenCV takes about 100 ms on the same machine. Trained `.pt` models wait for the Python add-on. |
 | Housekeeping loop: camera and node up/down alerts, retention cleanup, stale remote recordings, replug discovery | **Done.** |
 | MCP server | **Done.** `/mcp` (stateless streamable HTTP), `tailcam mcp stdio`, the agent-access settings page, all 47 tools, resources and prompts. Held to the golden tool list entry by entry, and to 118 exchanges recorded from the Python server (same replies, same requests to the node, same audit records). The 19 dataset, model and training tools answer with the node's 501 until those routes land. |
-| Training, active learning, Python sidecar, HomeKit | Not started. |
+| Python add-on | **Started.** The add-on is a small Python package carried inside the binary (`rust/addon/`), written to the data directory on first use and run as supervised child processes over JSON-RPC (`tailcam-addon`). Its plugin host is **done**: third-party 1.x plugins run unchanged. `tailcam addon status|install|remove` manages a private environment for the libraries. Still to come in it: the training engine and `.pt` models, the VLM labelers, Label Studio, HomeKit. |
+| Datasets, models, training runs, active learning (routes and services) | In progress. |
 | `/api/v2`: one settings document per camera, device controls, and the AI setup view | **Done**, server and dashboard. The camera page shows capture, the device's own controls, motion and detection per camera; AI Studio opens on the setup view. Any node answers for any camera in the fleet; a camera on a 1.x node is listed and says why it cannot be changed. Linux device controls have not run on a physical camera. See `V2_API.md`. |
 | Windows and macOS capture | Written, on the `nokhwa` library (Media Foundation and AVFoundation) behind the same interface as the Linux source: the camera's own JPEG first, formats and controls reported to the v2 API. It compiles and passes its unit tests on both systems in CI; **it has not run on a physical camera.** |
 | Command line: `cameras`, `config`, `status`, `doctor`, `tailscale`, service install and control (systemd, launchd, Scheduled Task, same names as 1.x), `migrate`, `plugins` | **Done.** The CLI file passes. Service installation is checked by the text it generates; it has not been run against a real service manager. `update`, `mcp stdio` and `app` are still to come. |
@@ -238,23 +239,24 @@ Design rules for the spine:
 
 The sidecar boundary:
 
-- A separate pip package, `tailcam-sidecar`, holding the Python that stays: today's
-  `training/runner.py` and `engine.py`, the model classes in `training/inference.py`,
-  `activelearning/florence.py`, `qwen.py`, `labelstudio.py`, `plugins/`, `integrations/homekit.py`.
-- Three services, each its own child process so a torch crash cannot take plugins or HomeKit down:
-  `ml` (train, predict, label, fine-tune), `plugins` (the existing pluggy registry), `homekit`.
-- Newline-delimited JSON-RPC over stdio. Frames cross as JPEG bytes; progress and epoch events are
-  notifications; stop is a request. The Rust core starts a service on first use, restarts it with
-  backoff, and reports its state through the existing readiness tasks.
-- Installed only on request (`--with-ml`, `--with-homekit`, or when Python plugins are present) into
-  its own virtualenv. Today's extras map onto it: `training`, `florence2`, `qwen-vl`,
-  `activelearning`, `homekit`. `mqtt` and `desktop` become native; `webrtc` and `turbojpeg` are
-  declared but unused by any code and are dropped.
-- The sidecar distribution provides the importable `tailcam` Python package. Existing plugins
-  import `tailcam.plugins.sdk`, `tailcam.plugins.hookspecs`, `tailcam.paths` and
-  `tailcam.ai.analyzer`; the PyPI project `tailcam` becomes a binary-only wheel with no Python
-  modules, so the two do not collide. `tailcam[homekit]` and the other extras keep working by
-  depending on `tailcam-sidecar[...]`.
+- As built, it is called the Python add-on and is not a separate pip package: its source
+  (`rust/addon/`) is embedded in the `tailcam` binary and written to `<data-dir>/addon/pkg-<digest>/`
+  the first time it is needed, so the Python always matches the binary that starts it. It holds
+  what has to stay Python: the plugin host today; the training runner, the `.pt` model classes, the
+  Florence-2 and Qwen labelers, the Label Studio client and the HomeKit bridge as they land.
+- One child process per service, so a torch crash cannot take plugins or HomeKit down: `plugins`,
+  then `ml` and `homekit`.
+- Newline-delimited JSON-RPC over stdio. Frames cross as base64 JPEG; progress events are
+  notifications. The server starts a service on first use, restarts it after a crash with a growing
+  pause, and the child exits when the server's end of the pipe closes.
+- It runs on the add-on's own environment (`tailcam addon install <part>`, parts named after the
+  1.x extras: `plugins`, `training`, `activelearning`, `florence2`, `qwen-vl`, `homekit`), on the
+  Python named in `TAILCAM_PYTHON`, or, for plugins only, on any Python 3.9+ on the machine. `mqtt`
+  and `desktop` became native; `webrtc` and `turbojpeg` were declared but unused and are dropped.
+- The add-on carries a stand-in `tailcam` Python package with only the modules plugins import
+  (`tailcam.plugins.sdk`, `tailcam.plugins.hookspecs`, `tailcam.paths`, `tailcam.ai.analyzer`,
+  `tailcam.notify.service`, `tailcam.logging_setup`). It is on the module path of the add-on's
+  processes only, so it never collides with anything installed.
 
 Deliberately not built during the port, but the types leave room for them: passing camera MJPEG
 through without re-encoding, a WebRTC backend, a language-neutral plugin protocol. Parity first;

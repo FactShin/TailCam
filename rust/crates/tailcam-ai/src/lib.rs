@@ -15,7 +15,7 @@ pub mod remote;
 pub mod router;
 pub mod yolo;
 
-pub use analyzer::{OllamaAnalyzer, OpenAiSettings};
+pub use analyzer::{OllamaAnalyzer, OpenAiSettings, PluginAnalyzers};
 pub use detector::{BuiltinDetector, DetectorStatus};
 pub use http::Http;
 pub use openai::OpenAiEndpoint;

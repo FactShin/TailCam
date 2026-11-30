@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+tailcam-addon.workspace = true
 tailcam-ai.workspace = true
 tailcam-capture.workspace = true
 tailcam-core.workspace = true
