@@ -77,9 +77,9 @@ function HomeKitCard({ hk }: { hk: HomeKitStatus }) {
 
       {!hk.available && (
         <div className="intg-warn">
-          Install <code>tailcam[homekit]</code> in the same Python environment as this server,
-          then restart TailCam. See <a href="/docs/installation">installation instructions</a> for
-          pipx, virtual environments, and OS installers.
+          HomeKit runs in TailCam&apos;s optional Python add-on. On this node, run{" "}
+          <code>tailcam addon install homekit</code>. This page notices within a minute; no
+          restart is needed.
         </div>
       )}
 

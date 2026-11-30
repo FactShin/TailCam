@@ -392,6 +392,7 @@ impl AppContext {
         }
         crate::routes::plugins::apply(self);
         self.alerts.apply_homeassistant_config();
+        crate::homekit::apply(self);
         let (auto_serve, port, serve_port) = {
             let config = self.config.read();
             (config.tailscale.auto_serve, config.server.port, config.tailscale.serve_port)
@@ -412,6 +413,7 @@ impl AppContext {
         self.storage_migration.shutdown();
         self.alerts.shutdown();
         self.market.shutdown();
+        crate::homekit::shutdown(self);
         let workers: Vec<MotionWorker> =
             self.motion_workers.lock().drain().map(|(_, worker)| worker).collect();
         for worker in workers {

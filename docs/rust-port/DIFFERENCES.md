@@ -73,7 +73,8 @@ a bug.
 | What | 1.10 | 2.0 |
 |---|---|---|
 | `POST /api/notifications` with a field set to `null` | Stored the null, which then could not be written to the settings file | Treated as not sent |
-| HomeKit | Bridge runs when HAP-python is installed | Settings are read and saved; `available` is false and `error` says the bridge is not in this build yet |
+| HomeKit | Bridge runs in the server process when HAP-python is installed beside it | The same bridge (HAP-python) runs in the Python add-on, as a child process started while HomeKit is on and stopped when it is off. `tailcam addon install homekit` installs the library; the Integrations page notices within a minute, with no restart. If the bridge's process dies it is started again within seconds |
+| HomeKit pairing code drawn in the log | HAP-python printed a QR code to the terminal at each start | Not printed; the Integrations page shows it |
 | Retention cleanup | Every 5 minutes and at start | The same, from the housekeeping loop's first pass |
 
 ## Dashboard

@@ -145,3 +145,18 @@ Written but never run on a real camera, so this is as valuable as item 1.
 
 If the picture is green, purple or striped, send a snapshot and the "delivering" line: that is a
 pixel-format mix-up I can fix from that information alone.
+
+## 10. HomeKit and your own plugins (only if you use them)
+
+Both run in the optional Python add-on. The bridge has been run against the real HAP-python
+library here (it starts, hands out a setup code and QR, and comes back after its process is
+killed), but nothing here has an iPhone to pair with.
+
+| Do | Expect |
+|---|---|
+| `tailcam addon status` | The Python it found, and which parts are installed. |
+| `tailcam addon install homekit` | A private environment under the data directory, with HAP-python in it. Nothing else on the machine changes. |
+| Open **Settings → Integrations** within a minute. | The HomeKit switch is no longer greyed out. Turn it on: a setup code and a QR code appear. |
+| In the Home app: **+ → Add Accessory → More options**, scan the QR. | The bridge pairs, and each camera appears as a tile with a still picture. |
+| Open a camera tile. | Live video within a few seconds (this needs `ffmpeg` on the node). |
+| If you have a plugin of your own in the plugins folder: open **Settings → Plugins**. | It is listed as loaded, and what it contributes (a channel, a provider) is in the lists. If it imports something the add-on's Python lacks, the page says which module. |

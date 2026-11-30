@@ -29,7 +29,12 @@ const FIXTURE: &str = include_str!("../../fixtures/python-1.10-storage.sql");
 fn load() -> (Scratch, Arc<StorageService>) {
     let scratch = Scratch::new("python-db");
     let store = Store::open(scratch.path("tailcam.db")).unwrap();
-    let sql = FIXTURE.replace("{ROOT}", scratch.0.to_str().unwrap());
+    // The root appears in plain columns and inside JSON documents. Inside
+    // JSON a backslash, which every Windows path has, is written doubled.
+    let root = scratch.0.to_str().unwrap();
+    let sql = FIXTURE
+        .replace("\"{ROOT}", &format!("\"{}", root.replace('\\', "\\\\")))
+        .replace("{ROOT}", root);
     store.with_connection(|conn| Ok(conn.execute_batch(&sql)?)).unwrap();
     let config = Arc::new(RwLock::new(AppConfig::defaults(scratch.path("config.toml"))));
     let node_id = store.node_id().unwrap();

@@ -120,25 +120,6 @@ fn packages(parts: &[&Part]) -> Vec<&'static str> {
     wanted
 }
 
-/// Which of `modules` this Python can import, asked without importing them
-/// (torch alone takes seconds to import).
-fn importable(python: &Path, modules: &[&str]) -> Vec<String> {
-    let script = "import importlib.util, sys\n\
-                  for name in sys.argv[1:]:\n\
-                  \x20   try:\n\
-                  \x20       found = importlib.util.find_spec(name) is not None\n\
-                  \x20   except Exception:\n\
-                  \x20       found = False\n\
-                  \x20   if found:\n\
-                  \x20       print(name)\n";
-    let mut command = std::process::Command::new(python);
-    command.arg("-c").arg(script).args(modules).stdin(Stdio::null()).stderr(Stdio::null());
-    match python::quiet(&mut command).output() {
-        Ok(output) => String::from_utf8_lossy(&output.stdout).lines().map(str::to_string).collect(),
-        Err(_) => Vec::new(),
-    }
-}
-
 fn origin(python: &Python) -> &'static str {
     match python.origin {
         Origin::Chosen => "named in TAILCAM_PYTHON",
@@ -169,7 +150,7 @@ fn status(paths: &Paths, style: Style) -> String {
     ]);
     let every: Vec<&str> = PARTS.iter().flat_map(|part| part.proves.iter().copied()).collect();
     let present = match &found {
-        Ok(python) => importable(&python.path, &every),
+        Ok(python) => python::importable(&python.path, &every),
         Err(_) => Vec::new(),
     };
     for part in &PARTS {

@@ -7,11 +7,13 @@
 //! run as child processes ([`service`]) with whatever Python the machine has
 //! ([`python`]). Nothing here starts unless one of those features is used.
 
+pub mod homekit;
 pub mod package;
 pub mod plugins;
 pub mod python;
 pub mod service;
 
+pub use homekit::HomeKit;
 pub use plugins::{HostInputs, PluginHost, Summary};
 pub use python::Python;
 pub use service::{AddonError, Launch, Launcher, Service};

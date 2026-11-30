@@ -8,8 +8,9 @@ the add-on needs no third-party package to host plugins.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 PROJECT = "tailcam"
 #: The attribute a marked function carries (pluggy's ``<project>_impl``).

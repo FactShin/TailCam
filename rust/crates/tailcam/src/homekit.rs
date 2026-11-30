@@ -1,9 +1,9 @@
 //! `tailcam homekit`: the Apple HomeKit bridge settings, read from the
-//! config file.
+//! config file, and whether this machine can run the bridge.
 //!
-//! The bridge itself is built on HAP-python and has not been ported, so
-//! where 1.x reported whether that library was installed, this build says
-//! that it has no bridge. Everything else is the saved configuration.
+//! The bridge is built on HAP-python and runs in the Python add-on, so
+//! where 1.x reported whether that library was installed beside it, this
+//! reports whether the add-on's Python has it.
 
 use std::io::Write;
 
@@ -30,7 +30,7 @@ pub fn valid_pin(pin: &str) -> bool {
     shaped && !PIN_BLOCKLIST.contains(&pin.replace('-', "").as_str())
 }
 
-fn table(homekit: &HomeKitConfig, ffmpeg_found: bool) -> Table {
+fn table(homekit: &HomeKitConfig, ffmpeg_found: bool, library: bool) -> Table {
     let mut table = Table::new("Apple HomeKit", &["Setting", "Value"]);
     let mut row = |setting: &str, value: String| table.row(vec![setting.into(), value.into()]);
     row("Enabled", if homekit.enabled { "yes" } else { "no" }.to_string());
@@ -48,7 +48,14 @@ fn table(homekit: &HomeKitConfig, ffmpeg_found: bool) -> Table {
         "Cameras",
         if homekit.cameras.is_empty() { "all".to_string() } else { homekit.cameras.join(", ") },
     );
-    row("Bridge", "not included in this build (HomeKit still needs TailCam 1.x)".to_string());
+    row(
+        "HAP-python",
+        if library {
+            "installed".to_string()
+        } else {
+            "missing — tailcam addon install homekit".to_string()
+        },
+    );
     row(
         "ffmpeg (live video)",
         if ffmpeg_found {
@@ -65,8 +72,12 @@ pub fn command() -> Result<u8, String> {
     let config = AppConfig::load(Paths::from_env().config_file()).map_err(|err| err.to_string())?;
     let style = Style::for_stdout();
     let mut out = std::io::stdout();
+    let paths = Paths::from_env();
     let ffmpeg_found = proc::which(&config.homekit.ffmpeg).is_some();
-    say!(out, "{}", table(&config.homekit, ffmpeg_found).render(style));
+    let library = tailcam_addon::python::find(paths.data_dir(), true)
+        .map(|python| !tailcam_addon::python::importable(&python.path, &["pyhap"]).is_empty())
+        .unwrap_or(false);
+    say!(out, "{}", table(&config.homekit, ffmpeg_found, library).render(style));
     let pairing = "Pair in the Home app: + → Add Accessory → More options, then scan the QR \
                    from Settings → Integrations (or type the setup code). Apple Home consumes \
                    camera video over HAP — Matter does not carry camera streams.";
@@ -90,7 +101,7 @@ mod tests {
 
     #[test]
     fn the_table_shows_the_saved_settings() {
-        let text = table(&HomeKitConfig::default(), true).render(Style::PLAIN);
+        let text = table(&HomeKitConfig::default(), true, false).render(Style::PLAIN);
         for row in [
             "│ Enabled             │ no ",
             "│ Bridge name         │ TailCam ",
@@ -101,8 +112,8 @@ mod tests {
         ] {
             assert!(text.contains(row), "{row}\n{text}");
         }
-        // No claim that a bridge is ready to pair.
-        assert!(text.contains("│ Bridge              │ not included in this build"), "{text}");
+        // Without the library, the row says how to get it.
+        assert!(text.contains("│ HAP-python          │ missing — tailcam addon install homekit"));
 
         let configured = HomeKitConfig {
             enabled: true,
@@ -111,7 +122,7 @@ mod tests {
             ffmpeg: "/opt/ffmpeg".to_string(),
             ..Default::default()
         };
-        let text = table(&configured, false).render(Style::PLAIN);
+        let text = table(&configured, false, true).render(Style::PLAIN);
         assert!(text.contains("│ Enabled             │ yes "), "{text}");
         assert!(text.contains("│ Setup code          │ 031-45-154 "), "{text}");
         assert!(text.contains("│ Cameras             │ /dev/video0, /dev/video2 "), "{text}");

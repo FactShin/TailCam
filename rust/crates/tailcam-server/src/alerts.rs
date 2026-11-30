@@ -1,10 +1,10 @@
 //! Telling the outside world: notification channels and the Home Assistant
 //! MQTT publisher, and the one place every event fans out from.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::{Mutex, RwLock};
-use tailcam_addon::PluginHost;
+use tailcam_addon::{HomeKit, PluginHost};
 use tailcam_capture::{CameraManager, CameraStatus};
 use tailcam_core::config::AppConfig;
 use tailcam_notify::{
@@ -25,6 +25,9 @@ pub struct Alerts {
     event_log: RwLock<Option<EventLogger>>,
     /// Python plugins with hooks for motion events, while any are loaded.
     plugin_hooks: RwLock<Option<Arc<PluginHost>>>,
+    /// The HomeKit bridge's handle, once anything has needed it. See
+    /// `crate::homekit`.
+    pub homekit: OnceLock<Arc<HomeKit>>,
 }
 
 /// Every camera on this node as the integrations see it, in discovery order.
@@ -62,6 +65,7 @@ impl Alerts {
             ha_apply: Mutex::new(()),
             event_log: RwLock::new(None),
             plugin_hooks: RwLock::new(None),
+            homekit: OnceLock::new(),
         }
     }
 

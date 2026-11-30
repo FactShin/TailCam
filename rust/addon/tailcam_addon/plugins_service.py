@@ -25,7 +25,6 @@ from tailcam.ai.analyzer import Analysis
 from tailcam.notify.service import NotificationEvent
 from tailcam.plugins import sdk
 from tailcam.plugins.hookspecs import HOOKS, IMPL_ATTRIBUTE, PROJECT, MotionEventData
-
 from tailcam_addon.rpc import RpcError, Server
 
 log = logging.getLogger("tailcam.plugins")

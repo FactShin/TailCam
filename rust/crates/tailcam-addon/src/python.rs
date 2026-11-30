@@ -88,6 +88,25 @@ pub fn probe(path: &Path) -> Option<(u32, u32)> {
     Some((parts.next()?.ok()?, parts.next()?.ok()?))
 }
 
+/// Which of `modules` this Python could import, asked without importing
+/// them (torch alone takes seconds to import).
+pub fn importable(python: &Path, modules: &[&str]) -> Vec<String> {
+    let script = "import importlib.util, sys\n\
+                  for name in sys.argv[1:]:\n\
+                  \x20   try:\n\
+                  \x20       found = importlib.util.find_spec(name) is not None\n\
+                  \x20   except Exception:\n\
+                  \x20       found = False\n\
+                  \x20   if found:\n\
+                  \x20       print(name)\n";
+    let mut command = Command::new(python);
+    command.arg("-c").arg(script).args(modules).stdin(Stdio::null()).stderr(Stdio::null());
+    match quiet(&mut command).output() {
+        Ok(output) => String::from_utf8_lossy(&output.stdout).lines().map(str::to_string).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
 fn usable(path: PathBuf, origin: Origin) -> Result<Python, String> {
     match probe(&path) {
         Some(version) if version >= MINIMUM => Ok(Python { path, version, origin }),
@@ -162,6 +181,11 @@ mod tests {
                 assert_eq!(probe(&python.path), Some(python.version));
             }
             Err(reason) => assert!(reason.starts_with("No Python 3.9 or newer"), "{reason}"),
+        }
+        if let Ok(python) = find(&empty, true) {
+            // The standard library is there; a made-up module is not.
+            let found = importable(&python.path, &["json", "tailcam_no_such_module", "os.path"]);
+            assert_eq!(found, ["json", "os.path"]);
         }
         if std::env::var_os("TAILCAM_PYTHON").is_none() {
             let reason = find(&empty, false).unwrap_err();

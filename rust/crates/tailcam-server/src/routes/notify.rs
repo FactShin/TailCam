@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use http::StatusCode;
 use serde_json::{json, Value};
-use tailcam_core::config::HomeKitConfig;
 use tailcam_notify::{
     camera_entries, camera_yaml, public_base_url, selected_cameras, MqttPublisher,
 };
@@ -15,6 +14,7 @@ use tailcam_notify::{
 use crate::alerts::camera_summaries;
 use crate::api::{json as reply, ApiError, HandlerResult, Req};
 use crate::context::AppContext;
+use crate::homekit::{self, generate_pin};
 use crate::validate::{float, int, text, Fields, Problems};
 
 // -- notifications ---------------------------------------------------------
@@ -110,59 +110,8 @@ pub async fn test_notification(ctx: Arc<AppContext>, _req: Req) -> HandlerResult
 
 // -- Apple HomeKit ---------------------------------------------------------
 
-/// Setup codes HomeKit refuses as too easy to guess.
-const PIN_BLOCKLIST: [&str; 12] = [
-    "12345678", "87654321", "00000000", "11111111", "22222222", "33333333", "44444444", "55555555",
-    "66666666", "77777777", "88888888", "99999999",
-];
-
-/// A well-formed, non-trivial HomeKit setup code (`XXX-XX-XXX`).
-fn valid_pin(pin: &str) -> bool {
-    let bytes = pin.as_bytes();
-    let shaped = bytes.len() == 10
-        && bytes.iter().enumerate().all(|(index, byte)| match index {
-            3 | 6 => *byte == b'-',
-            _ => byte.is_ascii_digit(),
-        });
-    shaped && !PIN_BLOCKLIST.contains(&pin.replace('-', "").as_str())
-}
-
-fn generate_pin() -> String {
-    loop {
-        let digits = format!("{:08}", rand::random::<u32>() % 100_000_000);
-        let pin = format!("{}-{}-{}", &digits[0..3], &digits[3..5], &digits[5..8]);
-        if valid_pin(&pin) {
-            return pin;
-        }
-    }
-}
-
 fn homekit_status(ctx: &AppContext) -> Value {
-    let config: HomeKitConfig = ctx.config.read().homekit.clone();
-    let configured = config.ffmpeg.trim();
-    let ffmpeg = if configured.is_empty() { "ffmpeg" } else { configured };
-    let cameras: Vec<Value> = selected_cameras(&camera_summaries(&ctx.manager), &[])
-        .into_iter()
-        .map(|camera| json!({ "id": camera.id, "name": camera.name }))
-        .collect();
-    json!({
-        "enabled": config.enabled,
-        // The bridge itself is not part of this build yet; the settings are
-        // kept so nothing is lost when it is.
-        "available": false,
-        "ffmpeg_present": tailcam_core::proc::which(ffmpeg).is_some()
-            || tailcam_media::ffmpeg::available(),
-        "running": false,
-        "paired": false,
-        "pin": if valid_pin(&config.pin) { config.pin.as_str() } else { "" },
-        "setup_uri": null,
-        "setup_qr": null,
-        "bridge_name": config.bridge_name,
-        "port": config.port,
-        "error": if config.enabled { "The HomeKit bridge is not available in this build yet" } else { "" },
-        "selected": config.cameras,
-        "cameras": cameras,
-    })
+    homekit::status(ctx)
 }
 
 /// Switch on or configure the Apple HomeKit bridge.
@@ -195,16 +144,14 @@ pub fn update_homekit(ctx: &AppContext, req: &Req) -> HandlerResult {
         }
         config.save().map_err(ApiError::internal)?;
     }
+    // Restart to the new settings, or stop.
+    homekit::apply(ctx);
     Ok(reply(&homekit_status(ctx)))
 }
 
 /// Forget every paired controller so HomeKit can be paired from scratch.
 pub fn reset_homekit(ctx: &AppContext, _req: &Req) -> HandlerResult {
-    if let Err(error) = std::fs::remove_file(ctx.paths.config_dir().join("homekit.state")) {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            tracing::debug!("HomeKit state unlink: {error}");
-        }
-    }
+    homekit::reset_pairing(ctx);
     Ok(reply(&homekit_status(ctx)))
 }
 
@@ -298,20 +245,4 @@ pub fn update_homeassistant(ctx: &AppContext, req: &Req) -> HandlerResult {
     }
     ctx.alerts.apply_homeassistant_config();
     Ok(reply(&homeassistant_status(ctx)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn setup_codes_must_be_well_formed_and_not_trivial() {
-        assert!(valid_pin("031-45-154"));
-        for bad in ["", "03145154", "031-45-15", "031-4a-154", "123-45-678", "000-00-000"] {
-            assert!(!valid_pin(bad), "{bad}");
-        }
-        for _ in 0..50 {
-            assert!(valid_pin(&generate_pin()));
-        }
-    }
 }

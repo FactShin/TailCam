@@ -13,8 +13,9 @@ import os
 import sys
 import threading
 import traceback
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable
+from typing import Any
 
 from tailcam_addon import PROTOCOL
 
@@ -91,7 +92,9 @@ class Server:
         function = self._methods.get(str(message.get("method")))
         if function is None:
             if request_id is not None:
-                self._error(request_id, METHOD_NOT_FOUND, f"unknown method: {message.get('method')}")
+                self._error(
+                    request_id, METHOD_NOT_FOUND, f"unknown method: {message.get('method')}"
+                )
             return
         params = message.get("params")
         try:

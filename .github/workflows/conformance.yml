@@ -36,7 +36,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pip install -e ".[dev]" -r conformance/requirements.txt
       - name: Lint the kit
-        run: ruff check conformance contract && ruff format --check conformance contract
+        run: ruff check conformance contract rust/addon && ruff format --check conformance contract rust/addon
       - name: The committed contract matches the Python implementation
         run: python contract/dump.py --check
       - name: Conformance suite passes against the Python reference
