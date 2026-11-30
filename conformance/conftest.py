@@ -10,6 +10,7 @@ Nothing in this directory imports the implementation under test.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -30,6 +31,12 @@ from harness.node import Node, is_reference  # noqa: E402
 _ACTIVE: list[Node] = []
 
 HAS_FFMPEG = shutil.which("ffmpeg") is not None
+# A build that is not Python is normally tested with no Python TailCam
+# installed at all. The few tests that pit the two against each other need
+# the reference too. TAILCAM_REQUIRE_REFERENCE=1 turns "not installed" from a
+# skip into a failure, for the CI step whose whole point is to run them.
+HAS_REFERENCE = importlib.util.find_spec("tailcam") is not None
+REQUIRE_REFERENCE = os.environ.get("TAILCAM_REQUIRE_REFERENCE") == "1"
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -40,6 +47,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.skip(reason="only meaningful for the Python reference"))
         if "v2" in item.keywords and is_reference():
             item.add_marker(pytest.mark.skip(reason="new in 2.0: not in the Python reference"))
+        if "both" in item.keywords and not (HAS_REFERENCE or REQUIRE_REFERENCE):
+            item.add_marker(pytest.mark.skip(reason="the Python reference is not installed here"))
 
 
 class _Factory:

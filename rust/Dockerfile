@@ -23,9 +23,12 @@ FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY rust/ rust/
 # Embedded in the binary: the dashboard just built (so the image always
-# matches the source) and the fallback pages' assets.
+# matches the source), the fallback pages' assets, the API description the
+# server publishes, and the launcher icon.
 COPY src/tailcam/web/static/ src/tailcam/web/static/
 COPY --from=web /app/src/tailcam/web/spa/ src/tailcam/web/spa/
+COPY contract/openapi.json contract/openapi.json
+COPY src/tailcam/desktop/assets/app-icon-512.png src/tailcam/desktop/assets/app-icon-512.png
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/rust/target \
     cd rust && cargo build --release --locked -p tailcam \

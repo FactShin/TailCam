@@ -6,8 +6,8 @@ events; the build under test is then started on the very same folders and
 must find all of it; and then the reference is started again and must still
 be at home, with whatever the new build added.
 
-It needs both implementations, so it is skipped when only the reference is
-being tested.
+It needs both implementations: it is skipped when only the reference is being
+tested, and where the reference is not installed beside the build under test.
 Source: src/tailcam/config.py, persistence/store.py, media/gallery.py.
 """
 
@@ -76,6 +76,7 @@ def stored(item: dict[str, Any]) -> tuple[Any, ...]:
 
 
 @pytest.mark.v2
+@pytest.mark.both
 @pytest.mark.ffmpeg
 def test_a_live_node_is_upgraded_in_place_and_can_go_back(
     make_node: Callable[..., Node], monkeypatch: pytest.MonkeyPatch
