@@ -108,6 +108,23 @@ byte for byte where another node or a 1.10 process reads them. These are the dif
 | A link or junction in place of a transfer's file on Windows | Followed | Refused | It is refused on every other system |
 | The database | One connection shared by all of storage | Storage opens its own connections | A reader never waits for a transfer being written; writers still queue for five seconds and then fail, as before |
 
+## Agent access (MCP)
+
+The tool list, schemas, resources, prompts and every reply are the same as 1.10. What differs is at
+the edges:
+
+| What | 1.10 | 2.0 | Why |
+|---|---|---|---|
+| `tailcam mcp stdio` in a client's config | Ran the Python entry point | The same words run this binary. The settings page still shows `tailcam mcp stdio`, not an absolute path | The dashboard builds its snippets by splitting that text on spaces, so a path with a space in it would break them |
+| Internal errors (`-32603`) | The text of a Python exception, for example `'list' object has no attribute 'items'` | Says what was wrong, for example `prompt arguments must be an object` | Same code; a message a person can act on |
+| A reply from the node with the wrong JSON shape | Usually `-32603`, with a few shapes let through by accident | Always `-32603` | |
+| A proxy prefix ending in a newline | Passed the guard, then refused by the HTTP library | Refused at the guard | The guard should be the thing that refuses |
+| An audit record that cannot be written | Raised after the action had already happened | Logged as a warning; the tool result is still returned | The action is done either way, and the caller should be told so |
+| stdio input that is not UTF-8 | Crashed | Answered with a parse error | |
+| An integer argument beyond 64 bits | Accepted | Refused as "must be an integer" | Nothing in TailCam counts that high |
+| An in-process reply | Unbounded | Capped at 64 MiB | A bound on memory |
+| stdio client timeout | 30 s for each phase of a request | 30 s for the whole request | |
+
 ## Updating and the network
 
 | What | 1.10 | 2.0 |
