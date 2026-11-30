@@ -21,3 +21,7 @@ tests/
 # Repo-level docs sources (the in-app wiki markdown lives under web-ui/ and is
 # bundled by the web build, so it is NOT excluded here).
 docs/
+
+# The Rust build's output (tens of gigabytes) and local agent worktrees.
+rust/target/
+.claude/

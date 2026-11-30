@@ -1,11 +1,15 @@
 //! Finding a Python to run the add-on with.
 //!
 //! In order: the one named in `TAILCAM_PYTHON`; the add-on's own environment
-//! under the data directory (made by `tailcam addon install`); and, where the
-//! caller allows it, whatever `python3` or `python` is on the path. The
-//! plugin host needs nothing beyond the standard library, so any Python will
-//! do for it. Training does not: its libraries have to be importable, which
-//! in practice means the add-on's own environment.
+//! under the data directory (made by `tailcam addon install`); the
+//! environment a TailCam 1.x install on this machine ran in, if it is still
+//! there; and, where the caller allows it, whatever `python3` or `python` is
+//! on the path.
+//!
+//! The third one is what makes an upgrade from 1.x painless: that
+//! environment already holds whatever the install used (HAP-python for
+//! HomeKit, Ultralytics for training, the libraries its plugins need), so
+//! those features keep working with nothing to reinstall.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,6 +24,8 @@ pub enum Origin {
     Chosen,
     /// The add-on's own environment.
     Environment,
+    /// The environment a TailCam 1.x install ran in.
+    Previous,
     /// Found on the path.
     System,
 }
@@ -34,6 +40,23 @@ pub struct Python {
 /// Where the add-on's own environment lives.
 pub fn environment_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("addon").join("venv")
+}
+
+/// Where a TailCam 1.x install kept its Python environment: inside the data
+/// directory on Linux and Windows, and under `~/.local/share/tailcam` on
+/// macOS and Linux whatever the data directory was.
+pub fn previous_environments(data_dir: &Path) -> Vec<PathBuf> {
+    let mut places = vec![data_dir.join("venv")];
+    if cfg!(unix) {
+        if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+            let classic =
+                PathBuf::from(home).join(".local").join("share").join("tailcam").join("venv");
+            if !places.contains(&classic) {
+                places.push(classic);
+            }
+        }
+    }
+    places
 }
 
 /// The interpreter inside an environment, wherever the platform puts it.
@@ -133,6 +156,14 @@ pub fn find(data_dir: &Path, system: bool) -> Result<Python, String> {
             return Ok(python);
         }
     }
+    for previous in previous_environments(data_dir) {
+        let python = environment_python(&previous);
+        if python.is_file() {
+            if let Ok(python) = usable(python, Origin::Previous) {
+                return Ok(python);
+            }
+        }
+    }
     if system {
         for name in ["python3", "python"] {
             if let Ok(python) = usable(PathBuf::from(name), Origin::System) {
@@ -171,6 +202,16 @@ mod tests {
     }
 
     #[test]
+    fn a_1x_install_s_environment_is_looked_for_where_1x_put_it() {
+        let data = Path::new("data");
+        let places = previous_environments(data);
+        assert_eq!(places[0], data.join("venv"));
+        if cfg!(unix) && std::env::var_os("HOME").is_some() {
+            assert!(places[1].ends_with(Path::new(".local/share/tailcam/venv")), "{places:?}");
+        }
+    }
+
+    #[test]
     fn a_python_on_the_path_is_found_and_described() {
         // Every machine these tests run on has one; a machine without is
         // told so by `find`, which is the other thing checked here.
@@ -187,7 +228,10 @@ mod tests {
             let found = importable(&python.path, &["json", "tailcam_no_such_module", "os.path"]);
             assert_eq!(found, ["json", "os.path"]);
         }
-        if std::env::var_os("TAILCAM_PYTHON").is_none() {
+        let upgraded = previous_environments(&empty)
+            .iter()
+            .any(|environment| environment_python(environment).is_file());
+        if std::env::var_os("TAILCAM_PYTHON").is_none() && !upgraded {
             let reason = find(&empty, false).unwrap_err();
             assert_eq!(reason, "The Python add-on is not installed. Run `tailcam addon install`.");
         }

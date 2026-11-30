@@ -14,6 +14,8 @@ on:
       - "src/tailcam/web/spa/**"
       - "src/tailcam/web/static/**"
       - ".github/workflows/rust.yml"
+      - "docker/**"
+      - ".dockerignore"
 
 concurrency:
   group: rust-${{ github.ref }}
@@ -57,6 +59,37 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Unit tests
         run: cargo test --workspace --no-fail-fast
+      # The install scripts are run for real, against this build packaged the
+      # way a release is. No service is registered.
+      - name: Build the binary
+        run: cargo build -p tailcam
+      - name: The installer installs this build
+        if: runner.os != 'Windows'
+        run: bash install/ci-check.sh
+      - name: The installer installs this build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./install/ci-check.ps1
+
+  container:
+    name: Container (native image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # The same check the 1.x image is held to: a hub with no camera and no
+      # elevated access starts, and a saved role change and the node's
+      # identity survive a restart.
+      - name: Build and start a hub from the native image
+        run: docker compose -f rust/docker-compose.hub.yml up -d --build
+      - name: Verify hub roles, identity and restart preservation
+        run: python .github/scripts/check_hub.py
+      - name: Container logs
+        if: always()
+        run: docker compose -f rust/docker-compose.hub.yml logs --no-color
+      - name: Clean up test containers and volumes
+        if: always()
+        run: docker compose -f rust/docker-compose.hub.yml down -v
 
   conformance:
     name: Conformance (Rust binary)

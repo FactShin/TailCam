@@ -10,3 +10,5 @@ marketplace/plugins/*.py text eol=lf
 rust/crates/tailcam-ai/models/* text eol=lf
 rust/crates/*/fixtures/** text eol=lf
 rust/addon/** text eol=lf
+# Shell scripts must stay LF to run; PowerShell reads either.
+rust/install/*.sh text eol=lf

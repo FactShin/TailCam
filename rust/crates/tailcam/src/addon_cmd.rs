@@ -124,6 +124,7 @@ fn origin(python: &Python) -> &'static str {
     match python.origin {
         Origin::Chosen => "named in TAILCAM_PYTHON",
         Origin::Environment => "the add-on's own environment",
+        Origin::Previous => "the environment TailCam 1.x ran in",
         Origin::System => "found on this machine",
     }
 }
