@@ -13,6 +13,8 @@
 pub mod enumerate;
 pub mod frame;
 pub mod manager;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod native;
 pub mod source;
 pub mod synthetic;
 #[cfg(target_os = "linux")]
@@ -20,6 +22,12 @@ pub mod v4l2;
 pub mod worker;
 
 pub use frame::{Frame, FrameBuffer, FrameConsumer, Pixels};
-pub use manager::{CameraManager, CameraSnapshot, StreamDefaults, StreamOverrides, StreamSettings};
-pub use source::{CameraDescriptor, CameraProperties, CameraSource};
-pub use worker::{CameraStatus, CameraWorker};
+pub use manager::{
+    CameraManager, CameraSnapshot, DetectionOverrides, MotionOverrides, StreamDefaults,
+    StreamOverrides, StreamSettings,
+};
+pub use source::{
+    CameraDescriptor, CameraProperties, CameraSource, ControlOption, Delivering,
+    DeviceCapabilities, DeviceControl, DeviceFormat, DeviceSize, FormatPreference,
+};
+pub use worker::{CameraStatus, CameraWorker, DeviceSettings};

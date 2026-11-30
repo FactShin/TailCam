@@ -12,11 +12,27 @@ conformance/test_media.py
 conformance/test_motion.py
 conformance/test_timelapse.py
 conformance/test_fleet.py
-# Phase 6 (unified storage): GET /api/v1/storage/policy.
---deselect=test_identity.py::test_viewer_can_read_storage_but_not_change_it
---deselect=test_identity.py::test_http_role_checks_are_set_membership_not_a_hierarchy
+conformance/test_storage.py
 # Training: dataset sample images.
 --deselect=test_media.py::test_missing_files_are_json_404
 --deselect=test_motion.py::test_motion_thumbnails_become_labelled_training_samples
-# Phase 6 (unified storage): GET /api/v1/storage/locations.
---deselect=test_fleet.py::test_capture_node_holds_nothing_and_says_so
+conformance/test_settings.py
+conformance/test_roles.py
+conformance/test_compat.py
+conformance/test_v2.py
+conformance/test_cli.py
+# Agent access settings: after the MCP port merges.
+--deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/mcp]
+--deselect=test_compat.py::test_settings_survive_a_restart
+# Datasets, models, training runs and active learning.
+--deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/training]
+--deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/training/runs]
+--deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/datasets]
+--deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/models]
+--deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/active-learning]
+--deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/active-learning/backends]
+--deselect=test_settings.py::test_read_endpoints_match_their_schema[/api/active-learning/finetune-backends]
+--deselect=test_settings.py::test_dataset_and_model_registry_without_a_training_engine
+--deselect=test_settings.py::test_active_learning_reports_missing_prerequisites
+--deselect=test_roles.py::test_hub_refuses_work_with_role_disabled
+--deselect=test_compat.py::test_existing_database_is_opened_in_place

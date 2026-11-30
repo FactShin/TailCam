@@ -6,6 +6,7 @@
 //! thread through a command queue, so the device handle is never touched
 //! from a request.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -15,7 +16,10 @@ use parking_lot::Mutex;
 use tailcam_imaging::CameraTransform;
 
 use crate::frame::FrameBuffer;
-use crate::source::{CameraDescriptor, CameraProperties, CameraSource};
+use crate::source::{
+    CameraDescriptor, CameraProperties, CameraSource, Delivering, DeviceCapabilities,
+    FormatPreference,
+};
 
 const MAX_CONSECUTIVE_FAILURES: u32 = 10;
 /// Cap the retry interval: a permanently failing camera (unplugged, out of
@@ -55,6 +59,20 @@ pub struct CameraState {
     pub last_error: Option<String>,
     pub properties: CameraProperties,
     pub transform: CameraTransform,
+    /// The format and size the device is delivering, while it is open.
+    pub delivering: Option<Delivering>,
+    /// What the device offers, as last reported by a source that can only
+    /// be asked while it is open.
+    pub capabilities: Option<Arc<DeviceCapabilities>>,
+}
+
+/// Device-level choices that outlive one open: they are applied again every
+/// time the camera is (re)opened.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DeviceSettings {
+    pub format: FormatPreference,
+    /// Device controls the user has set, by key.
+    pub controls: BTreeMap<String, i64>,
 }
 
 pub type SourceFactory =
@@ -66,6 +84,7 @@ struct Shared {
     descriptor: CameraDescriptor,
     buffer: Arc<FrameBuffer>,
     state: Mutex<CameraState>,
+    device: Mutex<DeviceSettings>,
     stop: AtomicBool,
     alive: AtomicBool,
     /// Wakes the reconnect back-off early on stop.
@@ -122,11 +141,13 @@ impl Shared {
         while !self.stopping() {
             let properties = self.state.lock().properties.clone();
             let mut source = factory(&self.descriptor, &properties);
+            source.set_format_preference(self.device.lock().format);
             if !source.open() {
                 {
                     let mut state = self.state.lock();
                     state.status = CameraStatus::Offline;
                     state.fps = 0.0;
+                    state.delivering = None;
                     state.last_error = Some(open_failure(source.as_ref()));
                 }
                 source.close();
@@ -137,9 +158,18 @@ impl Shared {
                 continue;
             }
             backoff = RECONNECT_BACKOFF_START;
+            // A device forgets its controls when it is unplugged, and some
+            // forget them on every open.
+            let controls = self.device.lock().controls.clone();
+            source.apply_controls(&controls);
+            let offered = source.capabilities().map(Arc::new);
             {
                 let mut state = self.state.lock();
                 state.status = CameraStatus::Online;
+                state.delivering = source.delivering();
+                if offered.is_some() {
+                    state.capabilities = offered;
+                }
                 // A downgraded open keeps its note, so the camera page can
                 // say why the picture is smaller than asked for.
                 state.last_error = Some(source.last_error()).filter(|note| !note.is_empty());
@@ -152,8 +182,20 @@ impl Shared {
                 self.state.lock().fps = frame_times.len() as f64;
             };
             while !self.stopping() {
+                let mut changed = false;
                 while let Ok(command) = commands.try_recv() {
                     command(source.as_mut());
+                    changed = true;
+                }
+                if changed {
+                    // Some sources change size without being reopened, and
+                    // a control that was set reports a new value.
+                    let offered = source.capabilities().map(Arc::new);
+                    let mut state = self.state.lock();
+                    state.delivering = source.delivering();
+                    if offered.is_some() {
+                        state.capabilities = offered;
+                    }
                 }
                 if source.needs_reopen() {
                     break; // a new frame size: open the device again with it
@@ -190,6 +232,7 @@ impl Shared {
         let mut state = self.state.lock();
         state.status = CameraStatus::Offline;
         state.fps = 0.0;
+        state.delivering = None;
     }
 }
 
@@ -211,7 +254,10 @@ impl CameraWorker {
                     last_error: None,
                     properties,
                     transform,
+                    delivering: None,
+                    capabilities: None,
                 }),
+                device: Mutex::new(DeviceSettings::default()),
                 stop: AtomicBool::new(false),
                 alive: AtomicBool::new(false),
                 wake: (parking_lot::Mutex::new(()), parking_lot::Condvar::new()),
@@ -289,6 +335,35 @@ impl CameraWorker {
 
     pub fn set_transform(&self, transform: CameraTransform) {
         self.shared.state.lock().transform = transform;
+    }
+
+    /// Replace the device-level settings: remembered for every later open,
+    /// and applied to the running device before its next read.
+    pub fn set_device_settings(&self, settings: DeviceSettings) {
+        let previous = std::mem::replace(&mut *self.shared.device.lock(), settings.clone());
+        if settings.format != previous.format {
+            let format = settings.format;
+            let _ =
+                self.commands.send(Box::new(move |source| source.set_format_preference(format)));
+        }
+        let changed: BTreeMap<String, i64> = settings
+            .controls
+            .into_iter()
+            .filter(|(name, value)| previous.controls.get(name) != Some(value))
+            .collect();
+        if !changed.is_empty() {
+            let _ = self.commands.send(Box::new(move |source| source.apply_controls(&changed)));
+        }
+    }
+
+    /// Set one device control now without remembering it: used to put a
+    /// control back to the device's default when its override is cleared.
+    pub fn apply_control_once(&self, name: String, value: i64) {
+        let _ = self.commands.send(Box::new(move |source| {
+            if let Err(error) = source.set_control(&name, value) {
+                tracing::debug!("control {name}={value} not applied: {error}");
+            }
+        }));
     }
 }
 

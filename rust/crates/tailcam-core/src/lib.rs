@@ -8,6 +8,7 @@ pub mod disk;
 pub mod hostinfo;
 pub mod node;
 pub mod paths;
+pub mod plugins;
 pub mod proc;
 pub mod pyjson;
 

@@ -11,15 +11,21 @@ use crate::context::AppContext;
 use crate::router::{asynch, sync, Handler, Router};
 use crate::spa;
 
+pub mod ai;
 pub mod cameras;
 pub mod fleet;
 pub mod media;
 pub mod node_v1;
+pub mod notify;
+pub mod plugins;
 pub mod remote;
 pub mod storage;
+pub mod storage_v1;
 pub mod stream;
 pub mod system;
 pub mod timelapse;
+pub mod v2;
+pub mod v2_ai;
 
 /// A route that exists in 1.x and is not served by this build yet.
 fn todo(what: &'static str) -> Handler {
@@ -35,6 +41,21 @@ fn gone(_ctx: &AppContext, _req: &Req) -> HandlerResult {
 pub fn table() -> Router {
     let mut r = Router::new();
     let proxy_methods = [Method::DELETE, Method::GET, Method::PATCH, Method::POST, Method::PUT];
+
+    // New in 2.0, and first so nothing older can shadow it: one settings
+    // document per camera and the AI setup view. Fixed paths come before the
+    // camera path, which swallows slashes.
+    r.get("/api/v2/cameras", asynch(v2::list));
+    r.get("/api/v2/defaults", sync(v2::defaults));
+    r.patch("/api/v2/defaults", sync(v2::update_defaults));
+    r.get("/api/v2/ai", sync(v2_ai::status));
+    r.post("/api/v2/ai/check", sync(v2_ai::check));
+    r.get(
+        "/api/v2/nodes/{node_key}/cameras/{camera_id:path}/capabilities",
+        asynch(v2::capabilities),
+    );
+    r.get("/api/v2/nodes/{node_key}/cameras/{camera_id:path}", asynch(v2::get));
+    r.patch("/api/v2/nodes/{node_key}/cameras/{camera_id:path}", asynch(v2::update));
 
     // Interactive API documentation. The schema is served; the two viewer
     // pages loaded their scripts from a CDN that the content security policy
@@ -67,35 +88,41 @@ pub fn table() -> Router {
     r.post("/api/v1/node/actions/reload", sync(node_v1::reload));
 
     // Unified storage.
-    r.get("/api/v1/storage/policy", todo("Unified storage"));
-    r.patch("/api/v1/storage/policy", todo("Unified storage"));
-    r.get("/api/v1/storage/locations", todo("Unified storage"));
-    r.get("/api/v1/storage/destinations", todo("Unified storage"));
-    r.post("/api/v1/storage/peer-identities/{node_id}/reset", todo("Unified storage"));
-    r.post("/api/v1/storage/locations", todo("Unified storage"));
-    r.patch("/api/v1/storage/locations/{location_id}", todo("Unified storage"));
-    r.post("/api/v1/storage/admission", todo("Unified storage"));
-    r.get("/api/v1/artifacts/changes", todo("Unified storage"));
-    r.get("/api/v1/fleet/artifacts", todo("Unified storage"));
-    r.get("/api/v1/artifacts", todo("Unified storage"));
-    r.get("/api/v1/artifacts/{artifact_id}", todo("Unified storage"));
-    r.get("/api/v1/artifacts/{artifact_id}/file", todo("Unified storage"));
-    r.get("/api/v1/artifacts/{artifact_id}/content", todo("Unified storage"));
-    r.delete("/api/v1/artifacts/{artifact_id}", todo("Unified storage"));
-    r.patch("/api/v1/artifacts/{artifact_id}/retention", todo("Unified storage"));
-    r.post("/api/v1/artifacts/{artifact_id}/transfer", todo("Unified storage"));
-    r.get("/api/v1/transfers", todo("Unified storage"));
-    r.post("/api/v1/transfers", todo("Unified storage"));
-    r.get("/api/v1/transfers/{transfer_id}", todo("Unified storage"));
-    r.put("/api/v1/transfers/{transfer_id}/chunks", todo("Unified storage"));
-    r.post("/api/v1/transfers/{transfer_id}/commit", todo("Unified storage"));
-    r.post("/api/v1/transfers/{transfer_id}/cancel", todo("Unified storage"));
-    r.post("/api/v1/transfers/{transfer_id}/retry", todo("Unified storage"));
-    r.post("/api/v1/storage/migrations/preview", todo("Storage migration"));
-    r.post("/api/v1/storage/migrations", todo("Storage migration"));
-    r.get("/api/v1/storage/migrations", todo("Storage migration"));
-    r.get("/api/v1/storage/migrations/{migration_id}", todo("Storage migration"));
-    r.post("/api/v1/storage/migrations/{migration_id}/{action}", todo("Storage migration"));
+    r.get("/api/v1/storage/policy", sync(storage_v1::get_policy));
+    r.patch("/api/v1/storage/policy", sync(storage_v1::set_policy));
+    r.get("/api/v1/storage/locations", sync(storage_v1::locations));
+    r.get("/api/v1/storage/destinations", asynch(storage_v1::destinations));
+    r.post(
+        "/api/v1/storage/peer-identities/{node_id}/reset",
+        sync(storage_v1::reset_peer_identity),
+    );
+    r.post("/api/v1/storage/locations", sync(storage_v1::register_location));
+    r.patch("/api/v1/storage/locations/{location_id}", sync(storage_v1::update_location));
+    r.post("/api/v1/storage/admission", sync(storage_v1::preview_admission));
+    r.get("/api/v1/artifacts/changes", sync(storage_v1::artifact_changes));
+    r.get("/api/v1/fleet/artifacts", asynch(storage_v1::fleet_artifacts));
+    r.get("/api/v1/artifacts", sync(storage_v1::artifacts));
+    r.get("/api/v1/artifacts/{artifact_id}", sync(storage_v1::artifact));
+    r.get("/api/v1/artifacts/{artifact_id}/file", asynch(storage_v1::content));
+    r.get("/api/v1/artifacts/{artifact_id}/content", asynch(storage_v1::content));
+    r.delete("/api/v1/artifacts/{artifact_id}", sync(storage_v1::delete_artifact));
+    r.patch("/api/v1/artifacts/{artifact_id}/retention", sync(storage_v1::artifact_retention));
+    r.post("/api/v1/artifacts/{artifact_id}/transfer", sync(storage_v1::transfer_artifact));
+    r.get("/api/v1/transfers", sync(storage_v1::transfers));
+    r.post("/api/v1/transfers", sync(storage_v1::begin_transfer));
+    r.get("/api/v1/transfers/{transfer_id}", sync(storage_v1::transfer_status));
+    r.put("/api/v1/transfers/{transfer_id}/chunks", sync(storage_v1::transfer_chunk));
+    r.post("/api/v1/transfers/{transfer_id}/commit", sync(storage_v1::commit_transfer));
+    r.post("/api/v1/transfers/{transfer_id}/cancel", sync(storage_v1::cancel_transfer));
+    r.post("/api/v1/transfers/{transfer_id}/retry", sync(storage_v1::retry_transfer));
+    r.post("/api/v1/storage/migrations/preview", sync(storage_v1::migration_preview));
+    r.post("/api/v1/storage/migrations", sync(storage_v1::migration_start));
+    r.get("/api/v1/storage/migrations", sync(storage_v1::migrations));
+    r.get("/api/v1/storage/migrations/{migration_id}", sync(storage_v1::migration));
+    r.post(
+        "/api/v1/storage/migrations/{migration_id}/{action}",
+        sync(storage_v1::migration_action),
+    );
 
     // Fleet management and the reverse proxy.
     r.get("/api/v1/fleet/nodes/{node_key}/capabilities", asynch(fleet::capabilities));
@@ -148,10 +175,10 @@ pub fn table() -> Router {
     r.post("/api/cameras/{camera_id:path}/snapshot", sync(cameras::snapshot));
     r.post("/api/cameras/{camera_id:path}/recording/start", sync(cameras::start_recording));
     r.post("/api/cameras/{camera_id:path}/recording/stop", sync(cameras::stop_recording));
-    r.post("/api/cameras/{camera_id:path}/detect", sync(cameras::detect));
-    r.post("/api/detect-image", todo("Object detection"));
-    r.get("/api/detection", todo("Object detection"));
-    r.post("/api/detection", todo("Object detection"));
+    r.post("/api/cameras/{camera_id:path}/detect", sync(ai::camera_detect));
+    r.post("/api/detect-image", sync(ai::detect_image));
+    r.get("/api/detection", sync(ai::detection_info));
+    r.post("/api/detection", sync(ai::update_detection));
 
     // Media, events, timelapse.
     r.get("/api/media", asynch(media::list_media));
@@ -199,28 +226,28 @@ pub fn table() -> Router {
     r.get("/api/streaming", sync(cameras::streaming));
     r.post("/api/streaming", sync(cameras::update_streaming));
     r.post("/api/system/reload", asynch(cameras::system_reload));
-    r.get("/api/ai", todo("AI settings"));
-    r.post("/api/ai", todo("AI settings"));
-    r.post("/api/ai/test", todo("AI settings"));
-    r.get("/api/ai/models", todo("AI settings"));
-    r.post("/api/ai/pull", todo("AI settings"));
-    r.get("/api/ai/pull", todo("AI settings"));
-    r.post("/api/ai/load", todo("AI settings"));
-    r.get("/api/notifications", todo("Notifications"));
-    r.post("/api/notifications", todo("Notifications"));
-    r.post("/api/notifications/test", todo("Notifications"));
-    r.get("/api/plugins", todo("Plugins"));
+    r.get("/api/ai", sync(ai::info));
+    r.post("/api/ai", sync(ai::update));
+    r.post("/api/ai/test", sync(ai::test));
+    r.get("/api/ai/models", sync(ai::models));
+    r.post("/api/ai/pull", sync(ai::pull));
+    r.get("/api/ai/pull", sync(ai::pull_status));
+    r.post("/api/ai/load", sync(ai::load));
+    r.get("/api/notifications", sync(notify::notifications));
+    r.post("/api/notifications", sync(notify::update_notifications));
+    r.post("/api/notifications/test", asynch(notify::test_notification));
+    r.get("/api/plugins", sync(plugins::info));
     r.get("/api/mcp", todo("Agent access"));
     r.post("/api/mcp", todo("Agent access"));
-    r.get("/api/plugins/market", todo("Plugins"));
-    r.post("/api/plugins/market/install", todo("Plugins"));
-    r.delete("/api/plugins/installed/{stem}", todo("Plugins"));
-    r.post("/api/plugins/installed/{stem}/toggle", todo("Plugins"));
-    r.post("/api/plugins/reload", todo("Plugins"));
-    r.get("/api/integrations", todo("Integrations"));
-    r.post("/api/integrations/homekit", todo("Integrations"));
-    r.post("/api/integrations/homekit/reset", todo("Integrations"));
-    r.post("/api/integrations/homeassistant", todo("Integrations"));
+    r.get("/api/plugins/market", sync(plugins::market));
+    r.post("/api/plugins/market/install", sync(plugins::install));
+    r.delete("/api/plugins/installed/{stem}", sync(plugins::uninstall));
+    r.post("/api/plugins/installed/{stem}/toggle", sync(plugins::toggle));
+    r.post("/api/plugins/reload", sync(plugins::reload));
+    r.get("/api/integrations", sync(notify::integrations));
+    r.post("/api/integrations/homekit", sync(notify::update_homekit));
+    r.post("/api/integrations/homekit/reset", sync(notify::reset_homekit));
+    r.post("/api/integrations/homeassistant", sync(notify::update_homeassistant));
     r.get("/api/storage", asynch(storage::info));
     r.post("/api/storage", asynch(storage::update));
     r.get("/api/fs/browse", sync(storage::browse));
@@ -275,6 +302,8 @@ mod tests {
                     format!("{} {}", methods.join(","), route.pattern.template())
                 }
             })
+            // The 2.0 additions are not in the 1.x table.
+            .filter(|entry: &String| !entry.contains(" /api/v2/"))
             .collect();
         for (index, (expected, actual)) in golden.iter().zip(&ours).enumerate() {
             assert_eq!(expected, actual, "route {index}");

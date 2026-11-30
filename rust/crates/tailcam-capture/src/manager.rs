@@ -7,9 +7,11 @@
 //! keeps every camera's name, rotation and stream settings. Keys this build
 //! does not know are kept and written back unchanged.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tailcam_core::pyjson;
 use tailcam_imaging::CameraTransform;
@@ -17,8 +19,10 @@ use tailcam_store::{CameraRecord, Store};
 
 use crate::enumerate;
 use crate::frame::FrameBuffer;
-use crate::source::{CameraDescriptor, CameraProperties};
-use crate::worker::{CameraState, CameraStatus, CameraWorker, SourceFactory};
+use crate::source::{
+    CameraDescriptor, CameraProperties, Delivering, DeviceCapabilities, FormatPreference,
+};
+use crate::worker::{CameraState, CameraStatus, CameraWorker, DeviceSettings, SourceFactory};
 
 /// What every viewer of one camera gets. `None` means "use the node-wide
 /// default" (`[stream]` in config.toml).
@@ -57,6 +61,57 @@ impl StreamOverrides {
     }
 }
 
+/// Motion detection settings of one camera. `None` follows the node-wide
+/// default (`[motion]` in config.toml).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MotionOverrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sensitivity: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_area: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample_fps: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooldown_seconds: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_record: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record_tail_seconds: Option<f64>,
+}
+
+/// Object detection settings of one camera. `None` follows the node-wide
+/// default (`[detection]` in config.toml).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DetectionOverrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classes: Option<Vec<String>>,
+}
+
+/// Merge `patch` into a section stored as an object: a key that is present
+/// replaces the stored value, and null removes it.
+fn merge_section<T: Serialize + for<'de> Deserialize<'de> + Default>(
+    section: &mut T,
+    patch: &Value,
+) {
+    let Some(patch) = patch.as_object() else { return };
+    let Ok(Value::Object(mut stored)) = serde_json::to_value(&*section) else { return };
+    for (key, value) in patch {
+        if value.is_null() {
+            stored.remove(key);
+        } else {
+            stored.insert(key.clone(), value.clone());
+        }
+    }
+    // A value of the wrong type leaves the section as it was.
+    if let Ok(merged) = serde_json::from_value(Value::Object(stored)) {
+        *section = merged;
+    }
+}
+
 struct ManagedCamera {
     descriptor: CameraDescriptor,
     name: String,
@@ -67,6 +122,11 @@ struct ManagedCamera {
     stream: StreamOverrides,
     /// Object detection for this camera: `None` follows the node-wide switch.
     detection_enabled: Option<bool>,
+    /// Device controls the user has set (brightness, exposure mode, focus...).
+    controls: BTreeMap<String, i64>,
+    capture_format: FormatPreference,
+    motion: MotionOverrides,
+    detection: DetectionOverrides,
     /// Settings keys written by a newer version; kept as they are.
     extra: Map<String, Value>,
     worker: Option<CameraWorker>,
@@ -103,9 +163,17 @@ impl ManagedCamera {
             motion_enabled: false,
             stream: StreamOverrides::default(),
             detection_enabled: None,
+            controls: BTreeMap::new(),
+            capture_format: FormatPreference::default(),
+            motion: MotionOverrides::default(),
+            detection: DetectionOverrides::default(),
             extra: Map::new(),
             worker: None,
         }
+    }
+
+    fn device_settings(&self) -> DeviceSettings {
+        DeviceSettings { format: self.capture_format, controls: self.controls.clone() }
     }
 
     fn settings(&self) -> Value {
@@ -125,6 +193,21 @@ impl ManagedCamera {
             "detection_enabled": self.detection_enabled,
         });
         if let Value::Object(map) = &mut document {
+            // The sections 1.x did not have are written only once they hold
+            // something, so a camera nobody has tuned keeps the exact
+            // document 1.x wrote.
+            if !self.controls.is_empty() {
+                map.insert("controls".to_string(), json!(self.controls));
+            }
+            if self.capture_format != FormatPreference::default() {
+                map.insert("capture_format".to_string(), json!(self.capture_format.as_str()));
+            }
+            if self.motion != MotionOverrides::default() {
+                map.insert("motion".to_string(), json!(self.motion));
+            }
+            if self.detection != DetectionOverrides::default() {
+                map.insert("detection".to_string(), json!(self.detection));
+            }
             for (key, value) in &self.extra {
                 map.entry(key.clone()).or_insert_with(|| value.clone());
             }
@@ -168,6 +251,21 @@ impl ManagedCamera {
                     self.detection_enabled =
                         if value.is_null() { None } else { Some(truthy(value)) };
                 }
+                "controls" => {
+                    let Some(controls) = value.as_object() else { continue };
+                    for (name, value) in controls {
+                        match lenient_int(value) {
+                            Some(value) => self.controls.insert(name.clone(), value),
+                            None => self.controls.remove(name),
+                        };
+                    }
+                }
+                "capture_format" => {
+                    self.capture_format =
+                        value.as_str().and_then(FormatPreference::parse).unwrap_or_default();
+                }
+                "motion" => merge_section(&mut self.motion, value),
+                "detection" => merge_section(&mut self.detection, value),
                 _ => {
                     self.extra.insert(key.clone(), value.clone());
                 }
@@ -189,8 +287,13 @@ impl ManagedCamera {
             motion_enabled: self.motion_enabled,
             stream: self.stream,
             detection_enabled: self.detection_enabled,
+            controls: self.controls.clone(),
+            capture_format: self.capture_format,
+            motion: self.motion.clone(),
+            detection: self.detection.clone(),
             status: state.as_ref().map_or(CameraStatus::Offline, |state| state.status),
             fps: state.as_ref().map_or(0.0, |state| state.fps),
+            delivering: state.as_ref().and_then(|state| state.delivering.clone()),
             last_error: state.and_then(|state| state.last_error),
         }
     }
@@ -206,8 +309,14 @@ pub struct CameraSnapshot {
     pub motion_enabled: bool,
     pub stream: StreamOverrides,
     pub detection_enabled: Option<bool>,
+    pub controls: BTreeMap<String, i64>,
+    pub capture_format: FormatPreference,
+    pub motion: MotionOverrides,
+    pub detection: DetectionOverrides,
     pub status: CameraStatus,
     pub fps: f64,
+    /// The format and size the device is delivering, while it is open.
+    pub delivering: Option<Delivering>,
     pub last_error: Option<String>,
 }
 
@@ -334,6 +443,7 @@ impl CameraManager {
                 camera.transform,
                 self.factory.clone(),
             );
+            worker.set_device_settings(camera.device_settings());
             worker.start();
             camera.worker = Some(worker);
         }
@@ -447,6 +557,39 @@ impl CameraManager {
                 worker.set_property(name, value);
             }
             worker.set_transform(camera.transform);
+            worker.set_device_settings(camera.device_settings());
+        }
+        true
+    }
+
+    /// What the camera's device offers: formats, sizes, and its controls
+    /// with their present values. `None` if the device cannot be asked.
+    pub fn capabilities(&self, camera_id: &str) -> Option<DeviceCapabilities> {
+        let (descriptor, controls, reported) = {
+            let cameras = self.cameras.lock();
+            let camera = cameras.iter().find(|cam| cam.descriptor.id == camera_id)?;
+            let reported = camera.state().and_then(|state| state.capabilities);
+            (camera.descriptor.clone(), camera.controls.clone(), reported)
+        };
+        // Asking a device can take a moment: not under the lock. A device
+        // that can only be asked through its open handle reported what it
+        // offers when it was opened.
+        enumerate::capabilities(&descriptor, &controls)
+            .or_else(|| reported.map(|offered| (*offered).clone()))
+    }
+
+    /// Stop overriding a device control and put the device back to
+    /// `default`, the value its driver reports as its own.
+    pub fn reset_control(&self, camera_id: &str, name: &str, default: i64) -> bool {
+        let mut cameras = self.cameras.lock();
+        let Some(camera) = cameras.iter_mut().find(|cam| cam.descriptor.id == camera_id) else {
+            return false;
+        };
+        camera.controls.remove(name);
+        self.save_settings(camera);
+        if let Some(worker) = camera.worker.as_ref().filter(|worker| worker.running()) {
+            worker.set_device_settings(camera.device_settings());
+            worker.apply_control_once(name.to_string(), default);
         }
         true
     }
@@ -581,6 +724,98 @@ mod tests {
         assert_eq!(manager.motion_enabled_ids(), ["cam"]);
         // A key from a newer version survives the round trip.
         assert_eq!(manager.settings("cam").unwrap()["zones"], json!([1, 2]));
+        cleanup(&path);
+    }
+
+    #[test]
+    fn device_and_analysis_settings_are_kept_per_camera() {
+        let (store, path) = store();
+        let cameras = manager(store.clone(), &["a"]);
+        cameras.discover(&[]);
+        let untouched = cameras.settings("a").unwrap();
+        assert!(!untouched.as_object().unwrap().contains_key("controls"));
+
+        cameras.update_settings(
+            "a",
+            &json!({
+                "controls": {"brightness": 30, "moving_square": 0},
+                "capture_format": "raw",
+                "motion": {"sensitivity": 80, "auto_record": false},
+                "detection": {"confidence": 0.6, "classes": ["person", "dog"]},
+            }),
+        );
+        // A partial update changes only what it names; null clears.
+        cameras.update_settings(
+            "a",
+            &json!({"controls": {"moving_square": null}, "motion": {"auto_record": null, "min_area": 300}}),
+        );
+        let camera = cameras.get("a").unwrap();
+        assert_eq!(camera.controls, BTreeMap::from([("brightness".to_string(), 30)]));
+        assert_eq!(camera.capture_format, FormatPreference::Raw);
+        assert_eq!(
+            camera.motion,
+            MotionOverrides { sensitivity: Some(80), min_area: Some(300), ..Default::default() }
+        );
+        assert_eq!(camera.detection.confidence, Some(0.6));
+        assert_eq!(
+            camera.detection.classes.as_deref(),
+            Some(&["person".to_string(), "dog".to_string()][..])
+        );
+        // A value of the wrong type is ignored, not stored.
+        cameras.update_settings("a", &json!({"motion": {"sensitivity": "loud"}}));
+        assert_eq!(cameras.get("a").unwrap().motion.sensitivity, Some(80));
+
+        // All of it survives a restart.
+        let again = manager(store, &["a"]);
+        again.discover(&[]);
+        let reloaded = again.get("a").unwrap();
+        assert_eq!(reloaded.controls, camera.controls);
+        assert_eq!(reloaded.capture_format, FormatPreference::Raw);
+        assert_eq!(reloaded.motion, camera.motion);
+        assert_eq!(reloaded.detection, camera.detection);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn controls_reach_the_device_and_can_be_reset() {
+        let (store, path) = store();
+        let cameras = manager(store, &["a"]);
+        cameras.discover(&[]);
+        let buffer = cameras.get_buffer("a").unwrap();
+        wait_online(&cameras, "a");
+        let brightest = |buffer: &FrameBuffer| {
+            let frame = buffer.await_latest(None, Duration::from_secs(5)).unwrap();
+            // The top-left pixel of the pattern has no red and no green.
+            frame.rgb().unwrap().data[0]
+        };
+        assert_eq!(brightest(&buffer), 0);
+
+        cameras.update_settings("a", &json!({"controls": {"brightness": 50}}));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while brightest(&buffer) != 50 {
+            assert!(Instant::now() < deadline, "the control never reached the device");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let offered = cameras.capabilities("a").unwrap();
+        let brightness = offered.controls.iter().find(|c| c.name == "brightness").unwrap();
+        assert_eq!((brightness.value, brightness.default), (Some(50), 0));
+        assert_eq!(cameras.get("a").unwrap().delivering.unwrap().format, "RGB3");
+
+        // A restart opens the device again with the stored controls.
+        cameras.restart("a");
+        let buffer = cameras.get_buffer("a").unwrap();
+        wait_online(&cameras, "a");
+        assert_eq!(brightest(&buffer), 50);
+
+        assert!(cameras.reset_control("a", "brightness", 0));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while brightest(&buffer) != 0 {
+            assert!(Instant::now() < deadline, "the control was never reset");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(cameras.get("a").unwrap().controls.is_empty());
+        assert!(cameras.capabilities("missing").is_none());
+        cameras.stop_all();
         cleanup(&path);
     }
 

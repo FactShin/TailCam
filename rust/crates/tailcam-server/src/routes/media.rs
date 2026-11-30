@@ -12,10 +12,12 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tailcam_store::{MediaRecord, MotionEventRecord, TimelapseRecord};
 
-use crate::api::{json as reply, ApiError, HandlerResult, Req};
+use crate::api::{json as reply, ApiError, HandlerResult, Req, Response};
 use crate::context::AppContext;
 use crate::contract::conform_all;
 use crate::files;
+use crate::principal::{self, Role};
+use crate::routes::storage_v1;
 use crate::validate::{int, text, Fields, Problems};
 
 async fn blocking<T: Send + 'static>(
@@ -160,6 +162,25 @@ pub fn get_media(ctx: &AppContext, req: &Req) -> HandlerResult {
 /// removed, which includes its folder being gone: the drive it lives on may
 /// only be unplugged, and the row is what will find the file again.
 pub fn delete_media_record(ctx: &AppContext, record: &MediaRecord) -> bool {
+    // A record the artifact catalog manages is deleted through it, copies on
+    // other locations included; the paths on the row are not authoritative.
+    let legacy_id = record.id.to_string();
+    match ctx.storage_service.catalog.aliases("media", &legacy_id) {
+        Ok(aliases) if aliases.is_empty() => {}
+        Ok(_) => {
+            return match ctx.storage_service.delete_family("media", &legacy_id) {
+                Ok(_) => ctx.store.delete_media(record.id).is_ok(),
+                Err(error) => {
+                    tracing::warn!("Could not delete managed media {}: {error}", record.id);
+                    false
+                }
+            };
+        }
+        Err(error) => {
+            tracing::warn!("Could not delete managed media {}: {error}", record.id);
+            return false;
+        }
+    }
     for path in [Some(record.path.as_str()), record.thumbnail.as_deref()].into_iter().flatten() {
         if path.is_empty() {
             continue;
@@ -401,16 +422,39 @@ pub fn get_timelapse(ctx: &AppContext, req: &Req) -> HandlerResult {
 
 type Params = [(String, String)];
 
+/// The artifact behind one of the older media URLs, served the way artifacts
+/// are. `None` when the catalog has no such alias, and the row's own path is
+/// what there is. The alias is looked up first: for content the catalog
+/// manages, the path on the row is from before it took over.
+async fn managed(
+    ctx: &Arc<AppContext>,
+    req: &Req,
+    (namespace, variant): (&'static str, String),
+    id: i64,
+) -> Result<Option<Response>, ApiError> {
+    let item = blocking(ctx, move |ctx| {
+        ctx.storage_service.catalog.resolve_alias(namespace, &id.to_string(), &variant)
+    })
+    .await??;
+    let Some(item) = item else { return Ok(None) };
+    principal::require(req, Role::Viewer)?;
+    storage_v1::artifact_response(ctx.clone(), item, req).await.map(Some)
+}
+
 /// Look a record's file up off the request threads, then stream it.
 async fn serve_record(
     ctx: Arc<AppContext>,
     req: Req,
     id_name: &'static str,
+    alias: (&'static str, String),
     missing: &'static str,
     forced_type: Option<&'static str>,
     locate: fn(&AppContext, i64, &Params) -> Option<PathBuf>,
 ) -> HandlerResult {
     let id = id_param(&req, id_name)?;
+    if let Some(response) = managed(&ctx, &req, alias, id).await? {
+        return Ok(response);
+    }
     let params = req.params.clone();
     let located = blocking(&ctx, move |ctx| locate(ctx, id, &params)).await?;
     let path = located.filter(|path| path.is_file()).ok_or_else(|| ApiError::not_found(missing))?;
@@ -422,21 +466,24 @@ fn path_of(value: Option<String>) -> Option<PathBuf> {
 }
 
 pub async fn media_file(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
-    serve_record(ctx, req, "media_id", "media not found", None, |ctx, id, _params| {
+    let alias = ("media", "file".to_string());
+    serve_record(ctx, req, "media_id", alias, "media not found", None, |ctx, id, _params| {
         ctx.store.get_media(id).ok().flatten().and_then(|record| path_of(Some(record.path)))
     })
     .await
 }
 
 pub async fn media_thumbnail(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
-    serve_record(ctx, req, "media_id", "thumbnail not found", None, |ctx, id, _params| {
+    let alias = ("media", "thumbnail".to_string());
+    serve_record(ctx, req, "media_id", alias, "thumbnail not found", None, |ctx, id, _params| {
         ctx.store.get_media(id).ok().flatten().and_then(|record| path_of(record.thumbnail))
     })
     .await
 }
 
 pub async fn event_thumbnail(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
-    serve_record(ctx, req, "event_id", "event thumbnail not found", None, |ctx, id, _params| {
+    let alias = ("motion", "thumbnail".to_string());
+    serve_record(ctx, req, "event_id", alias, "event thumbnail not found", None, |ctx, id, _| {
         ctx.store.get_motion_event(id).ok().flatten().and_then(|event| path_of(event.thumb_path))
     })
     .await
@@ -447,6 +494,7 @@ pub async fn timelapse_file(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
         ctx,
         req,
         "tl_id",
+        ("timelapse", "video".to_string()),
         "timelapse video not found",
         Some("video/mp4"),
         |ctx, id, _params| {
@@ -457,7 +505,8 @@ pub async fn timelapse_file(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
 }
 
 pub async fn timelapse_thumbnail(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
-    serve_record(ctx, req, "tl_id", "timelapse thumbnail not found", None, |ctx, id, _params| {
+    let alias = ("timelapse", "thumbnail".to_string());
+    serve_record(ctx, req, "tl_id", alias, "timelapse thumbnail not found", None, |ctx, id, _| {
         ctx.store.get_timelapse(id).ok().flatten().and_then(|record| path_of(record.thumb_path))
     })
     .await
@@ -468,6 +517,7 @@ pub async fn timelapse_smooth(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
         ctx,
         req,
         "tl_id",
+        ("timelapse", "smooth".to_string()),
         "smoothed timelapse not found",
         Some("video/mp4"),
         |ctx, id, _params| {
@@ -492,7 +542,9 @@ pub async fn timelapse_frame(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
     if frame < 0 {
         return Err(ApiError::not_found("frame not found"));
     }
-    serve_record(ctx, req, "tl_id", "frame not found", Some("image/jpeg"), |ctx, id, params| {
+    let alias = ("timelapse", format!("frame/{frame:06}"));
+    let image = Some("image/jpeg");
+    serve_record(ctx, req, "tl_id", alias, "frame not found", image, |ctx, id, params| {
         let frame: i64 =
             params.iter().find(|(name, _)| name == "frame_number")?.1.trim().parse().ok()?;
         let record = ctx.store.get_timelapse(id).ok().flatten()?;

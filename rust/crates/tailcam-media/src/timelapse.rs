@@ -1002,7 +1002,12 @@ mod tests {
             (1281, 721),
         )
         .join(" ");
-        assert!(plain.starts_with("-hide_banner -loglevel error -y -framerate 30 -i /t/1/frames/%06d.jpg -vf scale=1280:720 -c:v libx264 -preset"));
+        // The frame pattern is joined with this platform's separator.
+        let pattern = Path::new("/t/1/frames").join("%06d.jpg").display().to_string();
+        assert!(plain.starts_with(&format!(
+            "-hide_banner -loglevel error -y -framerate 30 -i {pattern} -vf scale=1280:720 \
+             -c:v libx264 -preset"
+        )));
         assert!(plain.ends_with("-pix_fmt yuv420p -movflags +faststart /t/1/timelapse.pending.mp4"));
         let smooth = smooth_args(
             Path::new("/t/1/frames"),
@@ -1015,7 +1020,10 @@ mod tests {
         )
         .unwrap()
         .join(" ");
-        assert!(smooth.contains("-framerate 1 -i /t/1/frames/%06d.jpg -vf deflicker=mode=pm:size=10,minterpolate=fps=60:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1 -c:v libx264 -preset slow -crf 18"));
+        assert!(smooth.contains(&format!(
+            "-framerate 1 -i {pattern} -vf deflicker=mode=pm:size=10,minterpolate=fps=60:\
+             mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1 -c:v libx264 -preset slow -crf 18"
+        )));
         let plain_fps =
             smooth_args(Path::new("/f"), 24, Path::new("/s.mp4"), 30, false, false, "standard")
                 .unwrap()

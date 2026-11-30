@@ -1,0 +1,147 @@
+# Hardware checklist
+
+Everything in the Rust build is tested against the test camera and against Python 1.10 nodes, on
+Linux, in CI. What cannot be tested there is anything that needs a real device, a real service
+manager or a real account. This is that list, in the order worth doing it.
+
+Each item says what to do, what you should see, and what to send back if you do not.
+
+## Before you start
+
+**The easy way:** on the pull request, add the label `binaries`. About fifteen minutes later the
+run under Actions › rust-binaries has a download for Linux (x86-64 and ARM), macOS (Apple silicon
+and Intel) and Windows. Unpack it and use the `tailcam` inside wherever the steps below say
+`./target/release/tailcam`.
+
+**Or build it yourself** on the machine you are testing (Rust from <https://rustup.rs>). Either
+way you need `ffmpeg` on the PATH for recordings:
+
+```bash
+git fetch origin claude/rust-conversion-strategy-ken81r
+```
+
+```bash
+git checkout claude/rust-conversion-strategy-ken81r
+```
+
+```bash
+cd rust && cargo build --release -p tailcam
+```
+
+The binary is `rust/target/release/tailcam`. The first build takes several minutes.
+
+**Do not point it at your real data yet.** Give it its own folders so your 1.10 install is untouched:
+
+```bash
+export TAILCAM_DATA_DIR=~/tailcam-rust-test/data TAILCAM_CONFIG_DIR=~/tailcam-rust-test/config
+```
+
+```bash
+TAILCAM_UNFINISHED=1 ./target/release/tailcam run --port 8090
+```
+
+`TAILCAM_UNFINISHED=1` is needed while some roles are still being ported; without it the binary
+refuses to start rather than run less than the config asks for. Then open
+<http://localhost:8090/>.
+
+If anything below fails, the most useful thing to send is the last 50 lines the server printed and
+the output of `./target/release/tailcam doctor`.
+
+## 1. A USB camera on Linux or a Raspberry Pi
+
+This is the most important one: the Linux camera code has never run on a physical camera.
+
+| Do | Expect |
+|---|---|
+| Plug in one webcam, start the server, open the dashboard. | The camera is listed, online within a few seconds, and the picture is live. |
+| Open the camera's page and look at **Capture**. | "delivering MJPG" at the size you asked for. |
+| Look at **Picture**. | The camera's own controls (brightness, exposure, white balance, focus if it has them), each with a sensible range. |
+| Switch an "auto" control to manual (exposure is the usual one) and move its slider. | The picture changes. The manual slider was greyed out with "held by an automatic mode" until you switched. |
+| Press **reset** on a control. | It returns to the device's own value. |
+| Unplug the camera, wait ten seconds, plug it back in. | It goes offline, then comes back by itself within about half a minute, with your control settings applied again. |
+| Change **Resolution** to something the list offers. | The picture reopens at the new size. |
+| Set **Picture source** to Uncompressed. | Still a picture; "delivering YUYV". Probably a lower frame rate at 1080p. |
+
+What to send back if a control does nothing: the output of
+
+```bash
+curl -s http://localhost:8090/api/v2/nodes/local/cameras//dev/video0/capabilities
+```
+
+## 2. Two cameras on one USB bus (Raspberry Pi)
+
+| Do | Expect |
+|---|---|
+| Plug two webcams into one Pi, both at 720p. | Both online. If one says "running at 640x480: 1280x720 refused (USB bandwidth?)", that is the designed fallback, not a failure. |
+
+## 3. The built-in detector
+
+| Do | Expect |
+|---|---|
+| With detection on (the default), open **AI Studio**. | "Built-in detector" shows Downloading with a moving bar, then Ready. The model is about 23 MB. |
+| Open a camera page with a person or a cup in view. | A labelled box, within a second or two. |
+| In AI Studio, pick a camera under "Try it on a live frame" and press **Run check**. | What it found and how many milliseconds it took. On a laptop expect 50 to 200 ms; on a Pi 4, more than a second (send the number). |
+| On the camera page, raise "Only show boxes at least this sure" to 90%. | Weak boxes disappear for that camera only. |
+
+If the download fails, AI Studio shows the reason and a next step. Send that text.
+
+## 4. Recording and motion
+
+| Do | Expect |
+|---|---|
+| Press **Record**, wait ten seconds, press **Stop**, open the Gallery. | A clip that plays and is the right length. |
+| Turn **Motion** on for a camera and walk past. | An event in Events with a thumbnail, a clip and a label. |
+
+## 5. Your existing install (after the above works)
+
+Copy your real data and config folders, never the originals:
+
+```bash
+cp -a ~/.local/share/tailcam ~/tailcam-rust-test/data-copy && cp -a ~/.config/tailcam ~/tailcam-rust-test/config-copy
+```
+
+Those are the Linux locations. On macOS both folders are `~/Library/Application Support/TailCam`;
+on Windows they are `%LOCALAPPDATA%\TailCam` and `%APPDATA%\TailCam`.
+
+Start the Rust binary on the copies. Expect every camera name, setting, recording, event and
+timelapse you had. If anything is missing, that is the most valuable bug you can find.
+
+## 6. In a fleet with 1.10 nodes
+
+| Do | Expect |
+|---|---|
+| Run the Rust binary as a camera node next to your Python hub. | The hub lists its cameras, shows them live, and can record from them. |
+| Open the Rust node's dashboard. | Cameras on the Python nodes are listed and viewable. Their new settings sections are absent (those nodes are on 1.x), and the older controls show instead. |
+
+## 7. Alerts and Home Assistant
+
+| Do | Expect |
+|---|---|
+| Settings › Notifications: paste a Discord webhook, press **Send test**. | The test message arrives. |
+| The same for Telegram, if you use it. | The same. |
+| Settings › Integrations: enter your MQTT broker and enable Home Assistant. | "Connected", and each camera appears in Home Assistant with a motion sensor and a connectivity sensor. Existing entities are reused, not duplicated. |
+
+## 8. Running as a service
+
+Only on a machine you are happy to experiment on.
+
+| Do | Expect |
+|---|---|
+| `tailcam install-service`, then reboot. | The server is running after the reboot. On Windows, no console window appears. |
+| `tailcam status`, `tailcam stop`, `tailcam start`. | Each does what it says. |
+| `tailcam uninstall-service`. | The service is gone; your data is untouched. |
+
+## 9. A camera on Windows or macOS
+
+Written but never run on a real camera, so this is as valuable as item 1.
+
+| Do | Expect |
+|---|---|
+| Start the server with a webcam attached (on a Mac, the built-in one counts). | On macOS, a prompt asking to allow camera access the first time. Allow it, then press **Re-scan** on the dashboard. |
+| Open the dashboard. | The camera is listed under its own name, online, with a live picture in the right colours. |
+| Look at **Capture** on the camera page. | "delivering MJPG" on most USB webcams; built-in Mac cameras deliver uncompressed. |
+| Look at **Picture**. | The controls the system reports. Move one; the picture changes. |
+| Record ten seconds and play it back. | A clip of the right length. |
+
+If the picture is green, purple or striped, send a snapshot and the "delivering" line: that is a
+pixel-format mix-up I can fix from that information alone.

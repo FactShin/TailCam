@@ -25,18 +25,20 @@ the Rust binary is held to in CI.
 | Live video: capture pipeline, synthetic camera, V4L2, MJPEG stream, snapshots, camera settings | **Done** for the v1 API. Camera and stream files pass. V4L2 is written and unit-tested but has not run on a physical camera. |
 | Fleet: peer discovery, aggregation, reverse proxy, management relay | **Done.** |
 | Recording and snapshots, locally and delegated to a storage node | **Done.** Media file passes. |
-| Motion detection, event log, motion clips | **Done.** Thumbnail and clip paths pass; AI labelling of events waits for the analysis role. |
+| Motion detection, event log, motion clips | **Done.** Events get a thumbnail, a clip, a label and an alert. |
 | Timelapse: capture, encode, smoothing, delegation, preflight | **Done.** Timelapse file passes. |
 | Three-node fleet | Passes with the Rust binary as the camera node, the storage node, the hub, or all three, next to Python 1.10 nodes. |
-| Unified storage (catalog, locations, transfers, migration) | In progress. |
-| Notifications, Home Assistant | In progress. |
-| Settings pages (AI, detection, notifications, plugins, integrations, agents) | Not started. |
-| Analysis role (built-in detector, Ollama, inference routing) | Not started. |
-| MCP server | Not started. |
+| Unified storage (catalog, locations, policy, transfers, outbound queue, migration; 29 routes) | **Done** as a service: the storage file passes, and transfers were checked over real HTTP in every direction between Rust and Python 1.10 nodes. Motion thumbnails and deletes go through the catalog. **Not yet:** recordings, snapshots and timelapses still write to the media folder when unified storage is on, so a Rust node with a storage policy applied behaves differently from 1.10 until those producers are ported. |
+| Notifications (Discord, Telegram, webhook) and Home Assistant over MQTT | **Done.** Request bodies and the MQTT packet sequence were compared byte for byte with what Python sends. Not yet tried against a real broker or a real Discord or Telegram. |
+| Settings pages | AI, detection, notifications and integrations **done**. Plugins **done** (the registry, checksum-verified install, enable, remove; Python plugin files are kept but not run until the Python add-on exists, and the responses say so). Agent access waits for the MCP port. HomeKit settings are kept, but the bridge itself is not in this build yet and says so. |
+| Analysis role (built-in detector, Ollama, detection node, inference routing) | **Done.** The built-in detector is YOLOv4-tiny from the official weights, checked against a pinned SHA-256 and run on a pure-Rust engine: no OpenCV. On sample photos it finds the same objects as OpenCV with boxes within about 1%, in about 120 ms a frame on one core where OpenCV takes about 100 ms on the same machine. Trained `.pt` models wait for the Python add-on. |
+| Housekeeping loop: camera and node up/down alerts, retention cleanup, stale remote recordings, replug discovery | **Done.** |
+| MCP server | In progress. |
 | Training, active learning, Python sidecar, HomeKit | Not started. |
-| `/api/v2` per-camera settings and device controls | Not started. V4L2 already reports formats, frame rates and controls. |
-| Windows and macOS capture | Not started. |
-| Remaining CLI commands, service install, updater, installers, release pipeline | Not started. |
+| `/api/v2`: one settings document per camera, device controls, and the AI setup view | **Done**, server and dashboard. The camera page shows capture, the device's own controls, motion and detection per camera; AI Studio opens on the setup view. Any node answers for any camera in the fleet; a camera on a 1.x node is listed and says why it cannot be changed. Linux device controls have not run on a physical camera. See `V2_API.md`. |
+| Windows and macOS capture | Written, on the `nokhwa` library (Media Foundation and AVFoundation) behind the same interface as the Linux source: the camera's own JPEG first, formats and controls reported to the v2 API. It compiles and passes its unit tests on both systems in CI; **it has not run on a physical camera.** |
+| Command line: `cameras`, `config`, `status`, `doctor`, `tailscale`, service install and control (systemd, launchd, Scheduled Task, same names as 1.x), `migrate`, `plugins` | **Done.** The CLI file passes. Service installation is checked by the text it generates; it has not been run against a real service manager. `update`, `mcp stdio` and `app` are still to come. |
+| Updater, installers, release pipeline | Not started. |
 
 Measured on the same machine with the synthetic camera (Python 1.10 against a release build):
 ready 0.9 s against 0.04 s after launch; 104 MB against 13 MB resident when idle; 16 viewers at

@@ -10,6 +10,7 @@ license = "MIT"
 repository = "https://github.com/factshin/tailcam"
 
 [workspace.dependencies]
+tailcam-ai = { path = "crates/tailcam-ai" }
 tailcam-core = { path = "crates/tailcam-core" }
 tailcam-store = { path = "crates/tailcam-store" }
 tailcam-capture = { path = "crates/tailcam-capture" }
@@ -17,9 +18,12 @@ tailcam-fleet = { path = "crates/tailcam-fleet" }
 tailcam-imaging = { path = "crates/tailcam-imaging" }
 tailcam-mcp = { path = "crates/tailcam-mcp" }
 tailcam-media = { path = "crates/tailcam-media" }
+tailcam-notify = { path = "crates/tailcam-notify" }
 tailcam-server = { path = "crates/tailcam-server" }
+tailcam-storage = { path = "crates/tailcam-storage" }
 
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 clap = { version = "4", features = ["derive"] }
@@ -38,10 +42,12 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 rust-embed = { version = "8", features = ["debug-embed"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "process", "fs", "io-util"] }
 toml = { version = "0.8", features = ["preserve_order"] }
 tracing = "0.1"
+tract-onnx = "0.21"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "env-filter"] }
 uuid = { version = "1", features = ["v4", "v5"] }
 

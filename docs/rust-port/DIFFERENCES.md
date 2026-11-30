@@ -36,3 +36,63 @@ a bug.
 | `/api-docs`, `/api-redoc` | Their scripts load from a CDN that the content security policy blocks, so they never rendered. `/openapi.json` is served. |
 | OpenCV video writer fallback when ffmpeg is missing | There is no encoder without ffmpeg; recording reports that ffmpeg is not installed. |
 | `python_version` in node health | Present for compatibility, always empty. |
+
+## Analysis
+
+| What | 1.10 | 2.0 | Why |
+|---|---|---|---|
+| Built-in detector engine | OpenCV's DNN module, or Ultralytics when its extra was installed | One engine, `tract`, running the same YOLOv4-tiny weights converted in memory. `/api/detection` reports `engine: "tract"` | No OpenCV and no Python at inference time |
+| `[detection] engine = "ultralytics"` | Ran an Ultralytics model in-process | Logged once; the built-in engine is used | That engine needs Python. Detection keeps working instead of stopping |
+| `[detection] model` | An Ultralytics model name or path | Ignored | Same reason |
+| Model download | No integrity check; a truncated file was caught by size | SHA-256 pinned in the binary. A file that does not match, on disk or freshly downloaded, is never loaded | A model file is code the node runs |
+| Network description (`.cfg`) | Downloaded from a `master` branch | Shipped inside the binary | An upstream edit can never disagree with the pinned weights |
+| Detector with detection switched off or routed to another node | Stayed loaded until restart | Unloaded | An idle detector costs no memory |
+| Picture shrunk for the detector | Sampled without filtering | Averaged (anti-aliased) | Less noise from fine texture; scores differ by a few points |
+| Frame handed to analysis from a JPEG camera | Full decode | Decoded at reduced size, never below 768 wide or 416 high | Cheaper, and nothing the models use is lost |
+| `POST /api/detect-image` body | Anything OpenCV could read | JPEG | TailCam nodes only send JPEG; another format answers 400 |
+| A model deselected after it failed to load | `/api/ai` kept showing the old failure | The message is cleared | Nothing is selected, so there is nothing to explain |
+
+## Settings
+
+| What | 1.10 | 2.0 |
+|---|---|---|
+| `POST /api/notifications` with a field set to `null` | Stored the null, which then could not be written to the settings file | Treated as not sent |
+| HomeKit | Bridge runs when HAP-python is installed | Settings are read and saved; `available` is false and `error` says the bridge is not in this build yet |
+| Retention cleanup | Every 5 minutes and at start | The same, from the housekeeping loop's first pass |
+
+## Dashboard
+
+| What | 1.10 | 2.0 |
+|---|---|---|
+| Typefaces | Linked from a font CDN, which the server's own content security policy blocked: they never loaded and the system fonts showed instead | Shipped with the dashboard. No request leaves the node |
+| Camera page | Three fixed resolutions, and brightness and contrast on a made-up 0 to 100 scale | The sizes and rates the device lists, and its own controls with their real ranges; motion and detection settings per camera. A camera on a 1.x node keeps the older controls |
+| AI Studio overview | A status card, a test panel and a checklist | One view: where boxes and labels come from, the state of each source, the next step for anything not working, and a live check with timings |
+
+## Cameras on Windows and macOS
+
+| What | 1.10 | 2.0 |
+|---|---|---|
+| Windows backend | OpenCV over DirectShow, then Media Foundation. Cameras recorded as `dshow` | Media Foundation. Cameras recorded as `msmf`. With several cameras, the system may number them differently than DirectShow did, so camera "0" can be a different device after upgrading; names and settings follow the number |
+| Camera names on macOS | "Camera 0", "Camera 1" | The device's own name |
+| Controls on Windows and macOS | Brightness and contrast on a made-up scale | The controls the system reports, with their ranges. An automatic mode cannot be switched back on through this path yet |
+| macOS camera permission | Asked for by whichever program started Python | The executable carries its own usage description, so a background service can be granted access |
+
+## Unified storage
+
+The catalog, the transfer protocol and what is written to disk and to the database are the same,
+byte for byte where another node or a 1.10 process reads them. These are the differences:
+
+| What | 1.10 | 2.0 | Why |
+|---|---|---|---|
+| A number beyond 64 bits in a storage request (`policy_revision`, `expected_revision`) | Accepted | 422 with the fixed message | No such revision can exist |
+| `NaN` or `Infinity` as a number in a storage request or artifact metadata | Accepted in some fields | 422 | They are not JSON, and a peer cannot read them back |
+| Digits from other scripts in a number or UUID sent as text | Accepted | 422 | Only ASCII digits are read |
+| `GET /api/v1/artifacts/changes?after=` beyond 64 bits | 500 | 422 | |
+| A peer whose `/api/v1/node/config` carries a `node_id` that is not text | The destinations list answered 500 | That answer is ignored, like any other answer that cannot be used | One broken peer should not hide the others |
+| The worker that delivers queued content | Stopped for good on an unexpected error | Logs it and keeps going | Queued content must not wait for a restart |
+| Time limits on requests to a peer | Separate limits for connecting, reading and writing | One limit on how long a request may make no progress | Same purpose: a stalled peer is given up on; a slow, moving transfer is not |
+| Type of a file found by a migration preview | From the operating system's table of types | From a fixed table | The same answer on every node |
+| A location path starting with `~name` | Expanded to that user's home | Only `~` and `~/` are expanded | |
+| A storage folder on Windows | Recognised by volume serial and file index | Also by the 128-bit file id where the file system has one; a folder registered by 1.10 is still recognised | The file index is not unique on every file system |
+| A link or junction in place of a transfer's file on Windows | Followed | Refused | It is refused on every other system |
+| The database | One connection shared by all of storage | Storage opens its own connections | A reader never waits for a transfer being written; writers still queue for five seconds and then fail, as before |
