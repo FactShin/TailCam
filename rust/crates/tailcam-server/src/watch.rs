@@ -51,9 +51,13 @@ pub struct Rules {
 
 impl Rules {
     pub fn from_config(config: &WatchConfig) -> Self {
+        Self::watching(config, &config.classes)
+    }
+
+    /// The node's rules, watching for `classes`: a camera's own list.
+    pub fn watching(config: &WatchConfig, classes: &[String]) -> Self {
         Self {
-            classes: config
-                .classes
+            classes: classes
                 .iter()
                 .map(|class| class.trim().to_lowercase())
                 .filter(|class| !class.is_empty())
@@ -375,8 +379,12 @@ pub fn settle(
     evidence: impl FnOnce(&[u8]) -> Option<String>,
 ) {
     let config = ctx.config.read().watch.clone();
-    let rules = Rules::from_config(&config);
     let camera = ctx.manager.get(camera_id);
+    // What is worth an alert is the camera's own list where it has one.
+    let rules = match camera.as_ref().and_then(|camera| camera.watch.classes.as_ref()) {
+        Some(classes) => Rules::watching(&config, classes),
+        None => Rules::from_config(&config),
+    };
     let (confidence, classes) = match &camera {
         Some(camera) => {
             let settings = detection_settings(ctx, camera);

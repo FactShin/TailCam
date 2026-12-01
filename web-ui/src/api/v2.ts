@@ -36,6 +36,8 @@ export interface V2Camera {
     record_tail_seconds: number;
   };
   detection: { enabled: boolean; confidence: number; classes: string[] };
+  /** Smart alerts for this camera. Absent on a node older than they are. */
+  watch?: { enabled: boolean; classes: string[] };
   /** Dotted paths of the values nobody has set for this camera. */
   following_defaults: string[];
 }
@@ -80,6 +82,7 @@ export interface V2Patch {
   stream?: Nullable<V2Camera["stream"]>;
   motion?: Nullable<V2Camera["motion"]>;
   detection?: Nullable<V2Camera["detection"]>;
+  watch?: Nullable<NonNullable<V2Camera["watch"]>>;
 }
 
 export type AiSourceName = "builtin" | "node" | "ollama" | "model" | "none";

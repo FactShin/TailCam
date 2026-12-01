@@ -24,7 +24,7 @@ pub mod worker;
 pub use frame::{Frame, FrameBuffer, FrameConsumer, Pixels};
 pub use manager::{
     CameraManager, CameraSnapshot, DetectionOverrides, MotionOverrides, StreamDefaults,
-    StreamOverrides, StreamSettings,
+    StreamOverrides, StreamSettings, WatchOverrides,
 };
 pub use source::{
     CameraDescriptor, CameraProperties, CameraSource, ControlOption, Delivering,

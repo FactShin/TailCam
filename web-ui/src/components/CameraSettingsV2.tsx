@@ -6,6 +6,7 @@
 // following the default; a value that was set has a reset beside it.
 
 import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 import {
   useCameraCapabilities,
@@ -193,7 +194,7 @@ export function CameraSettingsV2({ doc }: { doc: V2Camera }) {
     }
   };
 
-  const { capture, motion, detection } = doc;
+  const { capture, motion, detection, watch } = doc;
   const sizes = sizesOf(capabilities);
   const sizeKey = `${capture.width}x${capture.height}`;
   const current = sizes.find((s) => `${s.width}x${s.height}` === sizeKey);
@@ -207,7 +208,14 @@ export function CameraSettingsV2({ doc }: { doc: V2Camera }) {
   const wantedClasses = classes.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
   const classesChanged = wantedClasses.join(",") !== detection.classes.join(",");
 
+  const watchList = watch?.classes ?? [];
+  const [watched, setWatched] = useState(watchList.join(", "));
+  useEffect(() => setWatched(watchList.join(", ")), [watchList.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wantedWatch = watched.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
+  const watchChanged = wantedWatch.join(",") !== watchList.join(",");
+
   const controls = capabilities?.controls ?? [];
+  const saving = patch.isPending && <div className="ctl-saving mono"><Spinner size={12} /> saving…</div>;
 
   return (
     <>
@@ -379,8 +387,48 @@ export function CameraSettingsV2({ doc }: { doc: V2Camera }) {
             </button>
           </div>
         </div>
-        {patch.isPending && <div className="ctl-saving mono"><Spinner size={12} /> saving…</div>}
+        {!watch && saving}
       </section>
+
+      {watch && (
+        <section className="ctl-sec">
+          <header className="ctl-head">
+            <div className="ctl-head-l"><IconMotion size={16} /><span>Smart alerts</span></div>
+            <div className="v2-head-r">
+              <DefaultMark doc={doc} path="watch.enabled" onReset={() => void save({ watch: { enabled: null } }, "Following the node's switch")} />
+              <Toggle
+                checked={watch.enabled}
+                label="Smart alerts"
+                onChange={(on) => void save({ watch: { enabled: on } }, on ? "Smart alerts on for this camera" : "Smart alerts off for this camera")}
+              />
+            </div>
+          </header>
+          <p className="ctl-note">
+            This camera&rsquo;s motion is looked at by the local model before it raises an alert. Who it is, what they are doing and
+            the phone are set up for the whole node in <Link to="/settings">Settings</Link>.
+          </p>
+          <div className="ctl-rename">
+            <span className="ctl-row-label">
+              Alert for
+              <DefaultMark doc={doc} path="watch.classes" onReset={() => void save({ watch: { classes: null } })} />
+            </span>
+            <div className="rename-row">
+              <input
+                className="text-in"
+                value={watched}
+                placeholder="anything it can name — or e.g. person, car"
+                aria-label="Alert for"
+                onChange={(e) => setWatched(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && watchChanged && void save({ watch: { classes: wantedWatch } }, "Saved")}
+              />
+              <button className="btn btn-primary btn-sm" disabled={!watchChanged || patch.isPending} onClick={() => void save({ watch: { classes: wantedWatch } }, "Saved")}>
+                <span>Save</span>
+              </button>
+            </div>
+          </div>
+          {saving}
+        </section>
+      )}
     </>
   );
 }

@@ -71,7 +71,9 @@ from the machine itself, you have every role.
     "cooldown_seconds": 8.0, "auto_record": true, "record_tail_seconds": 5.0
   },
   "detection": {"enabled": true, "confidence": 0.45, "classes": []},
-  "following_defaults": ["stream.fps", "stream.quality", "motion.min_area", "detection.confidence"]
+  "watch": {"enabled": false, "classes": ["person"]},
+  "following_defaults": ["stream.fps", "stream.quality", "motion.min_area", "detection.confidence",
+                         "watch.enabled", "watch.classes"]
 }
 ```
 
@@ -84,6 +86,7 @@ from the machine itself, you have every role.
 | `stream` | What every viewer of this camera gets by default. `max_width` 0 means no limit. |
 | `motion` | Motion detection for this camera. In 1.x only the on/off switch was per camera. |
 | `detection` | Object boxes for this camera. `classes` empty means every class. In 1.x only the on/off switch was per camera. |
+| `watch` | Smart alerts for this camera (see below): whether its motion is confirmed before it alerts, and what counts as worth an alert. `classes` empty means anything the model can name. Everything else about smart alerts belongs to the node. |
 | `following_defaults` | The values nobody has set for this camera. They show the node's default and move with it. |
 
 ## Changing it
@@ -206,6 +209,11 @@ only half in view. With smart alerts on, the local model is shown up to eight fr
 another, and stops as soon as it has seen something worth an alert in enough of them. The best of
 those frames becomes the event's picture and goes out with the alert. Off (the default), a node
 treats motion exactly as 1.x does.
+
+The switch and the list of what to watch for are the node's, and each camera follows them until
+it is given its own in its settings document (`watch.enabled`, `watch.classes`; `null` hands
+either back). A node with smart alerts off can have them on for one camera, and the other way
+round; `status.note` says when cameras differ from the node.
 
 ```json
 {

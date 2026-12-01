@@ -563,3 +563,83 @@ def test_the_sentence_is_kept_without_a_second_alert_when_follow_up_is_off(
     )
     time.sleep(1)
     assert len(sink.to("/hook")) == 1
+
+
+def test_a_camera_can_have_smart_alerts_of_its_own(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    """Each camera follows the node, or has a switch and a watch list of its own."""
+    model.answer = PERSON
+    node = watching(make_node, model, sink, enabled=False)
+    camera = node.camera_id()
+    url = f"/api/v2/nodes/local/cameras/{camera}"
+    status = lambda: node.client.get("/api/v2/watch", expect=200).json()["status"]  # noqa: E731
+
+    def unjudged_event() -> dict[str, Any]:
+        """Motion until a new event has its label, the way 1.x gives one."""
+        before = {event["id"] for event in events(node)}
+        node.client.patch(f"/api/cameras/{camera}", json={"motion_enabled": True}, expect=200)
+        try:
+            labelled = wait_for(
+                lambda: next(
+                    (e for e in events(node) if e["id"] not in before and e["label"]), None
+                ),
+                timeout=30,
+                what="a motion event to be labelled",
+            )
+        finally:
+            node.client.patch(f"/api/cameras/{camera}", json={"motion_enabled": False}, expect=200)
+        # Time for a conclusion to be recorded, were one being reached.
+        time.sleep(1)
+        return next(e for e in events(node) if e["id"] == labelled["id"])
+
+    # Nothing of its own yet: it follows the node, and says so.
+    document = node.client.get(url, expect=200).json()
+    assert document["watch"] == {"enabled": False, "classes": ["person"]}
+    assert {"watch.enabled", "watch.classes"} <= set(document["following_defaults"])
+
+    # Off for the node, on for this camera: its motion is confirmed.
+    changed = node.client.patch(url, json={"watch": {"enabled": True}}, expect=200).json()
+    assert changed["watch"] == {"enabled": True, "classes": ["person"]}
+    assert "watch.enabled" not in changed["following_defaults"]
+    assert "watch.classes" in changed["following_defaults"]
+    assert "on for 1 camera" in status()["note"]
+    assert one_motion_event(node, camera)["insight"]["state"] == "confirmed"
+
+    # Its own list of what is worth an alert, tidied. A person is not on it.
+    changed = node.client.patch(
+        url, json={"watch": {"classes": [" Dog ", "dog", ""]}}, expect=200
+    ).json()
+    assert changed["watch"]["classes"] == ["dog"]
+    assert "watch.classes" not in changed["following_defaults"]
+    assert one_motion_event(node, camera)["insight"]["state"] == "unconfirmed"
+    # The node's own list is untouched.
+    assert node.client.get("/api/v2/watch").json()["classes"] == ["person"]
+
+    # Null hands a setting back to the node. It is off there, so the next
+    # event is labelled from its first frame and nothing is concluded.
+    reset = node.client.patch(
+        url, json={"watch": {"enabled": None, "classes": None}}, expect=200
+    ).json()
+    assert reset["watch"] == {"enabled": False, "classes": ["person"]}
+    assert {"watch.enabled", "watch.classes"} <= set(reset["following_defaults"])
+    assert status()["note"].startswith("Smart alerts are off. ")
+    assert unjudged_event()["insight"] is None
+
+    # The other way round: on for the node, off for this camera.
+    node.client.patch("/api/v2/watch", json={"enabled": True}, expect=200)
+    node.client.patch(url, json={"watch": {"enabled": False}}, expect=200)
+    assert "1 camera switched off individually" in status()["note"]
+    assert unjudged_event()["insight"] is None
+    node.client.patch(url, json={"watch": {"enabled": None}}, expect=200)
+    assert one_motion_event(node, camera)["insight"]["state"] == "confirmed"
+
+    # What is stored survives a restart, and nothing else is accepted.
+    node.client.patch(url, json={"watch": {"enabled": False, "classes": ["car"]}}, expect=200)
+    node.restart()
+    assert node.client.get(url, expect=200).json()["watch"] == {
+        "enabled": False,
+        "classes": ["car"],
+    }
+    for bad in ({"enabled": "maybe"}, {"classes": "person"}, {"frames_required": 3}):
+        assert error_detail(node.client.patch(url, json={"watch": bad}, expect=422)), bad

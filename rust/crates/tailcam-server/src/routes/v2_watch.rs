@@ -44,7 +44,24 @@ pub fn insight_json(insight: &EventInsight) -> Value {
 /// What looks at frames, in words, and what to do when nothing does.
 fn status(ctx: &AppContext, config: &WatchConfig) -> Value {
     let looks = crate::watch::looks_with(ctx);
-    let (note, next_step) = if !config.enabled {
+    // Cameras with a switch of their own that differs from the node's.
+    let differing = ctx
+        .manager
+        .list()
+        .iter()
+        .filter(|camera| camera.watch.enabled.is_some_and(|own| own != config.enabled))
+        .count();
+    let cameras =
+        |count: usize| if count == 1 { "1 camera".to_string() } else { format!("{count} cameras") };
+    let (note, next_step) = if !config.enabled && differing > 0 {
+        (
+            format!(
+                "Smart alerts are off for this node, and on for {} of its own choosing.",
+                cameras(differing)
+            ),
+            "",
+        )
+    } else if !config.enabled {
         (
             "Smart alerts are off. Motion is labelled from its first frame, as in TailCam 1."
                 .to_string(),
@@ -80,7 +97,11 @@ fn status(ctx: &AppContext, config: &WatchConfig) -> Value {
                 } else {
                     ""
                 }
-            ),
+            ) + &if differing > 0 {
+                format!(" {} switched off individually.", cameras(differing))
+            } else {
+                String::new()
+            },
             "",
         )
     };

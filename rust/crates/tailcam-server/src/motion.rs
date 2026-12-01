@@ -203,10 +203,15 @@ fn save_thumbnail(
 /// thread: it must never hold up the detection loop, and any failure only
 /// costs the thumbnail or the label.
 ///
-/// With smart alerts on, the event is settled by `crate::watch` instead:
-/// several frames are looked at, and the best one becomes the picture.
+/// With smart alerts on, for the node or for this camera, the event is
+/// settled by `crate::watch` instead: several frames are looked at, and
+/// the best one becomes the picture.
 fn enrich_event(ctx: &AppContext, camera_id: &str, event_id: i64, frame: Arc<Frame>) {
-    if ctx.config.read().watch.enabled {
+    let watched = match ctx.manager.get(camera_id) {
+        Some(camera) => crate::routes::v2::watch_settings(ctx, &camera).enabled,
+        None => ctx.config.read().watch.enabled,
+    };
+    if watched {
         crate::watch::settle(
             ctx,
             camera_id,

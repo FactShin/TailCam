@@ -74,12 +74,29 @@ pub fn detection_settings(ctx: &AppContext, camera: &CameraSnapshot) -> Detectio
     }
 }
 
+/// The smart-alert settings a camera runs with.
+pub struct WatchSettings {
+    pub enabled: bool,
+    pub classes: Vec<String>,
+}
+
+/// A camera's own smart-alert settings, or the node's where it has none.
+pub fn watch_settings(ctx: &AppContext, camera: &CameraSnapshot) -> WatchSettings {
+    let config = ctx.config.read();
+    let defaults = &config.watch;
+    WatchSettings {
+        enabled: camera.watch.enabled.unwrap_or(defaults.enabled),
+        classes: camera.watch.classes.clone().unwrap_or_else(|| defaults.classes.clone()),
+    }
+}
+
 /// The settings document of one of this node's cameras.
 pub fn document(ctx: &AppContext, camera: &CameraSnapshot) -> Value {
     let id = &camera.descriptor.id;
     let stream = camera.stream.resolve(ctx.stream_defaults());
     let motion = motion_settings(ctx, camera);
     let detection = detection_settings(ctx, camera);
+    let watch = watch_settings(ctx, camera);
 
     let mut following: Vec<&str> = Vec::new();
     let mut follows = |unset: bool, path: &'static str| {
@@ -100,6 +117,8 @@ pub fn document(ctx: &AppContext, camera: &CameraSnapshot) -> Value {
     follows(camera.detection_enabled.is_none(), "detection.enabled");
     follows(camera.detection.confidence.is_none(), "detection.confidence");
     follows(camera.detection.classes.is_none(), "detection.classes");
+    follows(camera.watch.enabled.is_none(), "watch.enabled");
+    follows(camera.watch.classes.is_none(), "watch.classes");
 
     json!({
         "api": 2,
@@ -149,6 +168,12 @@ pub fn document(ctx: &AppContext, camera: &CameraSnapshot) -> Value {
             "enabled": detection.enabled,
             "confidence": detection.confidence,
             "classes": detection.classes,
+        },
+        // Smart alerts for this camera: whether its motion is confirmed
+        // before it alerts, and what counts as worth an alert.
+        "watch": {
+            "enabled": watch.enabled,
+            "classes": watch.classes,
         },
         "following_defaults": following,
     })
@@ -420,6 +445,7 @@ fn update_local(ctx: &AppContext, req: &Req) -> HandlerResult {
         "stream",
         "motion",
         "detection",
+        "watch",
     ]);
     let name = body.opt_str("name", text().min(1).max(100));
     let mut settings = Map::new();
@@ -546,6 +572,24 @@ fn update_local(ctx: &AppContext, req: &Req) -> HandlerResult {
         patch(&mut section, "classes", change(&detection, "classes", classes));
         settings.insert("detection".to_string(), Value::Object(section));
         detection_changed = true;
+    }
+
+    if let Some(watch) = body.opt_object("watch") {
+        watch.forbid_extra(&["enabled", "classes"]);
+        let mut section = Map::new();
+        patch(&mut section, "enabled", change(&watch, "enabled", watch.opt_bool("enabled")));
+        let classes = watch.str_list("classes", true).map(|classes| {
+            let mut cleaned: Vec<String> = Vec::new();
+            for class in classes {
+                let class = class.trim().to_lowercase();
+                if !class.is_empty() && !cleaned.contains(&class) {
+                    cleaned.push(class);
+                }
+            }
+            cleaned
+        });
+        patch(&mut section, "classes", change(&watch, "classes", classes));
+        settings.insert("watch".to_string(), Value::Object(section));
     }
 
     // Device controls are checked against what the device itself reports,

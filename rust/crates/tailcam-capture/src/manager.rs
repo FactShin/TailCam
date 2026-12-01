@@ -91,6 +91,17 @@ pub struct DetectionOverrides {
     pub classes: Option<Vec<String>>,
 }
 
+/// Smart-alert settings of one camera. `None` follows the node-wide
+/// setting (`[watch]` in config.toml).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WatchOverrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classes: Option<Vec<String>>,
+}
+
 /// Merge `patch` into a section stored as an object: a key that is present
 /// replaces the stored value, and null removes it.
 fn merge_section<T: Serialize + for<'de> Deserialize<'de> + Default>(
@@ -127,6 +138,7 @@ struct ManagedCamera {
     capture_format: FormatPreference,
     motion: MotionOverrides,
     detection: DetectionOverrides,
+    watch: WatchOverrides,
     /// Settings keys written by a newer version; kept as they are.
     extra: Map<String, Value>,
     worker: Option<CameraWorker>,
@@ -167,6 +179,7 @@ impl ManagedCamera {
             capture_format: FormatPreference::default(),
             motion: MotionOverrides::default(),
             detection: DetectionOverrides::default(),
+            watch: WatchOverrides::default(),
             extra: Map::new(),
             worker: None,
         }
@@ -207,6 +220,9 @@ impl ManagedCamera {
             }
             if self.detection != DetectionOverrides::default() {
                 map.insert("detection".to_string(), json!(self.detection));
+            }
+            if self.watch != WatchOverrides::default() {
+                map.insert("watch".to_string(), json!(self.watch));
             }
             for (key, value) in &self.extra {
                 map.entry(key.clone()).or_insert_with(|| value.clone());
@@ -266,6 +282,7 @@ impl ManagedCamera {
                 }
                 "motion" => merge_section(&mut self.motion, value),
                 "detection" => merge_section(&mut self.detection, value),
+                "watch" => merge_section(&mut self.watch, value),
                 _ => {
                     self.extra.insert(key.clone(), value.clone());
                 }
@@ -291,6 +308,7 @@ impl ManagedCamera {
             capture_format: self.capture_format,
             motion: self.motion.clone(),
             detection: self.detection.clone(),
+            watch: self.watch.clone(),
             status: state.as_ref().map_or(CameraStatus::Offline, |state| state.status),
             fps: state.as_ref().map_or(0.0, |state| state.fps),
             delivering: state.as_ref().and_then(|state| state.delivering.clone()),
@@ -313,6 +331,7 @@ pub struct CameraSnapshot {
     pub capture_format: FormatPreference,
     pub motion: MotionOverrides,
     pub detection: DetectionOverrides,
+    pub watch: WatchOverrides,
     pub status: CameraStatus,
     pub fps: f64,
     /// The format and size the device is delivering, while it is open.
@@ -742,6 +761,7 @@ mod tests {
                 "capture_format": "raw",
                 "motion": {"sensitivity": 80, "auto_record": false},
                 "detection": {"confidence": 0.6, "classes": ["person", "dog"]},
+                "watch": {"enabled": true, "classes": ["person"]},
             }),
         );
         // A partial update changes only what it names; null clears.
@@ -749,7 +769,9 @@ mod tests {
             "a",
             &json!({"controls": {"moving_square": null}, "motion": {"auto_record": null, "min_area": 300}}),
         );
+        cameras.update_settings("a", &json!({"watch": {"classes": null}}));
         let camera = cameras.get("a").unwrap();
+        assert_eq!(camera.watch, WatchOverrides { enabled: Some(true), classes: None });
         assert_eq!(camera.controls, BTreeMap::from([("brightness".to_string(), 30)]));
         assert_eq!(camera.capture_format, FormatPreference::Raw);
         assert_eq!(

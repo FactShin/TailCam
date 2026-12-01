@@ -42,6 +42,15 @@ and a node with it off behaves exactly as before.
 **AI Studio** shows the three steps (confirm, who, what) with the state of
 each and, when one is not working, what it is waiting for.
 
+### Camera by camera
+
+Every camera follows the node's switch and watch list until you give it its
+own, on the camera's page under **Smart alerts**. A driveway camera can alert
+for `person, car` while the hallway alerts only for `person`; a camera pointed
+at the dog's bed can be left out altogether, or be the only one switched on.
+The small *default* mark means the camera is following the node; the arrow
+beside a value you changed hands it back.
+
 ### What does the looking
 
 Whatever your node already uses for detection: your own trained model if one
