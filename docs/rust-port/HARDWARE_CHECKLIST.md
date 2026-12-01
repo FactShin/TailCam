@@ -175,3 +175,16 @@ vision-language models were not: their weights could not be downloaded there.
 | `tailcam addon install florence2`, choose Florence-2 as the labeling model in **Active Learning**, start a session. | The first frame takes a while (the model downloads and loads); after that, boxes for what it sees. If it fails to load, the page says why. |
 | The same with `qwen-vl`, if you use it. | As above. Fine-tuning Qwen needs an NVIDIA GPU and Unsloth, as in 1.x. |
 
+## 12. The update a 1.x node will run (before cutover, on one spare node)
+
+This is the path every installed node takes at cutover: its own `tailcam update`. The procedure has
+been run for real in the build environment against a node with no registered service; what is left
+to see is a node with one. It needs a published 2.x release (a pre-release will do if you name it).
+
+| Do | Expect |
+|---|---|
+| On a spare 1.x node with its service running, from a checkout of this branch: `TAILCAM_VERSION=<the release> ~/.local/share/tailcam/venv/bin/pip install --no-cache-dir --upgrade ./rust/bridge` | pip downloads the build for the machine, checks it, runs it once and installs it. Nothing else has changed yet: the old service is still running 1.x. |
+| `tailcam --version`, then `~/.local/share/tailcam/venv/bin/python -m tailcam --version` | Both give the 2.x version. |
+| `tailcam install-service` (what the 1.x updater does next) | The service comes back on the native program, under the same name; the dashboard shows the same cameras, recordings and settings. `systemctl --user cat tailcam` (or the launchd plist) now starts the program directly. |
+| On a 32-bit Raspberry Pi OS, or a system older than Debian 10 / Ubuntu 20.04, run the same `pip install`. | pip stops with a sentence saying why, and the node is still on 1.x and still running. |
+

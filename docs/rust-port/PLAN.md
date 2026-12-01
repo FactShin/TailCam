@@ -43,7 +43,8 @@ the Rust binary is held to in CI.
 | Install scripts for a native install | **Done**, in `rust/install/`: one script for Linux and macOS, one for Windows. Checksum-verified download, in-place upgrade from 1.x with rollback, service registration. CI runs both for real on all three systems against the build it just made. They become the top-level scripts at cutover. |
 | Docker image | **Done**: `rust/Dockerfile` (dashboard, then server, then a slim runtime with ffmpeg and Tailscale; no Python), started by the same entrypoint and keeping the same volumes as the 1.x image. CI builds it and holds it to the 1.x image's own check. It replaces the top-level `Dockerfile` at cutover. |
 | In-place upgrade | **Tested live** (`conformance/test_upgrade.py`): Python 1.10 makes settings, a snapshot, a recording and a motion event; this build is started on the same folders and finds all of it, byte for byte, and adds its own; Python 1.10 is started again and sees both. |
-| Wheels, bridge release | Not started. |
+| PyPI wheels | **Done**, not published. `rust/crates/tailcam/pyproject.toml` builds one wheel per platform with maturin: the program as the `tailcam` command, plus a few lines of Python so that `python -m tailcam` (how a service registered by 1.x starts) still works. The release workflow builds each wheel beside its archive, installs it into an empty environment and runs it both ways. Linux builds are made for glibc 2.28 and newer, and the workflow fails if the program asks for more. |
+| Moving 1.x nodes over | **Done and tested**, in `rust/bridge/`. No last 1.x "bridge release" is needed: at cutover the main branch becomes a project that the updater every 1.x node already has installs as the native program (downloaded for the machine, checked against the release's checksums, run once before anything is replaced). `conformance/test_bridge.py` runs the real 1.x `update` command against it and starts the node again on the 1.x service command line; a second test proves a bad download leaves 1.x intact. Not yet run against a real registered service or on Windows. |
 
 Measured on the same machine with the synthetic camera (Python 1.10 against a release build):
 ready 0.9 s against 0.04 s after launch; 104 MB against 13 MB resident when idle; 16 viewers at
@@ -276,15 +277,20 @@ reproduce, list in `HAZARDS.md`, fix after cutover.
   and PRs target that branch, not `main`. `main` is merged into `rust-port` regularly.
 - Python feature work pauses during the port; bug fixes continue. Anything that changes the API
   changes `contract/openapi.json`, which is the signal to update the port.
-- Cutover is three steps, in order:
-  1. A final Python 1.x **bridge release** whose updater and install scripts know how to fetch a
-     release binary, re-register the service under the same labels (`tailcam.service`, `com.tailcam`,
-     Scheduled Task `TailCam`), and leave the data directory alone. The old virtualenv lives inside the
-     data directory on Linux and Windows, so removal must be surgical. On macOS the camera permission
-     was granted to the Python executable; the bridge release tells the user a new prompt is coming.
-  2. Publish 2.0.0 binaries and wheels.
-  3. Only then replace the Python tree on `main`, keeping `src/tailcam/__init__.py` readable by old
-     updaters until the bridge release has had time to propagate.
+- Cutover is two steps, in order. The plan used to start with a last 1.x "bridge release" that would
+  teach nodes to fetch a binary. That is not needed, and would not have reached nodes that skipped
+  it: instead the main branch itself is made into something the updater every 1.x node already has
+  turns into TailCam 2. How, and what is tested, is in [`rust/bridge/README.md`](../../rust/bridge/README.md).
+  1. Publish 2.0.0 binaries and wheels.
+  2. Only then replace the tree on `main`, in one commit: the bridge's `pyproject.toml` at the top,
+     one version file left under `src/tailcam/`, the native installers and Dockerfile in place of the
+     1.x ones. A 1.x node that then updates gets the released program for its machine, installed by
+     its own `pip install`, its service re-registered under the same label (`tailcam.service`,
+     `com.tailcam`, Scheduled Task `TailCam`), its data and its Python environment untouched. A node
+     that cannot run the program (32-bit, a C library older than glibc 2.28) is told so and stays on
+     1.x, intact.
+  On macOS the camera permission was granted to the Python executable, so the first start of the new
+  program asks again; the release notes should say so.
 
 Other things that are read from `main` by installed nodes, and so must keep working through cutover:
 the plugin marketplace index (`plugins.registry_url` defaults to `main/marketplace/index.json`,
@@ -415,7 +421,7 @@ nodes with Python plugins need to move early.
 **Phase 9 - Ship.** Remaining CLI commands, service installers for macOS and Windows, self-update from
 release binaries, the four install scripts, Docker image, CI and release matrix, PyPI wheels built
 with maturin (`bindings = "bin"`) so `pipx install tailcam` keeps working, the desktop tray app,
-README and in-app docs rewritten for a binary install (with a dashboard rebuild), the bridge release,
+README and in-app docs rewritten for a binary install (with a dashboard rebuild), the way over for 1.x nodes (`rust/bridge/`),
 and an in-place upgrade test from a real 1.10 install.
 
 Approximate Python lines each phase ports, for sizing sessions (estimates from the per-file counts in

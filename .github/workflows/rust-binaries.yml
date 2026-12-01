@@ -141,12 +141,14 @@ jobs:
           [ -d "${bin}" ] || bin=../wheel-check/Scripts
           "${bin}/python" -m pip install --quiet --no-deps dist/wheels/*.whl
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          reported=$("${bin}/tailcam" --version)
-          echo "${reported}"
-          case "${reported}" in
-            *"${version}"*) ;;
-            *) echo "::error::the wheel's tailcam reports '${reported}', expected ${version}"; exit 1 ;;
-          esac
+          # The command, and the way a service registered by 1.x starts it.
+          for reported in "$("${bin}/tailcam" --version)" "$("${bin}/python" -m tailcam --version)"; do
+            echo "${reported}"
+            case "${reported}" in
+              *"${version}"*) ;;
+              *) echo "::error::the wheel's tailcam reports '${reported}', expected ${version}"; exit 1 ;;
+            esac
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.name }}

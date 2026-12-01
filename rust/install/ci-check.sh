@@ -87,6 +87,14 @@ if [ "$os" = linux ]; then
     fi
     grep -q "glibc 2.24" "$work/refusal.txt" || fail "the refusal does not say why: $(cat "$work/refusal.txt")"
     [ "$(cksum < "$installed")" = "$sum_before" ] || fail "a refused install changed the program"
+
+    step "so is a 32-bit system on a 64-bit processor"
+    printf '#!/bin/sh\ncase "$1" in LONG_BIT) echo 32 ;; *) echo "glibc 2.36" ;; esac\n' > "$work/old-system/getconf"
+    if PATH="$work/old-system:$PATH" install "$work/release" 2> "$work/refusal.txt"; then
+        fail "the installer went ahead on a 32-bit system"
+    fi
+    grep -q "64-bit" "$work/refusal.txt" || fail "the refusal does not say why: $(cat "$work/refusal.txt")"
+    [ "$(cksum < "$installed")" = "$sum_before" ] || fail "a refused install changed the program"
 fi
 
 step "an option that does not exist is refused"

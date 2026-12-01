@@ -91,6 +91,10 @@ esac
 case "$(uname -m)" in
     x86_64|amd64) ARCH=x86_64 ;;
     aarch64|arm64) ARCH=arm64 ;;
+    armv6l|armv7l|armv8l|i386|i686)
+        err "TailCam 2 is built for 64-bit systems, and this one is 32-bit ($(uname -m))."
+        err "On a Raspberry Pi 3 or newer, install the 64-bit Raspberry Pi OS. TailCam 1.x still runs here."
+        exit 1 ;;
     *) err "No TailCam build exists for $(uname -m) processors yet."; exit 1 ;;
 esac
 PLATFORM="${OS}-${ARCH}"
@@ -100,6 +104,14 @@ PLATFORM="${OS}-${ARCH}"
 # program would die at start with a loader error, after the old one had been
 # replaced; say so here instead, in words, with nothing touched.
 if [ "$OS" = linux ]; then
+    # A 64-bit kernel under 32-bit software (the 32-bit Raspberry Pi OS on a
+    # Pi 4) calls its processor aarch64, and the 64-bit program cannot start
+    # there.
+    if [ "$(getconf LONG_BIT 2>/dev/null)" = 32 ]; then
+        err "TailCam 2 is built for 64-bit systems, and this one runs 32-bit software on a 64-bit processor."
+        err "Install the 64-bit version of the operating system to use it. TailCam 1.x still runs here."
+        exit 1
+    fi
     LIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')"
     case "$LIBC" in
         [0-9]*.[0-9]*)

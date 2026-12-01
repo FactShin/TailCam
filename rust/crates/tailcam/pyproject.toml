@@ -51,3 +51,8 @@ Repository = "https://github.com/factshin/tailcam"
 [tool.maturin]
 bindings = "bin"
 strip = true
+# A few lines of Python ride along (python/tailcam): `python -m tailcam` is
+# how a service registered by 1.x starts, and it has to keep working after
+# `pip install --upgrade tailcam`. It hands straight over to the program.
+python-source = "python"
+module-name = "tailcam"

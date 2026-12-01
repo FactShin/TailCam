@@ -133,9 +133,9 @@ jobs:
       # put back.
       - name: Install the Python reference
         run: pip install .
-      - name: A live 1.x node is upgraded in place and can go back
+      - name: A live 1.x node is upgraded in place and can go back; its own updater gets it there
         env:
           TAILCAM_BIN: ${{ github.workspace }}/rust/target/debug/tailcam
           TAILCAM_UNFINISHED: "1"
           TAILCAM_REQUIRE_REFERENCE: "1"
-        run: python -m pytest conformance/test_upgrade.py
+        run: python -m pytest conformance/test_upgrade.py conformance/test_bridge.py

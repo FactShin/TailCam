@@ -20,5 +20,6 @@ conformance/test_compat.py
 conformance/test_v2.py
 conformance/test_plugins.py
 conformance/test_upgrade.py
+conformance/test_bridge.py
 conformance/test_cli.py
 conformance/test_mcp.py

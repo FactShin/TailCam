@@ -1,0 +1,10 @@
+# TailCam 2 is a native program (see rust/). This file is here for the nodes
+# still running TailCam 1.x: their updater runs `pip install` on the zip of
+# this branch, and this turns that into "install the released program for
+# this machine". What it does, step by step, is in rust/bridge/README.md.
+#
+# The PyPI package is not built from here; it is rust/crates/tailcam.
+[build-system]
+requires = ["certifi"]
+build-backend = "bridge_backend"
+backend-path = ["rust/bridge"]
