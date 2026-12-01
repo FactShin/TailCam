@@ -61,12 +61,19 @@ No separate "bridge release" of 1.x is needed: every 1.x version already does th
    wheels to PyPI.
 2. Replace the tree on the main branch in one commit:
    - `cutover/pyproject.toml` becomes the top-level `pyproject.toml`;
-   - `cutover/src/tailcam/__init__.py` becomes the only file under `src/tailcam/` (with the released
-     version; `rust/crates/tailcam/tests/packaging.rs` fails if it disagrees with the workspace);
-   - `rust/install/install.sh` replaces both `install-linux.sh` and `install-macos.sh` (the
+   - the Python application under `src/tailcam/` goes, and `cutover/src/tailcam/__init__.py` takes
+     the place of its `__init__.py` (with the released version; `rust/crates/tailcam/tests/packaging.rs`
+     fails if it disagrees with the workspace). Three folders there are not Python and stay, because
+     the program is built from them: `web/spa` (the dashboard build), `web/static` and
+     `desktop/assets`. So do `contract/` and `marketplace/` at the top;
+   - `tests/` (the Python unit tests) goes with the application. `conformance/` stays: it is the
+     suite the program is held to. Its two tests that need a 1.x node to compare against
+     (`test_upgrade.py`, `test_bridge.py`) then get theirs from `pip install 'tailcam<2'`;
+   - a copy of `rust/install/install.sh` replaces both `install-linux.sh` and `install-macos.sh` (the
      addresses people have written down keep working, and so do the 1.x options `--ref` and
      `--desktop`), `rust/install/install.ps1` replaces `install.ps1`, `rust/Dockerfile` and
      `rust/docker-compose.hub.yml` replace the top-level ones;
+   - copies, not moves: the manual inside the released program gives the `rust/install/` addresses;
    - `install-docker.sh` and the three uninstall scripts stay: they work on the image and on
      the files a native install leaves, but read them once against a real install first;
    - `marketplace/index.json` stays where it is: nodes read it from there.

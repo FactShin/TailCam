@@ -8,6 +8,18 @@ real one is found.
 
 > Prefer containers? See [Running in Docker](docker).
 
+## What it runs on
+
+| System | Needs |
+|---|---|
+| Linux, 64-bit Intel/AMD or ARM | glibc 2.28 or newer: Debian 10, Ubuntu 20.04, 64-bit Raspberry Pi OS, RHEL 8, and anything later |
+| Linux, 32-bit ARM | A Raspberry Pi 2 or newer running the 32-bit Raspberry Pi OS ("Buster" or later). A Pi Zero or Pi 1 is too old |
+| macOS | Apple silicon or Intel |
+| Windows | Windows 10 or 11, 64-bit |
+
+The installer checks the machine before it changes anything, and says so if
+TailCam 2 cannot run there. Alpine Linux is served by the Docker image.
+
 ## Install with the script
 
 The installer downloads the release for your machine, checks it against the
@@ -34,14 +46,17 @@ Useful options: `--preset hub|camera|storage|compute|all-in-one`,
 
 ## Upgrading from TailCam 1.x
 
-Run the same installer on the machine. It upgrades in place:
+On the 1.x node, run `tailcam update`, as for any other update; or run the
+installer above on the machine. Either way it upgrades in place:
 
 - Recordings, snapshots, timelapses, settings, the database and the node's
   identity stay exactly where they are. Nothing is converted or moved.
 - The background service keeps its name (`tailcam.service`, `com.tailcam`, or
   the `TailCam` scheduled task), so anything that manages it keeps working.
-- The previous program is held until the new server has answered, and put
-  back if it does not.
+- Nothing is replaced until the new program has been downloaded, checked
+  against the release's SHA-256 list and run once on this machine. The
+  installer also holds the previous program until the new server has
+  answered, and puts it back if it does not.
 - The Python environment your 1.x install ran in is left alone. TailCam 2
   does not need it to run, but its [Python add-on](python-addon) uses it, so
   HomeKit, model training and your own plugins keep working with nothing to
