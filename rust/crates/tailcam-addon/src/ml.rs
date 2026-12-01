@@ -6,10 +6,8 @@
 //! megabytes of memory), so it only runs while a model is loaded or a
 //! training run is in progress, and is stopped when the last of those ends.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -22,6 +20,7 @@ use tailcam_ai::addon::{
 use tailcam_ai::{Analysis, Detection, LocalModel};
 use tailcam_imaging::{jpeg, RgbImage};
 
+use crate::progress::{Job, Progress};
 use crate::python;
 use crate::service::{AddonError, Launcher, Service};
 
@@ -35,9 +34,6 @@ const TRAIN_TIMEOUT: Duration = Duration::from_secs(30 * 24 * 3600);
 /// How long what the engine said about itself is trusted. Installing or
 /// removing it is rare; asking it means starting PyTorch.
 const INFO_FOR: Duration = Duration::from_secs(600);
-/// How often a running job is asked whether it should stop.
-const STOP_POLL: Duration = Duration::from_millis(500);
-
 /// What the engine reports when there is none.
 fn missing() -> EngineInfo {
     EngineInfo {
@@ -48,16 +44,10 @@ fn missing() -> EngineInfo {
     }
 }
 
-/// Where a run's finished epochs are sent, for the thread that started it.
-type Epochs = mpsc::Sender<i64>;
-
 pub struct Ml {
     service: Arc<Service>,
     launcher: Launcher,
-    /// Who to tell about each finished epoch, by run.
-    epochs: Arc<Mutex<HashMap<i64, Epochs>>>,
-    /// Numbers the runs of this process, to tell their progress apart.
-    runs: AtomicI64,
+    progress: Progress,
     info: Mutex<Option<(Instant, EngineInfo)>>,
     /// Loaded models and running jobs. The service stops when it reaches 0.
     in_use: AtomicUsize,
@@ -65,29 +55,12 @@ pub struct Ml {
 
 impl Ml {
     pub fn new(launcher: Launcher) -> Arc<Self> {
-        let epochs: Arc<Mutex<HashMap<i64, Epochs>>> = Arc::default();
-        let listeners = epochs.clone();
-        let service = Service::new(
-            "ml",
-            launcher.clone(),
-            Arc::new(move |method, params| {
-                if method != "train.epoch" {
-                    return;
-                }
-                let run = params.get("run").and_then(Value::as_i64);
-                let epoch = params.get("epoch").and_then(Value::as_i64);
-                if let (Some(run), Some(epoch)) = (run, epoch) {
-                    if let Some(listener) = listeners.lock().get(&run) {
-                        let _ = listener.send(epoch);
-                    }
-                }
-            }),
-        );
+        let progress = Progress::default();
+        let service = Service::new("ml", launcher.clone(), progress.notified("train.epoch"));
         Arc::new(Self {
             service,
             launcher,
-            epochs,
-            runs: AtomicI64::new(0),
+            progress,
             info: Mutex::new(None),
             in_use: AtomicUsize::new(0),
         })
@@ -161,21 +134,14 @@ impl Ml {
         self.rest();
     }
 
-    /// Fine-tune a model. Blocks until the run ends. `on_epoch` hears each
-    /// finished epoch on this thread; if it objects, or `should_stop` (asked
-    /// twice a second) turns true, the run ends after the epoch it is on.
+    /// Fine-tune a model. Blocks until the run ends.
     fn run(
         &self,
         job: &TrainJob,
         on_epoch: OnEpoch<'_>,
         should_stop: ShouldStop<'_>,
     ) -> Result<Trained, String> {
-        let run = self.runs.fetch_add(1, Ordering::SeqCst) + 1;
-        let (epochs, finished) = mpsc::channel();
-        self.epochs.lock().insert(run, epochs);
-        self.enter();
         let params = json!({
-            "run": run,
             "base_model": job.base_model,
             "data_dir": job.data_dir.to_string_lossy(),
             "epochs": job.epochs,
@@ -184,54 +150,11 @@ impl Ml {
             "task": job.task,
             "offline": job.offline,
         });
-        let (reply, objection) = std::thread::scope(|scope| {
-            // The engine works on its own thread; this one stays free to
-            // pass progress on and to notice a stop request.
-            let call = scope.spawn(|| self.service.call("train", params, TRAIN_TIMEOUT));
-            let mut asked = false;
-            let mut objection: Option<String> = None;
-            let stop = |asked: &mut bool| {
-                if !std::mem::replace(asked, true) {
-                    let stop = json!({"run": run});
-                    if let Err(error) = self.service.call("train.stop", stop, PREDICT_TIMEOUT) {
-                        tracing::warn!("could not ask the training run to stop: {error}");
-                    }
-                }
-            };
-            while !call.is_finished() {
-                match finished.recv_timeout(STOP_POLL) {
-                    Ok(epoch) => {
-                        if let Err(reason) = on_epoch(epoch) {
-                            objection.get_or_insert(reason);
-                            stop(&mut asked);
-                        }
-                    }
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => break,
-                }
-                if should_stop() {
-                    stop(&mut asked);
-                }
-            }
-            // Epochs that were reported as the run ended.
-            while let Ok(epoch) = finished.try_recv() {
-                if objection.is_none() {
-                    if let Err(reason) = on_epoch(epoch) {
-                        objection = Some(reason);
-                    }
-                }
-            }
-            let reply = call.join().unwrap_or_else(|_| {
-                Err(AddonError::Lost("the training call ended unexpectedly".to_string()))
-            });
-            (reply, objection)
-        });
-        self.epochs.lock().remove(&run);
+        self.enter();
+        let job = Job { method: "train", stop: "train.stop", timeout: TRAIN_TIMEOUT };
+        let reply = self.progress.run(&self.service, job, params, on_epoch, should_stop);
         self.leave();
-        if let Some(reason) = objection {
-            return Err(reason);
-        }
-        let reply = reply.map_err(|error| error.to_string())?;
+        let reply = reply?;
         let model_path = reply
             .get("model_path")
             .and_then(Value::as_str)

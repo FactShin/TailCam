@@ -1,20 +1,18 @@
 //! The training services of one node, and what they are built from.
 //!
-//! What needs the optional Python add-on is chosen here. The training engine
-//! and the loader for trained models are the add-on's (`tailcam_addon::Ml`),
-//! which answers "not installed", in 1.x's own words, until
-//! `tailcam addon install training` has been run. The vision-language models
-//! and the Label Studio client still have their "not installed" stand-ins.
+//! What needs the optional Python add-on is chosen here: the training
+//! engine and the loader for trained models (`tailcam_addon::Ml`), the
+//! vision-language models, and the Label Studio client. Each answers "not
+//! installed", in 1.x's own words, until its part has been installed with
+//! `tailcam addon install`, and starts no Python process to say so.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use parking_lot::RwLock;
 use tailcam_addon::ml::Model;
-use tailcam_addon::Ml;
-use tailcam_ai::{
-    Analysis, Detection, Loaded, LocalModel, ModelLoader, NoLabelStudio, NoVisionModels,
-};
+use tailcam_addon::{AddonVisionModels, LabelStudioClient, Ml};
+use tailcam_ai::{Analysis, Detection, Loaded, LocalModel, ModelLoader};
 use tailcam_capture::CameraManager;
 use tailcam_core::config::AppConfig;
 use tailcam_core::paths::Paths;
@@ -163,7 +161,10 @@ pub fn build(
         detector: ai.detector.clone(),
         analyzer: ai.analyzer.clone(),
         storage: storage.clone(),
-        vision: Arc::new(NoVisionModels),
+        vision: Arc::new(AddonVisionModels::new(tailcam_addon::launcher(
+            paths.clone(),
+            &["torch", "transformers"],
+        ))),
         // Trained weights are Python pickles; they load through the add-on.
         loader: Arc::new(AddonLoader::new(ml, storage)),
         roles,
@@ -172,7 +173,10 @@ pub fn build(
         manager.clone(),
         training.clone(),
         sources,
-        Arc::new(NoLabelStudio),
+        Arc::new(LabelStudioClient::new(tailcam_addon::launcher(
+            paths.clone(),
+            &["label_studio_sdk"],
+        ))),
     ));
     (training, active_learning)
 }

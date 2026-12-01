@@ -157,6 +157,12 @@ class Node:
                 "TAILCAM_HOST": self.name,
                 "TAILCAM_PEERS": ",".join(self.peers),
                 "PYTHONUNBUFFERED": "1",
+                # A build that is not Python may borrow one for optional
+                # features (plugins, HomeKit, training). The suite describes a
+                # node that has none of those libraries, whatever happens to
+                # be installed on the machine running it; a test that wants a
+                # Python names one itself.
+                "TAILCAM_PYTHON": str(self.root / "no-python"),
             }
         )
         if self.synthetic_id:

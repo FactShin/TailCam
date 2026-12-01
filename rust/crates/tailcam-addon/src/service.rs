@@ -77,6 +77,9 @@ struct Running {
     child: Mutex<Child>,
     pending: Mutex<HashMap<u64, mpsc::Sender<Answer>>>,
     alive: AtomicBool,
+    /// Stopped on purpose (asked to, or idle too long), not by a failure.
+    retired: AtomicBool,
+    last_used: Mutex<Instant>,
 }
 
 impl Running {
@@ -124,6 +127,9 @@ pub struct Service {
     name: &'static str,
     launcher: Launcher,
     notified: Notified,
+    /// Stop the child once nothing has been asked of it for this long. For
+    /// services that are cheap to start and only used now and then.
+    idle_limit: Option<Duration>,
     state: Mutex<State>,
     next_id: AtomicU64,
     generations: AtomicU64,
@@ -140,10 +146,31 @@ fn pause(failures: u32) -> Duration {
 
 impl Service {
     pub fn new(name: &'static str, launcher: Launcher, notified: Notified) -> Arc<Self> {
+        Self::build(name, launcher, notified, None)
+    }
+
+    /// A service whose child is stopped after `limit` with nothing asked of
+    /// it, and started again by the next call.
+    pub fn resting(
+        name: &'static str,
+        launcher: Launcher,
+        notified: Notified,
+        limit: Duration,
+    ) -> Arc<Self> {
+        Self::build(name, launcher, notified, Some(limit))
+    }
+
+    fn build(
+        name: &'static str,
+        launcher: Launcher,
+        notified: Notified,
+        idle_limit: Option<Duration>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             name,
             launcher,
             notified,
+            idle_limit,
             state: Mutex::new(State::default()),
             next_id: AtomicU64::new(1),
             generations: AtomicU64::new(0),
@@ -171,13 +198,19 @@ impl Service {
         let mut state = self.state.lock();
         if let Some(running) = &state.running {
             if running.alive.load(Ordering::SeqCst) {
+                *running.last_used.lock() = Instant::now();
                 return Ok(running.clone());
             }
-            // It died on its own since the last call.
-            tracing::warn!("the Python add-on's {} service stopped", self.name);
-            state.running = None;
-            state.failures += 1;
-            state.retry_at = Some(Instant::now() + pause(state.failures));
+            if running.retired.load(Ordering::SeqCst) {
+                // Put to rest for being idle: nothing went wrong.
+                state.running = None;
+            } else {
+                // It died on its own since the last call.
+                tracing::warn!("the Python add-on's {} service stopped", self.name);
+                state.running = None;
+                state.failures += 1;
+                state.retry_at = Some(Instant::now() + pause(state.failures));
+            }
         }
         if let Some(wait) = state.retry_at.and_then(|at| at.checked_duration_since(Instant::now()))
         {
@@ -243,6 +276,8 @@ impl Service {
             child: Mutex::new(child),
             pending: Mutex::new(HashMap::new()),
             alive: AtomicBool::new(true),
+            retired: AtomicBool::new(false),
+            last_used: Mutex::new(Instant::now()),
         });
 
         let name = self.name;
@@ -286,6 +321,25 @@ impl Service {
                 reading.end(Duration::from_secs(2));
             })
             .map_err(|err| err.to_string())?;
+        if let Some(limit) = self.idle_limit {
+            let resting = running.clone();
+            std::thread::Builder::new()
+                .name(format!("addon-{name}-idle"))
+                .spawn(move || {
+                    while resting.alive.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_secs(1).min(limit));
+                        let quiet = resting.last_used.lock().elapsed() >= limit;
+                        if quiet && resting.pending.lock().is_empty() {
+                            resting.retired.store(true, Ordering::SeqCst);
+                            let _ =
+                                resting.write(b"{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\"}\n");
+                            resting.end(Duration::from_secs(2));
+                            tracing::info!("the Python add-on's {name} service is resting");
+                        }
+                    }
+                })
+                .map_err(|err| err.to_string())?;
+        }
         tracing::info!("started the Python add-on's {name} service");
         Ok(running)
     }
@@ -354,6 +408,7 @@ impl Service {
             state.running.take()
         };
         if let Some(running) = running {
+            running.retired.store(true, Ordering::SeqCst);
             let _ = running.write(b"{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\"}\n");
             running.end(Duration::from_secs(2));
             tracing::info!("stopped the Python add-on's {} service", self.name);
@@ -478,6 +533,31 @@ pub(crate) mod tests {
         assert!(!service.running());
         let again = service.call("ping", json!({}), WAIT).unwrap();
         assert_ne!(again["pid"].as_u64().unwrap(), pid);
+        assert_eq!(service.start().unwrap(), 2);
+        drop(service);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_resting_service_stops_when_idle_and_comes_back_when_asked() {
+        let dir = scratch("resting");
+        let Some(launch) = launch(&dir) else { return };
+        let service = Service::resting(
+            "plugins",
+            Arc::new(move || Ok(launch.clone())),
+            Arc::new(|_, _| {}),
+            Duration::from_millis(300),
+        );
+        service.call("ping", json!({}), WAIT).unwrap();
+        assert!(service.running());
+        let deadline = Instant::now() + WAIT;
+        while service.running() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!service.running(), "an idle service is put to rest");
+        // Resting is not failing: the next call starts it at once, and it
+        // is the second start, with no pause before it.
+        service.call("ping", json!({}), WAIT).unwrap();
         assert_eq!(service.start().unwrap(), 2);
         drop(service);
         let _ = std::fs::remove_dir_all(dir);

@@ -160,3 +160,18 @@ killed), but nothing here has an iPhone to pair with.
 | In the Home app: **+ → Add Accessory → More options**, scan the QR. | The bridge pairs, and each camera appears as a tile with a still picture. |
 | Open a camera tile. | Live video within a few seconds (this needs `ffmpeg` on the node). |
 | If you have a plugin of your own in the plugins folder: open **Settings → Plugins**. | It is listed as loaded, and what it contributes (a channel, a provider) is in the lists. If it imports something the add-on's Python lacks, the page says which module. |
+
+## 11. Training and active learning (only if you use them)
+
+Training and Label Studio were run for real in the build environment (a model trained through the
+API and used to label motion; frames reviewed in a Label Studio server and synced back). The two
+vision-language models were not: their weights could not be downloaded there.
+
+| Do | Expect |
+|---|---|
+| `tailcam addon install training`, then open **AI Studio → Training**. | The engine is shown as installed, with your device (`cuda`, `mps` or `cpu`). On a node upgraded from 1.x with training already installed, this works with no install step. |
+| Collect a few dozen samples, label them, start a run. | The run moves through preparing and training, epoch by epoch, to complete, and a model appears under **Models**. |
+| Activate the model. | **AI Studio** says event labels come from your own model, and new motion events carry its labels. |
+| `tailcam addon install florence2`, choose Florence-2 as the labeling model in **Active Learning**, start a session. | The first frame takes a while (the model downloads and loads); after that, boxes for what it sees. If it fails to load, the page says why. |
+| The same with `qwen-vl`, if you use it. | As above. Fine-tuning Qwen needs an NVIDIA GPU and Unsloth, as in 1.x. |
+

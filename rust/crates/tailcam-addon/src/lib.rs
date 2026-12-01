@@ -11,14 +11,19 @@ pub mod homekit;
 pub mod ml;
 pub mod package;
 pub mod plugins;
+mod progress;
 pub mod python;
+pub mod review;
 pub mod service;
+pub mod vlm;
 
 pub use homekit::HomeKit;
 pub use ml::Ml;
 pub use plugins::{HostInputs, PluginHost, Summary};
 pub use python::Python;
+pub use review::LabelStudioClient;
 pub use service::{AddonError, Launch, Launcher, Service};
+pub use vlm::AddonVisionModels;
 
 use std::path::Path;
 use std::sync::Arc;
