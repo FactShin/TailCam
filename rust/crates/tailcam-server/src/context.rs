@@ -132,23 +132,11 @@ impl AppContext {
             store.clone(),
             active_roles.iter().any(|role| role == "capture"),
         ));
-        let recorder =
-            Arc::new(RecordingService::new(manager.clone(), store.clone(), paths.clone()));
-        let snapshots = SnapshotService::new(manager.clone(), store.clone(), paths.clone());
         let runtime = tokio::runtime::Handle::current();
         let remote_feeds = RemoteFeedRegistry::new(runtime.clone());
         let tailscale = Arc::new(TailscaleClient::new());
         let local_host = tailcam_fleet::resolve_local_host(&tailscale);
         let config = Arc::new(RwLock::new(config));
-        let timelapse = {
-            let config = config.clone();
-            TimelapseService::new(
-                manager.clone(),
-                store.clone(),
-                paths.clone(),
-                Arc::new(move || config.read().timelapse.clone()),
-            )
-        };
         let cluster = Arc::new(ClusterService::new(
             local_host.clone(),
             peer_candidates(config.clone(), tailscale.clone()),
@@ -162,6 +150,24 @@ impl AppContext {
             peer_candidates(config.clone(), tailscale.clone()),
             &local_host,
         )?;
+        // Every producer is handed the storage service: once a policy is
+        // applied, what it makes is an artifact the policy places.
+        let recorder = Arc::new(
+            RecordingService::new(manager.clone(), store.clone(), paths.clone())
+                .with_storage(storage.service.clone()),
+        );
+        let snapshots = SnapshotService::new(manager.clone(), store.clone(), paths.clone())
+            .with_storage(storage.service.clone());
+        let timelapse = {
+            let config = config.clone();
+            TimelapseService::new(
+                manager.clone(),
+                store.clone(),
+                paths.clone(),
+                Arc::new(move || config.read().timelapse.clone()),
+                Some(storage.service.clone()),
+            )
+        };
         let me = Arc::new(OnceLock::new());
         // One engine for both: training a model and running one.
         let ml = crate::training::engine(&paths);

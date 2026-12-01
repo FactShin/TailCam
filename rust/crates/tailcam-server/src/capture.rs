@@ -97,6 +97,9 @@ impl From<MediaError> for ApiError {
         match error {
             MediaError::RoleDisabled(role) => role.into(),
             MediaError::MediaRootUnavailable(detail) => ApiError::unavailable(detail),
+            // A refusal of unified storage answers with its own status and
+            // code: the destination is full or away, the policy forbids it.
+            MediaError::Storage(refusal) => refusal.into(),
             other => ApiError::internal(other),
         }
     }
@@ -150,8 +153,10 @@ impl CaptureRouter {
 
     /// `(peer key, base URL)` of the storage node, or `None` to capture here.
     pub fn target(&self, ctx: &AppContext) -> Option<(String, String)> {
-        // Delegation as 1.x knew it cannot carry a unified-storage plan:
-        // with unified storage on, producers place their own output.
+        // Delegation as 1.x knew it cannot carry a unified-storage plan.
+        // With unified storage on, the recorder and the timelapse service
+        // admit their own workspace and destinations here, and the policy
+        // may still send what they make to another node.
         let unified = ctx
             .storage_service
             .enabled()

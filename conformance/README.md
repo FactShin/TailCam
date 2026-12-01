@@ -54,6 +54,7 @@ Useful switches:
 | `test_training.py` | Datasets, samples, boxes, the model registry, training runs and active learning, as a node without torch or the Label Studio SDK does them |
 | `test_mcp.py` | MCP over HTTP and stdio, against the golden tool list |
 | `test_storage.py` | Locations, the resumable transfer protocol, catalog, policy |
+| `test_producers.py` | With a storage policy applied: snapshots, recordings, motion clips and timelapses as artifacts; what the older media URLs serve; deleting, retention, a full or missing destination, the local spool; capture for a peer; and one node handed between the two implementations (that last one needs both) |
 | `test_fleet.py` | Three nodes: hub, capture-only, storage-only; proxy; delegated capture |
 | `test_timelapse.py` | Capture, encode, smooth, serve |
 | `test_compat.py` | Databases and config files from Python 1.10 and earlier |

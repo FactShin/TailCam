@@ -49,6 +49,34 @@ pub async fn source_base(ctx: &AppContext, source_key: &str) -> Result<String, A
     })
 }
 
+/// The source node's persistent id, when unified storage will place what is
+/// captured for it. `None` with unified storage off: 1.x captures need none.
+///
+/// The id has to come from the peer itself, at the address this node already
+/// trusts for it; a display name or a key in a URL proves nothing. Without
+/// one the capture is refused, because the policy could not say whose
+/// footage it is placing.
+pub async fn source_identity(
+    ctx: &Arc<AppContext>,
+    base: &str,
+) -> Result<Option<String>, ApiError> {
+    let (lookup, base) = (ctx.clone(), base.to_string());
+    let identity = tokio::task::spawn_blocking(move || -> Result<_, ApiError> {
+        if !lookup.storage_service.enabled()? {
+            return Ok(None);
+        }
+        let identity = lookup.storage_peers.identity_for_base(&base)?;
+        Ok(Some(identity.ok_or_else(|| {
+            ApiError::conflict(
+                "Unified storage needs an unambiguous persistent UUID from the source node",
+            )
+        })?))
+    })
+    .await
+    .map_err(ApiError::internal)??;
+    Ok(identity)
+}
+
 /// `POST /api/remote/{source_key}/cameras/{camera_id}/recording/start`
 pub async fn recording_start(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
     let problems = Problems::new();
@@ -63,6 +91,7 @@ pub async fn recording_start(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
     let (source_key, camera_id) =
         (req.param("source_key").to_string(), req.param("camera_id").to_string());
     let base = source_base(&ctx, &source_key).await?;
+    let origin_node_id = source_identity(&ctx, &base).await?;
     let key = session_key(&req)?;
     let source_host = if source_host.is_empty() { source_key.clone() } else { source_host };
 
@@ -82,6 +111,7 @@ pub async fn recording_start(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
         reacquire: Some(follow),
         media_camera_id: Some(camera_id.clone()),
         source_host: source_host.clone(),
+        origin_node_id,
     };
     let recorder = ctx.recorder.clone();
     let started = tokio::task::spawn_blocking(move || recorder.start(&key, options))

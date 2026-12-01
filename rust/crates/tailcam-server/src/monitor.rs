@@ -188,10 +188,14 @@ pub fn prune_media(ctx: &AppContext) -> usize {
     }
     let media = unmanaged;
 
+    // None of these is managed by the catalog, so removing one is a matter
+    // of its files and its row. One that cannot be removed is kept.
+    let delete =
+        |record: &tailcam_store::MediaRecord| delete_media_record(ctx, record).unwrap_or(false);
     let mut removed = 0;
     let mut survivors = Vec::with_capacity(media.len());
     for record in media {
-        if record.created_ts < cutoff && delete_media_record(ctx, &record) {
+        if record.created_ts < cutoff && delete(&record) {
             removed += 1;
         } else {
             survivors.push(record);
@@ -203,7 +207,7 @@ pub fn prune_media(ctx: &AppContext) -> usize {
         if current <= max_bytes {
             break;
         }
-        if delete_media_record(ctx, record) {
+        if delete(record) {
             current -= record.size_bytes;
             removed += 1;
         }

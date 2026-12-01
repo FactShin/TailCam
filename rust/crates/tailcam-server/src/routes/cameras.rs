@@ -335,7 +335,11 @@ pub fn delete(ctx: &AppContext, req: &Req) -> HandlerResult {
 /// `POST /api/cameras/{id}/snapshot`: save the camera's current frame.
 pub fn snapshot(ctx: &AppContext, req: &Req) -> HandlerResult {
     ctx.require_role("capture")?;
-    ctx.require_role("storage")?;
+    // With unified storage on, the policy places the snapshot, perhaps on
+    // another node, and admission says whether this node may hold it.
+    if !ctx.snapshots.unified()? {
+        ctx.require_role("storage")?;
+    }
     let record = ctx
         .snapshots
         .capture(req.param("camera_id"), "manual")?
