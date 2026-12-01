@@ -33,6 +33,7 @@ pub fn insight_json(insight: &EventInsight) -> Value {
         "objects": list(&insight.objects),
         "people": list(&insight.people),
         "activity": insight.activity,
+        "has_evidence": insight.has_evidence,
         "frames_seen": insight.frames_seen,
         "frames_with": insight.frames_with,
         "confirm_ms": insight.confirm_ms,
@@ -296,6 +297,7 @@ mod tests {
                 // Damaged text reads as nobody, never as an error.
                 "people": [],
                 "activity": "walking down the hallway",
+                "has_evidence": false,
                 "frames_seen": 3,
                 "frames_with": 2,
                 "confirm_ms": 410,

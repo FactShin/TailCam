@@ -323,3 +323,159 @@ def test_with_smart_alerts_off_events_have_no_insight(
     assert labelled["insight"] is None
     assert (labelled["label"], labelled["description"]) == ("person", "someone at the door")
     assert len(wait_for(lambda: sink.to("/hook"), timeout=20, what="the webhook")) == 1
+
+
+def test_the_phone_push_carries_the_picture_and_a_link(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    """The built-in push publishes to an ntfy topic: here, to a stand-in server."""
+    model.answer = PERSON
+    node = make_node(
+        "push",
+        config={
+            "ai": {"enabled": True, "base_url": model.url, "model": "watcher"},
+            "motion": {"cooldown_seconds": 1.0, "auto_record": False},
+            "notifications": {"enabled": True, "cooldown_seconds": 0},
+            "watch": {"enabled": True},
+        },
+    )
+    # No channel is set up yet.
+    assert node.client.get("/api/notifications", expect=200).json()["channels"] == []
+    node.client.patch(
+        "/api/v2/watch",
+        json={
+            "push": {
+                "server": sink.url,
+                "topic": "house-alerts",
+                "token": "tk_secret",
+                "link_base": "https://cam.example.ts.net",
+            }
+        },
+        expect=200,
+    )
+    assert node.client.get("/api/notifications", expect=200).json()["channels"] == ["push"]
+
+    camera = node.camera_id()
+    event = one_motion_event(node, camera)
+    (push,) = wait_for(lambda: sink.to("/house-alerts"), timeout=20, what="the push")
+    # The picture is the body, which is how ntfy takes an attachment.
+    assert push["method"] == "PUT"
+    assert mjpeg.jpeg_size(push["body"]) == (1280, 720)
+    headers = push["headers"]
+    assert headers["filename"] == "alert.jpg"
+    assert headers["title"] == f"Person · {camera}"
+    assert headers["message"] == "person (92%)"
+    assert headers["priority"] == "high"
+    assert headers["click"] == "https://cam.example.ts.net/events"
+    assert headers["authorization"] == "Bearer tk_secret"
+    assert event["insight"]["state"] == "confirmed"
+
+    # The test button reaches the phone too: words only, ordinary priority.
+    tested = node.client.post("/api/notifications/test", expect=200).json()
+    assert tested == {"ok": True, "detail": "Test sent to push"}
+    test_push = sink.to("/house-alerts")[-1]
+    assert test_push["method"] == "POST" and test_push["body"]
+    assert test_push["headers"]["priority"] == "default"
+    assert "click" not in test_push["headers"]
+
+
+def test_the_best_frame_is_kept_whole_as_evidence(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    model.answer = PERSON
+    node = watching(make_node, model, sink)
+    camera = node.camera_id()
+    event = one_motion_event(node, camera)
+    assert event["insight"]["has_evidence"] is True
+
+    evidence = node.client.get(f"/api/v2/events/{event['id']}/evidence", expect=200)
+    assert evidence.headers["content-type"] == "image/jpeg"
+    assert mjpeg.jpeg_size(evidence.content) == (1280, 720)
+    # The picture the alert carried is the one that was kept.
+    discord = wait_for(lambda: sink.to("/discord"), timeout=20, what="the alert")
+    assert picture_in(discord[0]["body"]) == evidence.content
+    # The thumbnail 1.x serves is still the small one.
+    thumbnail = node.client.get(f"/events/{event['id']}/thumbnail", expect=200)
+    assert mjpeg.jpeg_size(thumbnail.content) == (320, 180)
+    # A plain file of this node's, beside its media.
+    kept = [p.name for p in (node.data_dir / "media" / "evidence").iterdir()]
+    assert len(kept) == 1 and kept[0].endswith(f"_{event['id']}.jpg")
+
+    node.client.get("/api/v2/events/999999/evidence", expect=404)
+    # Motion nothing was seen in still has its best guess of a frame kept.
+    model.answer = NOTHING
+    quiet = one_motion_event(node, camera)
+    assert quiet["insight"]["state"] == "unconfirmed" and quiet["insight"]["has_evidence"] is True
+
+
+def test_evidence_lands_on_the_node_the_storage_policy_names(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    """A camera node that thinks for itself and stores nothing: the picture
+    and its thumbnail are placed on the storage node by the policy."""
+    model.answer = PERSON
+    lens = make_node(
+        "lens",
+        roles=["capture", "analysis"],
+        start=False,
+        config={
+            "ai": {"enabled": True, "base_url": model.url, "model": "watcher"},
+            "motion": {"cooldown_seconds": 1.0, "auto_record": False},
+            "notifications": {
+                "enabled": True,
+                "webhook_url": f"{sink.url}/hook",
+                "cooldown_seconds": 0,
+            },
+            "watch": {"enabled": True},
+        },
+    )
+    store = make_node("store", roles=["storage"], start=False)
+    lens.peers, store.peers = [store.url], [lens.url]
+    store.start()
+    lens.start()
+    camera = lens.camera_id()
+    root = store.root / "artifacts"
+    root.mkdir(parents=True, exist_ok=True)
+    store.client.post("/api/v1/storage/locations", json={"path": str(root)}, expect=200)
+    store_id = store.system()["node_id"]
+    wait_for(
+        lambda: [
+            item
+            for item in lens.client.get("/api/v1/storage/destinations").json()["items"]
+            if item["node_id"] == store_id and item["online"] and item["supported"]
+        ],
+        timeout=45,
+        what="the camera node to see the storage node as a destination",
+    )
+    current = lens.client.get("/api/v1/storage/policy", expect=200).json()["policy"]
+    policy = {**current, "default_destination": {"node_id": store_id, "location_id": None}}
+    lens.client.patch(
+        "/api/v1/storage/policy",
+        json={"policy": policy, "expected_revision": current["revision"]},
+        expect=200,
+    )
+
+    event = one_motion_event(lens, camera)
+    assert event["insight"]["state"] == "confirmed" and event["insight"]["has_evidence"] is True
+    # Nothing is kept on the camera node.
+    media = lens.data_dir / "media"
+    assert not [p for p in media.rglob("*") if p.is_file()] if media.exists() else True
+
+    held = wait_for(
+        lambda: (lambda items: items if len(items) == 2 else None)(
+            store.client.get(
+                "/api/v1/artifacts", params={"kind": "analysis_evidence"}, expect=200
+            ).json()["items"]
+        ),
+        timeout=30,
+        what="the evidence to reach the storage node",
+    )
+    whole = next(item for item in held if item["metadata"].get("role") == "evidence")
+    assert whole["metadata"]["event_id"] == event["id"]
+    assert whole["owner_node_id"] == store_id
+    assert whole["origin_node_id"] == lens.system()["node_id"]
+    # The camera node's own address relays the picture from where it is held.
+    relayed = lens.client.get(f"/api/v2/events/{event['id']}/evidence", expect=200)
+    assert mjpeg.jpeg_size(relayed.content) == (1280, 720)
+    assert len(relayed.content) == whole["size_bytes"]
+    assert len(wait_for(lambda: sink.to("/hook"), timeout=20, what="the webhook")) == 1

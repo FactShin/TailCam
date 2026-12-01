@@ -198,7 +198,8 @@ said, with the time each took, so a setup can be proven without waiting for some
 
 ## Smart alerts
 
-`GET /api/v2/watch`, `PATCH /api/v2/watch`, `GET /api/v2/events`, `GET /api/v2/events/insights`.
+`GET /api/v2/watch`, `PATCH /api/v2/watch`, `GET /api/v2/events`, `GET /api/v2/events/insights`,
+`GET /api/v2/events/{id}/evidence`.
 
 1.x labels a motion event from its first frame, which is usually the worst one: whatever moved is
 only half in view. With smart alerts on, the local model is shown up to eight frames, one after
@@ -254,6 +255,7 @@ section of the settings file, written only once something in it has been changed
     "objects": [{"label": "person", "confidence": 0.92, "cx": 0.41, "cy": 0.55, "w": 0.18, "h": 0.62}],
     "people": [],
     "activity": "",
+    "has_evidence": true,
     "frames_seen": 3, "frames_with": 2, "confirm_ms": 410,
     "notified": true
   }
@@ -263,6 +265,27 @@ section of the settings file, written only once something in it has been changed
 `state` is `confirmed`, `unconfirmed` (looked, and saw nothing worth an alert) or `unjudged`
 (nothing could look). The 1.x fields are filled the way 1.x fills them, so a 1.10 hub, the MCP tools
 and Home Assistant read the same event and simply get a better label.
+
+### The picture
+
+`GET /api/v2/events/{id}/evidence` is the event's best frame, whole (up to 1280 wide), the same
+picture the alert carried. The event's thumbnail stays the small one 1.x serves. Where it is kept:
+
+| This node | The evidence is |
+|---|---|
+| has a storage policy applied | an artifact (`analysis_evidence`, metadata `role: "evidence"`) placed by the policy, on this node or another, spooled while the owner is away. The URL relays it from wherever it is held. |
+| keeps media itself (the storage role, no policy) | a file under `media/evidence/`, removed by retention at the same age as media |
+| keeps nothing and has no policy | not kept. The alert still carries it. A node that hands its recordings to a storage node the 1.x way is in this case: apply a storage policy to have pictures follow the clips. |
+
+### The phone push
+
+`push` sets up alerts to a phone through ntfy: a free app for iOS and Android that shows whatever is
+published to a topic, through the public server (`server` empty) or one of your own. Pick a topic
+nobody could guess, subscribe to it in the app, and save it here. Each alert is published with the
+picture attached, high priority for a warning, and a link that opens the events page: `link_base`
+when set, else the address this node is reached at. It is a channel like the others (`push` in the
+list `/api/notifications` gives, and reached by the test button), and obeys the same filters and
+cooldown.
 
 A dashboard showing a whole fleet lists events with `/api/events` as before and asks each node for
 the insights of the events it owns: `GET /api/v2/events/insights?ids=41,42` answers

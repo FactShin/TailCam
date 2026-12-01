@@ -491,6 +491,17 @@ pub async fn event_thumbnail(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
     .await
 }
 
+/// `GET /api/v2/events/{event_id}/evidence`: the event's best frame, whole.
+pub async fn event_evidence(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
+    let alias = ("motion", "evidence".to_string());
+    let missing = "event evidence not found";
+    serve_record(ctx, req, "event_id", alias, missing, Some("image/jpeg"), |ctx, id, _| {
+        let insight = ctx.store.get_event_insight(id).ok().flatten()?;
+        path_of(Some(insight.evidence_path))
+    })
+    .await
+}
+
 pub async fn timelapse_file(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
     serve_record(
         ctx,

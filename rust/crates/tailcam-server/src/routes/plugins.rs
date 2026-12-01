@@ -26,7 +26,7 @@ use tailcam_core::plugins::{self, DropIn, MarketPlugin, Native};
 use tailcam_notify::plugins::setting;
 use tailcam_notify::{
     builtin_channels, plugin_info, EventLogger, NotificationChannel, NtfyChannel, PluginSettings,
-    SlackChannel,
+    PushChannel, SlackChannel,
 };
 
 use crate::api::{json as reply, ApiError, HandlerResult, Req};
@@ -176,6 +176,11 @@ pub fn apply(ctx: &AppContext) {
     if has("ntfy_notifier") {
         channels.push(Arc::new(NtfyChannel::new(settings.clone())));
     }
+    // The phone push that is part of the program, set up under smart alerts.
+    channels.push(Arc::new(PushChannel::new({
+        let config = ctx.config.clone();
+        Arc::new(move || config.read().watch.push.clone())
+    })));
     channels.extend(builtin_channels());
     ctx.alerts.notifications.set_channels(channels);
     ctx.alerts.set_event_log(

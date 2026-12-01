@@ -53,7 +53,7 @@ pub fn setting(settings: &toml::Table, key: &str) -> String {
 /// A header value holding `text`. Bytes outside ASCII go out as UTF-8, which
 /// ntfy reads; a control character would end the header, so it becomes a
 /// space.
-fn header_text(text: &str) -> Result<HeaderValue, SendError> {
+pub(crate) fn header_text(text: &str) -> Result<HeaderValue, SendError> {
     let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     HeaderValue::from_bytes(clean.as_bytes())
         .map_err(|_| SendError::Other("the text cannot be sent as a header".to_string()))

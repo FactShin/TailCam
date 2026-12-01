@@ -288,15 +288,35 @@ fn alert_picture(frame: &Frame) -> Option<Arc<Vec<u8>>> {
     frame.jpeg(&view, ALERT_QUALITY, true).map(|bytes| Arc::new(bytes.to_vec()))
 }
 
+/// Where a tap on an alert leads: the events page of this node's dashboard,
+/// at the address set for links or, with none set, the one the node is
+/// reached at. Worked out only when the phone push is set up, which is the
+/// channel that links.
+fn event_link(ctx: &AppContext) -> Option<String> {
+    let push = ctx.config.read().watch.push.clone();
+    if push.topic.trim().is_empty() {
+        return None;
+    }
+    let base = match push.link_base.trim().trim_end_matches('/') {
+        "" => ctx.access_url(),
+        base => base.to_string(),
+    };
+    let base = base.trim_end_matches('/');
+    (!base.is_empty()).then(|| format!("{base}/events"))
+}
+
 /// Settle one motion event: confirm it, record what was concluded, give it
 /// its picture and raise the alert. `thumbnail` saves a frame as the
-/// event's thumbnail the way this node keeps thumbnails.
+/// event's thumbnail the way this node keeps thumbnails; `evidence` keeps
+/// the full picture, answering with its path (empty when unified storage
+/// holds it) or `None` when this node keeps nothing.
 pub fn settle(
     ctx: &AppContext,
     camera_id: &str,
     event_id: i64,
     first: Arc<Frame>,
     thumbnail: impl FnOnce(&Frame) -> Option<std::path::PathBuf>,
+    evidence: impl FnOnce(&[u8]) -> Option<String>,
 ) {
     let config = ctx.config.read().watch.clone();
     let rules = Rules::from_config(&config);
@@ -323,6 +343,12 @@ pub fn settle(
 
     let shown = verdict.best.as_ref().map_or(&first, |sighting| &sighting.frame);
     let thumbnail = thumbnail(shown);
+    let picture = alert_picture(shown);
+    // Only an event that was judged has a best frame worth keeping whole.
+    let kept = match (&picture, verdict.confirmed) {
+        (Some(jpeg), Some(_)) => evidence(jpeg),
+        _ => None,
+    };
     let labelled = summary(&verdict);
     if let Some((label, description, confidence)) = &labelled {
         let saved =
@@ -346,10 +372,8 @@ pub fn settle(
         confirm_ms: verdict.elapsed.as_millis().min(i64::MAX as u128) as i64,
         people: "[]".to_string(),
         activity: String::new(),
-        evidence_path: thumbnail
-            .as_ref()
-            .map(|path| path.display().to_string())
-            .unwrap_or_default(),
+        has_evidence: kept.is_some(),
+        evidence_path: kept.unwrap_or_default(),
         notified_ts: None,
         updated_ts: tailcam_store::now(),
     };
@@ -363,8 +387,9 @@ pub fn settle(
         description: labelled.map(|(_, description, _)| description),
         event_id: Some(event_id),
         image_path: thumbnail,
-        image: alert_picture(shown),
+        image: picture,
         confirmed: verdict.confirmed,
+        link: event_link(ctx),
         ..MotionEventData::default()
     });
     if sent {

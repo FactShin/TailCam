@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS event_insights (
     people TEXT NOT NULL DEFAULT '[]',
     activity TEXT NOT NULL DEFAULT '',
     evidence_path TEXT NOT NULL DEFAULT '',
+    has_evidence INTEGER NOT NULL DEFAULT 0,
     notified_ts REAL,
     updated_ts REAL NOT NULL
 );
@@ -44,8 +45,11 @@ pub struct EventInsight {
     pub confirm_ms: i64,
     pub people: String,
     pub activity: String,
-    /// The best frame, where this node holds it.
+    /// The best frame as a plain file of this node's, when it is one.
+    /// Empty when unified storage holds it, here or on another node.
     pub evidence_path: String,
+    /// Whether the best frame was kept at all.
+    pub has_evidence: bool,
     pub notified_ts: Option<f64>,
     pub updated_ts: f64,
 }
@@ -62,6 +66,7 @@ fn insight(row: &Row<'_>) -> rusqlite::Result<EventInsight> {
         people: row.get("people")?,
         activity: row.get("activity")?,
         evidence_path: row.get("evidence_path")?,
+        has_evidence: row.get("has_evidence")?,
         notified_ts: row.get("notified_ts")?,
         updated_ts: row.get("updated_ts")?,
     })
@@ -74,13 +79,14 @@ impl Store {
         self.conn.lock().execute(
             "INSERT INTO event_insights
                  (event_id, state, source, objects, frames_seen, frames_with, confirm_ms,
-                  people, activity, evidence_path, notified_ts, updated_ts)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                  people, activity, evidence_path, has_evidence, notified_ts, updated_ts)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(event_id) DO UPDATE SET
                  state=excluded.state, source=excluded.source, objects=excluded.objects,
                  frames_seen=excluded.frames_seen, frames_with=excluded.frames_with,
                  confirm_ms=excluded.confirm_ms, people=excluded.people,
                  activity=excluded.activity, evidence_path=excluded.evidence_path,
+                 has_evidence=excluded.has_evidence,
                  notified_ts=excluded.notified_ts, updated_ts=excluded.updated_ts",
             params![
                 insight.event_id,
@@ -93,6 +99,7 @@ impl Store {
                 insight.people,
                 insight.activity,
                 insight.evidence_path,
+                insight.has_evidence,
                 insight.notified_ts,
                 insight.updated_ts,
             ],
@@ -147,8 +154,29 @@ impl Store {
         self.set_insight_text(event_id, "activity", activity)
     }
 
-    pub fn set_event_evidence(&self, event_id: i64, path: &str) -> Result<bool> {
-        self.set_insight_text(event_id, "evidence_path", path)
+    /// Note whether the event's best frame is kept, and where when it is a
+    /// plain file of this node's.
+    pub fn set_event_evidence(&self, event_id: i64, kept: bool, path: &str) -> Result<bool> {
+        let changed = self.conn.lock().execute(
+            "UPDATE event_insights SET has_evidence=?1, evidence_path=?2, updated_ts=?3
+             WHERE event_id=?4",
+            params![kept, path, crate::now(), event_id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Evidence kept as plain files for events that began before `before`:
+    /// `(event id, path)`. Retention removes these with the media of
+    /// their age; evidence unified storage holds has its own retention.
+    pub fn evidence_files_before(&self, before: f64) -> Result<Vec<(i64, String)>> {
+        let conn = self.conn.lock();
+        let mut statement = conn.prepare(
+            "SELECT i.event_id, i.evidence_path FROM event_insights i
+             JOIN motion_events e ON e.id = i.event_id
+             WHERE i.evidence_path != '' AND e.start_ts < ?1",
+        )?;
+        let rows = statement.query_map([before], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Note that an alert went out for the event.
@@ -210,12 +238,18 @@ mod tests {
 
         assert!(store.set_event_people(event, r#"[{"name":"Ada"}]"#).unwrap());
         assert!(store.set_event_activity(event, "walking down the hallway").unwrap());
-        assert!(store.set_event_evidence(event, "/data/e.jpg").unwrap());
+        assert!(store.set_event_evidence(event, true, "/data/e.jpg").unwrap());
+        assert_eq!(
+            store.evidence_files_before(10.5).unwrap(),
+            [(event, "/data/e.jpg".to_string())]
+        );
+        assert!(store.evidence_files_before(10.0).unwrap().is_empty());
         assert!(store.set_event_notified(event, 12.5).unwrap());
         let filled = store.get_event_insight(event).unwrap().unwrap();
         assert_eq!(filled.people, r#"[{"name":"Ada"}]"#);
         assert_eq!(filled.activity, "walking down the hallway");
         assert_eq!(filled.evidence_path, "/data/e.jpg");
+        assert!(filled.has_evidence);
         assert_eq!(filled.notified_ts, Some(12.5));
         assert!(filled.updated_ts >= 11.0);
         assert_eq!(filled.state, "confirmed");

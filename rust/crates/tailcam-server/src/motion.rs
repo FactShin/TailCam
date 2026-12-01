@@ -103,6 +103,64 @@ fn store_event_thumbnail(
     Ok(Some(recorded).filter(|path| !path.is_empty()).map(PathBuf::from))
 }
 
+/// Keep an event's evidence: its best frame, as it went out with the alert.
+/// Through unified storage where a policy is applied, which may place it on
+/// another node; else as a file of this node's when it keeps media. `None`
+/// when it was not kept; otherwise the file's path, which is empty when
+/// unified storage holds the picture.
+fn save_evidence(ctx: &AppContext, camera_id: &str, event_id: i64, jpeg: &[u8]) -> Option<String> {
+    let kept = || -> Result<Option<String>, Box<dyn std::error::Error>> {
+        let service = &ctx.storage_service;
+        if service.enabled()? {
+            let plan = service.admit(
+                ContentKind::AnalysisEvidence,
+                &AdmitOptions {
+                    camera_id,
+                    expected_bytes: jpeg.len() as i64,
+                    ..AdmitOptions::default()
+                },
+            )?;
+            let mut metadata = serde_json::Map::new();
+            metadata.insert("event_id".to_string(), event_id.into());
+            metadata.insert("role".to_string(), "evidence".into());
+            let artifact = service.put_bytes(
+                ContentKind::AnalysisEvidence,
+                jpeg,
+                Some(&plan),
+                &ArtifactOptions {
+                    camera_id: camera_id.to_string(),
+                    metadata,
+                    mime_type: "image/jpeg".to_string(),
+                    ..ArtifactOptions::default()
+                },
+            )?;
+            storage::alias(service, "motion", event_id, "evidence", &artifact)?;
+            return Ok(Some(String::new()));
+        }
+        if !ctx.has_role("storage") {
+            return Ok(None);
+        }
+        ctx.paths.require_media_root()?;
+        let folder = ctx.paths.media_dir().join("evidence");
+        std::fs::create_dir_all(&folder)?;
+        let name = format!(
+            "event_{}_{}_{event_id}.jpg",
+            safe_filename(camera_id),
+            stamp(tailcam_store::now(), true)
+        );
+        let path = folder.join(name);
+        std::fs::write(&path, jpeg)?;
+        Ok(Some(path.display().to_string()))
+    };
+    match kept() {
+        Ok(kept) => kept,
+        Err(error) => {
+            tracing::debug!("event evidence failed: {error}");
+            None
+        }
+    }
+}
+
 /// Save a frame as an event's thumbnail, the way this node keeps them.
 /// The path is `None` when nothing was saved here.
 fn save_thumbnail(
@@ -149,9 +207,14 @@ fn save_thumbnail(
 /// several frames are looked at, and the best one becomes the picture.
 fn enrich_event(ctx: &AppContext, camera_id: &str, event_id: i64, frame: Arc<Frame>) {
     if ctx.config.read().watch.enabled {
-        crate::watch::settle(ctx, camera_id, event_id, frame, |shown| {
-            save_thumbnail(ctx, camera_id, event_id, shown)
-        });
+        crate::watch::settle(
+            ctx,
+            camera_id,
+            event_id,
+            frame,
+            |shown| save_thumbnail(ctx, camera_id, event_id, shown),
+            |jpeg| save_evidence(ctx, camera_id, event_id, jpeg),
+        );
         return;
     }
     let frame = &*frame;

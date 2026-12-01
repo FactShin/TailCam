@@ -115,6 +115,7 @@ fn pass(ctx: &AppContext, seen: &mut Seen) {
     if seen.last_prune.is_none_or(|at| at.elapsed() > PRUNE_EVERY) {
         seen.last_prune = Some(Instant::now());
         prune_media(ctx);
+        prune_evidence(ctx);
         // Insights of events that are gone go with them.
         if let Err(error) = ctx.store.prune_event_insights() {
             tracing::debug!("could not prune event insights: {error}");
@@ -128,6 +129,39 @@ fn pass(ctx: &AppContext, seen: &mut Seen) {
 
 /// Delete media beyond the retention budget (size and age). Opt-in: nothing
 /// is ever deleted unless the user switched auto-cleanup on.
+/// Remove evidence pictures kept as plain files once they are older than
+/// media is kept for. Evidence that unified storage holds follows its
+/// policy instead.
+pub fn prune_evidence(ctx: &AppContext) -> usize {
+    let (enabled, days) = {
+        let config = ctx.config.read();
+        (config.retention.enabled, config.retention.max_age_days)
+    };
+    if !enabled || days <= 0 {
+        return 0;
+    }
+    let cutoff = tailcam_store::now() - days as f64 * 86_400.0;
+    let Ok(old) = ctx.store.evidence_files_before(cutoff) else { return 0 };
+    let mut removed = 0;
+    for (event_id, path) in old {
+        let path = std::path::Path::new(&path);
+        // A folder that is not there may only be an unplugged drive: the
+        // row is what will find the file again.
+        if !path.parent().is_some_and(std::path::Path::is_dir) {
+            continue;
+        }
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => continue,
+        }
+        if ctx.store.set_event_evidence(event_id, false, "").is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 pub fn prune_media(ctx: &AppContext) -> usize {
     // With unified storage on, retention is each artifact's own setting and
     // the gallery budget below does not apply, on any node.
