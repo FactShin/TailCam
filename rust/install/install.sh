@@ -95,6 +95,33 @@ case "$(uname -m)" in
 esac
 PLATFORM="${OS}-${ARCH}"
 
+# The Linux builds are made for the GNU C library 2.28 and newer (Debian 10,
+# Ubuntu 20.04, Raspberry Pi OS "Buster", RHEL 8). On anything else the
+# program would die at start with a loader error, after the old one had been
+# replaced; say so here instead, in words, with nothing touched.
+if [ "$OS" = linux ]; then
+    LIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')"
+    case "$LIBC" in
+        [0-9]*.[0-9]*)
+            LIBC_MAJOR="${LIBC%%.*}"
+            LIBC_MINOR="${LIBC#*.}"; LIBC_MINOR="${LIBC_MINOR%%.*}"
+            case "${LIBC_MAJOR}${LIBC_MINOR}" in *[!0-9]*) LIBC_MAJOR=""; ;; esac
+            if [ -n "$LIBC_MAJOR" ] && { [ "$LIBC_MAJOR" -lt 2 ] || { [ "$LIBC_MAJOR" -eq 2 ] && [ "$LIBC_MINOR" -lt 28 ]; }; }; then
+                err "This system is too old for the TailCam 2 build: it has glibc $LIBC, and 2.28 or newer is needed."
+                err "Upgrade the system (Debian 10, Ubuntu 20.04, Raspberry Pi OS Buster or later), or run TailCam in Docker."
+                exit 1
+            fi ;;
+        *)
+            # No answer is not a refusal, except where it is plainly another
+            # C library: Alpine's musl cannot run the program at all.
+            if ldd --version 2>&1 | grep -qi musl; then
+                err "This system uses the musl C library (Alpine?); the TailCam 2 build needs glibc."
+                err "Run TailCam in Docker here instead."
+                exit 1
+            fi ;;
+    esac
+fi
+
 # sudo: without a password first; otherwise let it prompt on the terminal.
 # Under `curl ... | bash` stdin is the pipe, but sudo asks on /dev/tty.
 SUDO_CHECKED=""

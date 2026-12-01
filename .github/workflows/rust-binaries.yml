@@ -12,6 +12,11 @@ name: rust-binaries
 # them, with a SHA256SUMS file, to a DRAFT release. A draft is not "latest":
 # `tailcam update` and the install scripts see it only once someone publishes
 # it. See docs/rust-port/PLAN.md, "Branching and cutover".
+#
+# Each build also makes the PyPI wheel for its platform (the same program in
+# a wheel, see rust/crates/tailcam/pyproject.toml), installs it into an empty
+# environment and runs it. The wheels are kept as artifacts; nothing here
+# publishes them.
 
 on:
   workflow_dispatch:
@@ -38,16 +43,27 @@ jobs:
     name: ${{ matrix.name }}
     if: github.event_name != 'pull_request' || github.event.label.name == 'binaries'
     runs-on: ${{ matrix.os }}
+    # The Linux builds run inside the Python packaging project's manylinux
+    # image, which has the C library of 2018 (glibc 2.28). The program then
+    # runs on that or anything newer: Debian 10, Raspberry Pi OS "Buster",
+    # Ubuntu 20.04, RHEL 8. Built straight on the runner it would need the
+    # runner's own, years newer. A step below fails the build if it ever asks
+    # for more.
+    container: ${{ matrix.container }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          # An older Ubuntu on purpose: the binary then runs on any
-          # distribution with that C library or newer.
-          - { name: linux-x86_64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            container: quay.io/pypa/manylinux_2_28_x86_64
           # 64-bit Raspberry Pi OS and other ARM Linux.
-          - { name: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            container: quay.io/pypa/manylinux_2_28_aarch64
           - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
           - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
           - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
@@ -58,7 +74,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
-        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+        run: |
+          # The manylinux image has a C compiler but no Rust.
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
       - uses: actions/cache@v4
         with:
           path: |
@@ -66,14 +91,68 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: rust-release-${{ matrix.target }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: rust-release-${{ matrix.target }}-
+          # "b2": the Linux builds moved into a container; what was cached
+          # before was compiled against another C library.
+          key: rust-release-b2-${{ matrix.target }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-release-b2-${{ matrix.target }}-
       - name: Build
         run: cargo build --release -p tailcam --target ${{ matrix.target }}
       - name: The binary runs and reports its version
         # The x86_64 macOS build is made on an ARM runner and cannot run there.
         if: matrix.target != 'x86_64-apple-darwin'
         run: ./target/${{ matrix.target }}/release/tailcam --version
+      - name: It asks for no newer C library than the one it was built for
+        if: runner.os == 'Linux'
+        run: |
+          needs=$(objdump -T "target/${{ matrix.target }}/release/tailcam" \
+            | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "newest symbol version used: ${needs}"
+          newest=$(printf '%s\n' GLIBC_2.28 "${needs}" | sort -V | tail -1)
+          if [ "${newest}" != "GLIBC_2.28" ]; then
+            echo "::error::the binary needs ${needs}; the release promises glibc 2.28"
+            exit 1
+          fi
+      - name: Wheel
+        run: |
+          # A Python new enough to know today's wheel tags: the image's own
+          # where there is one, the runner's otherwise.
+          py=/opt/python/cp312-cp312/bin/python
+          [ -x "${py}" ] || py=$(command -v python3 || command -v python)
+          [ "${{ runner.os }}" != "Windows" ] || py=python
+          "${py}" -m venv ../wheel-tools
+          tools=../wheel-tools/bin
+          [ -d "${tools}" ] || tools=../wheel-tools/Scripts
+          "${tools}/python" -m pip install --quiet 'maturin>=1.5,<2'
+          # On Linux this also audits the program against the tag, and fails
+          # rather than label a wheel for systems it would not run on.
+          (cd crates/tailcam && "../../${tools}/maturin" build --release \
+            --target ${{ matrix.target }} ${{ matrix.container && '--compatibility manylinux_2_28' || '' }} \
+            --out ../../dist/wheels)
+          ls -l dist/wheels
+      - name: The wheel installs and puts the same program on the path
+        # As above: the x86_64 macOS build cannot run on the ARM runner.
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: |
+          py=/opt/python/cp312-cp312/bin/python
+          [ -x "${py}" ] || py=$(command -v python3 || command -v python)
+          [ "${{ runner.os }}" != "Windows" ] || py=python
+          "${py}" -m venv ../wheel-check
+          bin=../wheel-check/bin
+          [ -d "${bin}" ] || bin=../wheel-check/Scripts
+          "${bin}/python" -m pip install --quiet --no-deps dist/wheels/*.whl
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          reported=$("${bin}/tailcam" --version)
+          echo "${reported}"
+          case "${reported}" in
+            *"${version}"*) ;;
+            *) echo "::error::the wheel's tailcam reports '${reported}', expected ${version}"; exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.name }}
+          path: rust/dist/wheels/*.whl
+          retention-days: 30
+          if-no-files-found: error
       - name: Package
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -119,6 +198,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          # The archives, not the wheels: those are for PyPI.
+          pattern: tailcam-*
           path: dist
           merge-multiple: true
       - name: One checksum list for the whole release

@@ -76,6 +76,19 @@ if install "$work/empty" 2>/dev/null; then
     fail "an install with nothing to download succeeded"
 fi
 
+if [ "$os" = linux ]; then
+    step "a system with too old a C library is told so, and nothing is changed"
+    mkdir -p "$work/old-system"
+    printf '#!/bin/sh\necho "glibc 2.24"\n' > "$work/old-system/getconf"
+    chmod 755 "$work/old-system/getconf"
+    sum_before="$(cksum < "$installed")"
+    if PATH="$work/old-system:$PATH" install "$work/release" 2> "$work/refusal.txt"; then
+        fail "the installer went ahead on a system that cannot run the program"
+    fi
+    grep -q "glibc 2.24" "$work/refusal.txt" || fail "the refusal does not say why: $(cat "$work/refusal.txt")"
+    [ "$(cksum < "$installed")" = "$sum_before" ] || fail "a refused install changed the program"
+fi
+
 step "an option that does not exist is refused"
 if bash "$here/install.sh" --no-such-option 2>/dev/null; then
     fail "an unknown option was accepted"

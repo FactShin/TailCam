@@ -16,6 +16,11 @@ not. A 1.x install's Python environment is left where it is: TailCam 2 does not 
 its optional Python add-on uses it, so HomeKit, model training and your own plugins keep working
 without reinstalling anything (`tailcam addon status`).
 
+The Linux builds need glibc 2.28 or newer: Debian 10, Ubuntu 20.04, Raspberry Pi OS "Buster", RHEL 8
+and everything after them, on 64-bit Intel/AMD or ARM. The release workflow builds inside an image
+with exactly that C library and fails if the program asks for more; the installer checks the
+machine before it touches anything and says so in words. Alpine (musl) is served by the Docker image.
+
 Until 2.0 is released, the scripts at the top of the repository still install TailCam 1.x, and
 these are not yet what `curl ... | bash` fetches. To try a build of your own:
 
