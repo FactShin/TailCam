@@ -385,6 +385,9 @@ test("a TailCam 1 server shows none of it", async ({ page }) => {
   await expect(page.locator(".event-state, .event-person, .event-evidence")).toHaveCount(0);
   await expect(page.locator(".event-row").first().locator(".event-desc")).toHaveText("Dana — walking down the hallway");
   await expect(page.locator(".side-link", { hasText: "People" })).toHaveCount(0);
+  // An older node is asked what it concluded once, not every few seconds.
+  await page.waitForTimeout(6500);
+  expect(requests.filter((r) => r.url.startsWith("/api/v2/events/insights"))).toHaveLength(1);
 
   await page.goto("/settings");
   await expect(page.locator(".panel-title", { hasText: "Notifications" })).toBeVisible();

@@ -349,6 +349,14 @@ export function useUpdateWatch() {
 export const insightKey = (proxyPrefix: string, eventId: number) => `${proxyPrefix}#${eventId}`;
 
 /**
+ * Nodes that said they have no such address: 1.x, which concludes nothing
+ * about its events. They are not asked again until the page is reloaded, so
+ * a fleet with older nodes in it is not asked the same question every few
+ * seconds for nothing.
+ */
+const withoutInsights = new Set<string>();
+
+/**
  * What each node learned about its own events. A fleet's event list comes
  * from every node; each node is asked for the insights of the events it
  * owns. A 1.x node has none, and is simply left out.
@@ -359,6 +367,7 @@ export function useEventInsights(events: { proxy_prefix: string; id: number }[])
     byNode.set(event.proxy_prefix, [...(byNode.get(event.proxy_prefix) ?? []), event.id]);
   }
   const wanted = [...byNode.entries()]
+    .filter(([prefix]) => !withoutInsights.has(prefix))
     .map(([prefix, ids]) => [prefix, [...ids].sort((a, b) => a - b)] as const)
     .sort(([a], [b]) => a.localeCompare(b));
   return useQuery({
@@ -367,10 +376,12 @@ export function useEventInsights(events: { proxy_prefix: string; id: number }[])
     queryFn: async () => {
       const found = new Map<string, EventInsight>();
       await Promise.all(
-        wanted.map(async ([prefix, ids]) => {
+        // Checked again here: this runs on a timer, between renders.
+        wanted.filter(([prefix]) => !withoutInsights.has(prefix)).map(async ([prefix, ids]) => {
           const reply = await optional<Record<string, EventInsight>>(
             `${prefix}/api/v2/events/insights?ids=${ids.join(",")}`,
-          ).catch(() => null);
+          ).catch(() => undefined);
+          if (reply === null) withoutInsights.add(prefix);
           for (const [id, insight] of Object.entries(reply ?? {})) {
             found.set(insightKey(prefix, Number(id)), insight);
           }
