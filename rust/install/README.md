@@ -17,9 +17,12 @@ its optional Python add-on uses it, so HomeKit, model training and your own plug
 without reinstalling anything (`tailcam addon status`).
 
 The Linux builds need glibc 2.28 or newer: Debian 10, Ubuntu 20.04, Raspberry Pi OS "Buster", RHEL 8
-and everything after them, on 64-bit Intel/AMD or ARM. The release workflow builds inside an image
-with exactly that C library and fails if the program asks for more; the installer checks the
-machine before it touches anything and says so in words. Alpine (musl) is served by the Docker image.
+and everything after them. There are three: 64-bit Intel/AMD, 64-bit ARM, and 32-bit ARM (ARMv7:
+the 32-bit Raspberry Pi OS on a Pi 2 or newer; the installer picks it when the system is 32-bit even
+on a 64-bit Pi). The release workflow builds each for exactly that C library and fails if the
+program asks for more; the installer checks the machine before it touches anything and says so in
+words. A Pi Zero or Pi 1 (ARMv6) and 32-bit Intel are not served. Alpine (musl) is served by the
+Docker image.
 
 Until 2.0 is released, the scripts at the top of the repository still install TailCam 1.x, and
 these are not yet what `curl ... | bash` fetches. To try a build of your own:

@@ -1,6 +1,8 @@
 name: rust-binaries
 
-# Release builds of the Rust binary for every platform it supports.
+# Release builds of the Rust binary for every platform it supports: Linux on
+# 64-bit Intel/AMD, 64-bit ARM and 32-bit ARM; macOS on both processors;
+# Windows.
 #
 # As downloadable artifacts, to try on real hardware without installing Rust:
 # - on a pull request, add the label `binaries` (remove and add it again for
@@ -104,7 +106,7 @@ jobs:
       - name: It asks for no newer C library than the one it was built for
         if: runner.os == 'Linux'
         run: |
-          needs=$(objdump -T "target/${{ matrix.target }}/release/tailcam" \
+          needs=$(readelf -V "target/${{ matrix.target }}/release/tailcam" \
             | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
           echo "newest symbol version used: ${needs}"
           newest=$(printf '%s\n' GLIBC_2.28 "${needs}" | sort -V | tail -1)
@@ -156,30 +158,7 @@ jobs:
           retention-days: 30
           if-no-files-found: error
       - name: Package
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          # A release tag must be the version the binary reports, or the
-          # updater would install it again on every run.
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match the workspace version ${version}"
-            exit 1
-          fi
-          package="tailcam-${version}-${{ matrix.name }}"
-          mkdir -p "dist/${package}"
-          cp ../LICENSE "dist/${package}/" 2>/dev/null || true
-          cp ../docs/rust-port/HARDWARE_CHECKLIST.md "dist/${package}/"
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            cp "target/${{ matrix.target }}/release/tailcam.exe" "target/${{ matrix.target }}/release/tailcamw.exe" "dist/${package}/"
-          else
-            cp "target/${{ matrix.target }}/release/tailcam" "dist/${package}/"
-          fi
-          (cd dist && tar -czf "${package}.tar.gz" "${package}")
-          if command -v sha256sum >/dev/null; then
-            (cd dist && sha256sum "${package}.tar.gz" > "${package}.tar.gz.sha256")
-          else
-            (cd dist && shasum -a 256 "${package}.tar.gz" > "${package}.tar.gz.sha256")
-          fi
-          ls -l dist
+        run: bash ../.github/scripts/package_release.sh ${{ matrix.name }} ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: tailcam-${{ matrix.name }}
@@ -189,10 +168,118 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  # 32-bit ARM Linux: the 32-bit Raspberry Pi OS, still what many Pi camera
+  # nodes run. No runner has that processor, so this one is cross-compiled
+  # (zig is the C compiler and linker, and builds for a named C library), and
+  # then proven under emulation: the program runs, the whole conformance suite
+  # passes against it, and the wheel installs.
+  armv7:
+    name: linux-armv7
+    if: github.event_name != 'pull_request' || github.event.label.name == 'binaries'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      TARGET: armv7-unknown-linux-gnueabihf
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target "${TARGET}"
+          rustup default stable
+          python -m pip install --quiet cargo-zigbuild==0.24.1 ziglang==0.17.1 'maturin>=1.5,<2'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: rust-release-b2-armv7-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-release-b2-armv7-
+      - name: Build
+        # ".2.28": for glibc 2.28 and newer, as the other Linux builds.
+        run: cargo zigbuild --release -p tailcam --target "${TARGET}.2.28"
+      - name: It asks for no newer C library than the one it was built for
+        run: |
+          needs=$(readelf -V "target/${TARGET}/release/tailcam" \
+            | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "newest symbol version used: ${needs}"
+          newest=$(printf '%s\n' GLIBC_2.28 "${needs}" | sort -V | tail -1)
+          if [ "${newest}" != "GLIBC_2.28" ]; then
+            echo "::error::the binary needs ${needs}; the release promises glibc 2.28"
+            exit 1
+          fi
+      - name: An emulator, and a 32-bit ARM system's libraries for the program to load
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user ffmpeg
+          mkdir -p ../armhf && cd ../armhf
+          archive=https://ports.ubuntu.com/ubuntu-ports
+          curl -fsSL --retry 3 -o Packages.gz "${archive}/dists/noble/main/binary-armhf/Packages.gz"
+          for file in $(zcat Packages.gz \
+            | awk '/^Package: (libc6|libgcc-s1)$/{p=1} p&&/^Filename:/{print $2; p=0}'); do
+            curl -fsSL --retry 3 -O "${archive}/${file}"
+            dpkg-deb -x "$(basename "${file}")" sysroot
+          done
+          # Where the emulator looks for the program's loader and libraries.
+          echo "QEMU_LD_PREFIX=${PWD}/sysroot/usr" >> "${GITHUB_ENV}"
+      - name: The binary runs and reports its version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          reported=$(qemu-arm "target/${TARGET}/release/tailcam" --version)
+          echo "${reported}"
+          case "${reported}" in *"${version}"*) ;; *) exit 1 ;; esac
+      - name: Conformance, against the 32-bit program
+        working-directory: .
+        env:
+          TAILCAM_BIN: qemu-arm ${{ github.workspace }}/rust/target/armv7-unknown-linux-gnueabihf/release/tailcam
+          # See rust.yml: until every role is ported the program wants this.
+          TAILCAM_UNFINISHED: "1"
+        run: |
+          python -m pip install --quiet -r conformance/requirements.txt
+          grep -v '^#' rust/conformance-gate.txt | xargs python -m pytest -q
+      - name: Wheel
+        run: |
+          (cd crates/tailcam && maturin build --release --zig \
+            --target "${TARGET}" --compatibility manylinux_2_28 --out ../../dist/wheels)
+          ls -l dist/wheels
+      - name: The wheel installs for a 32-bit ARM Python and holds the same program
+        run: |
+          python -m pip install --quiet --no-deps --only-binary=:all: \
+            --platform manylinux_2_28_armv7l --target ../wheel-check dist/wheels/*.whl
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          reported=$(qemu-arm ../wheel-check/bin/tailcam --version)
+          echo "${reported}"
+          case "${reported}" in *"${version}"*) ;; *) exit 1 ;; esac
+          test -f ../wheel-check/tailcam/__main__.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-linux-armv7
+          path: rust/dist/wheels/*.whl
+          retention-days: 30
+          if-no-files-found: error
+      - name: Package
+        run: bash ../.github/scripts/package_release.sh linux-armv7 "${TARGET}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tailcam-linux-armv7
+          path: |
+            rust/dist/*.tar.gz
+            rust/dist/*.sha256
+          retention-days: 30
+          if-no-files-found: error
+
   release:
     name: Draft release
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, armv7]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

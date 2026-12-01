@@ -6,7 +6,7 @@ application left to install, so this backend turns that same command into
 "put the native program here":
 
 1. work out which release build this machine needs, and refuse in words if
-   there is none (a 32-bit system, a C library that is too old);
+   there is none (a processor or a C library that is too old);
 2. download that build from the published release and check it against the
    release's SHA256SUMS;
 3. run it once (``tailcam --version``); a program that cannot start on this
@@ -79,14 +79,27 @@ def this_platform() -> str:
     arch = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "arm64", "arm64": "arm64"}.get(
         machine
     )
-    # A 64-bit kernel under 32-bit software (the 32-bit Raspberry Pi OS on a
-    # Pi 4) reports a 64-bit processor. What matters is what can run here, and
-    # this Python is the evidence.
-    if struct.calcsize("P") * 8 != 64 or arch is None:
+    if system == "linux":
+        # A 64-bit kernel under 32-bit software (the 32-bit Raspberry Pi OS on
+        # a Pi 4) reports a 64-bit processor. What matters is what can run
+        # here, and this Python is the evidence.
+        narrow = struct.calcsize("P") * 8 == 32
+        if machine in ("armv7l", "armv8l") or (arch == "arm64" and narrow):
+            arch = "armv7"
+        elif machine == "armv6l":
+            raise CannotInstall(
+                "This processor (ARMv6: a Raspberry Pi Zero or Pi 1) is too old for "
+                "TailCam 2. This node stays on TailCam 1.x."
+            )
+        elif narrow:
+            raise CannotInstall(
+                "TailCam 2 needs a 64-bit system on Intel and AMD processors, and this one "
+                "runs 32-bit software. This node stays on TailCam 1.x."
+            )
+    if arch is None:
         raise CannotInstall(
-            "TailCam 2 is built for 64-bit systems, and this one runs 32-bit software "
-            f"({machine or 'unknown processor'}). This node stays on TailCam 1.x. "
-            "To move it, install the 64-bit version of its operating system."
+            f"TailCam 2 has no build for this processor ({machine or 'unknown'}). "
+            "This node stays on TailCam 1.x."
         )
     if system == "windows" and arch != "x86_64":
         raise CannotInstall("TailCam 2 has no build for Windows on ARM yet.")

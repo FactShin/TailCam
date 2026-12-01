@@ -54,6 +54,12 @@ try {
   if ((Get-Content $config.FullName -Raw) -ne $text) { Fail "an upgrade with no options changed the settings" }
   if (((& $installed --version) -join " ") -notmatch [regex]::Escape($version)) { Fail "the upgrade left no working program" }
 
+  Step "a command line written for the 1.x installer still works"
+  & $installer @common -ReleaseBase $release -Ref main -NoTailscaleInstall
+  if ((Get-Content $config.FullName -Raw) -ne $text) { Fail "the old options changed the settings" }
+  $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\TailCam.url"
+  if (-not (Test-Path $shortcut)) { Fail "no Start menu shortcut was created" }
+
   Step "a damaged download is refused and changes nothing"
   $damaged = Join-Path $work "damaged"
   New-Item -ItemType Directory -Force -Path $damaged | Out-Null

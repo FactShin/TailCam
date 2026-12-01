@@ -25,6 +25,8 @@ pub fn platform() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => Some("linux-x86_64"),
         ("linux", "aarch64") => Some("linux-arm64"),
+        // 32-bit ARM: the 32-bit Raspberry Pi OS on a Pi 2 or newer.
+        ("linux", "arm") => Some("linux-armv7"),
         ("macos", "aarch64") => Some("macos-arm64"),
         ("macos", "x86_64") => Some("macos-x86_64"),
         ("windows", "x86_64") => Some("windows-x86_64"),
@@ -212,6 +214,9 @@ mod tests {
     fn this_platform_has_a_name_where_releases_are_made() {
         if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
             assert_eq!(platform(), Some("linux-x86_64"));
+        }
+        if cfg!(all(target_os = "linux", target_arch = "arm")) {
+            assert_eq!(platform(), Some("linux-armv7"));
         }
     }
 }

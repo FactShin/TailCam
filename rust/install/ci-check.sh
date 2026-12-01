@@ -58,6 +58,17 @@ install "$work/release"
 [ "$(cat "$config")" = "$before" ] || fail "an upgrade with no options changed the settings"
 [ -x "$old/tailcam" ] || fail "the 1.x environment was removed"
 
+step "a command line written for the 1.x installer still works"
+before="$(cat "$config")"
+install "$work/release" --ref main --desktop 2> "$work/notes.txt"
+grep -q -- "--ref is from the TailCam 1.x installer" "$work/notes.txt" || fail "nothing said that --ref is ignored"
+[ "$(cat "$config")" = "$before" ] || fail "the old options changed the settings"
+if [ "$os" = linux ]; then
+    [ -f "$work/home/.local/share/applications/tailcam.desktop" ] || fail "--desktop created no launcher"
+else
+    [ -d "$work/home/Applications/TailCam.app" ] || fail "no TailCam.app was created"
+fi
+
 step "a damaged download is refused and changes nothing"
 mkdir -p "$work/damaged"
 cp "$work/release/SHA256SUMS" "$work/damaged/"
@@ -88,13 +99,15 @@ if [ "$os" = linux ]; then
     grep -q "glibc 2.24" "$work/refusal.txt" || fail "the refusal does not say why: $(cat "$work/refusal.txt")"
     [ "$(cksum < "$installed")" = "$sum_before" ] || fail "a refused install changed the program"
 
-    step "so is a 32-bit system on a 64-bit processor"
+    step "so is 32-bit software on a 64-bit Intel or AMD processor"
     printf '#!/bin/sh\ncase "$1" in LONG_BIT) echo 32 ;; *) echo "glibc 2.36" ;; esac\n' > "$work/old-system/getconf"
-    if PATH="$work/old-system:$PATH" install "$work/release" 2> "$work/refusal.txt"; then
-        fail "the installer went ahead on a 32-bit system"
+    if [ "$arch" = x86_64 ]; then
+        if PATH="$work/old-system:$PATH" install "$work/release" 2> "$work/refusal.txt"; then
+            fail "the installer went ahead on a 32-bit system"
+        fi
+        grep -q "64-bit" "$work/refusal.txt" || fail "the refusal does not say why: $(cat "$work/refusal.txt")"
+        [ "$(cksum < "$installed")" = "$sum_before" ] || fail "a refused install changed the program"
     fi
-    grep -q "64-bit" "$work/refusal.txt" || fail "the refusal does not say why: $(cat "$work/refusal.txt")"
-    [ "$(cksum < "$installed")" = "$sum_before" ] || fail "a refused install changed the program"
 fi
 
 step "an option that does not exist is refused"

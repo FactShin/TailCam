@@ -139,6 +139,8 @@ pub fn platform() -> String {
         ("macos", "aarch64") => "arm64",
         ("windows", "x86_64") => "AMD64",
         ("windows", "aarch64") => "ARM64",
+        // What a 32-bit Raspberry Pi OS calls itself.
+        ("linux", "arm") => "armv7l",
         (_, arch) => arch,
     };
     format!("{system} {machine}")

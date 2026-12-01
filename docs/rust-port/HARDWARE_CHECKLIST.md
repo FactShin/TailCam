@@ -9,9 +9,14 @@ Each item says what to do, what you should see, and what to send back if you do 
 ## Before you start
 
 **The easy way:** on the pull request, add the label `binaries`. About fifteen minutes later the
-run under Actions › rust-binaries has a download for Linux (x86-64 and ARM), macOS (Apple silicon
-and Intel) and Windows. Unpack it and use the `tailcam` inside wherever the steps below say
-`./target/release/tailcam`.
+run under Actions › rust-binaries has a download for Linux (x86-64, 64-bit ARM and 32-bit ARM),
+macOS (Apple silicon and Intel) and Windows. Unpack it and use the `tailcam` inside wherever the
+steps below say `./target/release/tailcam`.
+
+On a Raspberry Pi, `getconf LONG_BIT` says which one you need: `64` is `linux-arm64`, `32` is
+`linux-armv7` (the 32-bit Raspberry Pi OS, even on a Pi 4). The 32-bit build has passed the whole
+conformance suite under emulation, and has never run on a real Pi: if you have one on the 32-bit
+OS, sections 1 to 4 on it are the most valuable thing on this list.
 
 **Or build it yourself** on the machine you are testing (Rust from <https://rustup.rs>). Either
 way you need `ffmpeg` on the PATH for recordings:
@@ -186,5 +191,5 @@ to see is a node with one. It needs a published 2.x release (a pre-release will 
 | On a spare 1.x node with its service running, from a checkout of this branch: `TAILCAM_VERSION=<the release> ~/.local/share/tailcam/venv/bin/pip install --no-cache-dir --upgrade ./rust/bridge` | pip downloads the build for the machine, checks it, runs it once and installs it. Nothing else has changed yet: the old service is still running 1.x. |
 | `tailcam --version`, then `~/.local/share/tailcam/venv/bin/python -m tailcam --version` | Both give the 2.x version. |
 | `tailcam install-service` (what the 1.x updater does next) | The service comes back on the native program, under the same name; the dashboard shows the same cameras, recordings and settings. `systemctl --user cat tailcam` (or the launchd plist) now starts the program directly. |
-| On a 32-bit Raspberry Pi OS, or a system older than Debian 10 / Ubuntu 20.04, run the same `pip install`. | pip stops with a sentence saying why, and the node is still on 1.x and still running. |
+| On a Raspberry Pi Zero or Pi 1, or a system older than Debian 10 / Ubuntu 20.04, run the same `pip install`. | pip stops with a sentence saying why, and the node is still on 1.x and still running. |
 

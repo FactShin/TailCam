@@ -32,7 +32,7 @@ The same few lines of Python ride in the PyPI wheel, so a node that was installe
 ## What cannot go wrong, and why
 
 pip builds a package before it removes the old one. Everything that can fail here fails inside the
-build: no build for this machine (a 32-bit system, glibc older than 2.28), GitHub unreachable, a
+build: no build for this machine (a Pi Zero or Pi 1, 32-bit Intel, glibc older than 2.28), GitHub unreachable, a
 download that does not match its checksum, a program that does not start. In each case pip stops,
 says why, and the node is exactly as it was: still on 1.x, still running. `conformance/test_bridge.py`
 holds both halves: the update that works, and the one that must not half-happen.
@@ -63,8 +63,12 @@ No separate "bridge release" of 1.x is needed: every 1.x version already does th
    - `cutover/pyproject.toml` becomes the top-level `pyproject.toml`;
    - `cutover/src/tailcam/__init__.py` becomes the only file under `src/tailcam/` (with the released
      version; `rust/crates/tailcam/tests/packaging.rs` fails if it disagrees with the workspace);
-   - `rust/install/install.sh` and `install.ps1` replace the top-level installers, and
-     `rust/Dockerfile` the top-level one;
+   - `rust/install/install.sh` replaces both `install-linux.sh` and `install-macos.sh` (the
+     addresses people have written down keep working, and so do the 1.x options `--ref` and
+     `--desktop`), `rust/install/install.ps1` replaces `install.ps1`, `rust/Dockerfile` and
+     `rust/docker-compose.hub.yml` replace the top-level ones;
+   - `install-docker.sh` and the three uninstall scripts stay: they work on the image and on
+     the files a native install leaves, but read them once against a real install first;
    - `marketplace/index.json` stays where it is: nodes read it from there.
 3. Run `tailcam update` on one 1.x node of each kind you have before telling anyone.
 

@@ -28,7 +28,12 @@ param(
   [switch]$NoColor,
   [switch]$NoService,
   [switch]$NoTailscale,
-  [switch]$NonInteractive
+  [switch]$NonInteractive,
+  # From the 1.x installer, whose command lines are still written down in
+  # people's notes. -Ref chose a branch to install from source and is
+  # ignored; this installer never installs Tailscale itself.
+  [string]$Ref = $env:TAILCAM_REF,
+  [switch]$NoTailscaleInstall
 )
 
 $ErrorActionPreference = "Stop"
@@ -200,6 +205,12 @@ function Install-TailCam {
       Warn "Tailscale is not installed. Get it from https://tailscale.com/download/windows, sign in, then run: tailcam tailscale serve"
     }
   }
+
+  # --- Start menu -----------------------------------------------------------------
+  Invoke-Native { & $Exe app install | Out-Null }
+  if ($LASTEXITCODE -eq 0) { Info "Added TailCam to the Start menu" }
+  else { Warn "Could not create the Start menu shortcut (run 'tailcam app install' later)." }
+  if ($Ref) { Warn "-Ref is from the TailCam 1.x installer and is ignored: TailCam 2 installs a release (-Version X.Y.Z)." }
 
   if (Test-Path (Join-Path $OldVenv "Scripts\python.exe")) {
     Info "Your TailCam 1.x Python environment is kept at $OldVenv"
