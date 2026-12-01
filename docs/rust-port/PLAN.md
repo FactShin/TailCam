@@ -50,6 +50,19 @@ Measured on the same machine with the synthetic camera (Python 1.10 against a re
 ready 0.9 s against 0.04 s after launch; 104 MB against 13 MB resident when idle; 16 viewers at
 480 px cost 65% of a core and reach 12 fps each, against 9% and a steady 15 fps.
 
+### What is left that only the owner can do
+
+Everything above was built and checked without hardware, accounts or signing keys. These are the
+things that need one of those.
+
+| What | Why it cannot be done from here | What happens until it is |
+|---|---|---|
+| Walk through [HARDWARE_CHECKLIST.md](HARDWARE_CHECKLIST.md) | Real cameras, a real service manager, a Mac, a Windows PC, a phone for HomeKit. The 32-bit Raspberry Pi build in particular has only run under emulation. | Nothing ships. This is the gate for cutover. |
+| Publish: push the tag `v2.0.0`, publish the draft release, upload the wheels to PyPI | The tag and the release are the owner's to cut; PyPI needs the project's publishing rights. | `tailcam update`, the install scripts and the way over for 1.x nodes all read the latest *published* release, so nothing moves before this. |
+| Then replace the tree on `main` | It is the live update channel for every node. The exact steps are in [`rust/bridge/README.md`](../../rust/bridge/README.md). | 1.x nodes keep seeing 1.x as the latest version. |
+| An Apple Developer ID to sign the macOS builds with | A certificate and a notarization login, as repository secrets. | The builds are signed ad hoc, which runs fine when installed by the script. But macOS ties the camera permission to the exact build, so **a Mac capture node will be asked for camera access again after each update**. A Developer ID signature makes the permission follow the program across updates. |
+| A code-signing certificate for Windows (optional) | A purchased certificate. | Installing with the script is unaffected. Someone who downloads the archive in a browser and runs the program by hand sees the SmartScreen warning. |
+
 Deliberate differences from 1.10 are listed in [DIFFERENCES.md](DIFFERENCES.md).
 
 Read next: [HAZARDS.md](HAZARDS.md) (behaviour a port is likely to lose), [MODULE_MAP.md](MODULE_MAP.md)

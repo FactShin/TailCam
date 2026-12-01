@@ -142,7 +142,7 @@ Written but never run on a real camera, so this is as valuable as item 1.
 
 | Do | Expect |
 |---|---|
-| Start the server with a webcam attached (on a Mac, the built-in one counts). | On macOS, a prompt asking to allow camera access the first time. Allow it, then press **Re-scan** on the dashboard. |
+| Start the server with a webcam attached (on a Mac, the built-in one counts). | On macOS, a prompt asking to allow camera access the first time. Allow it, then press **Re-scan** on the dashboard. Until the builds are signed with a Developer ID, expect the same prompt again after each update, and say if it does *not* appear when the service runs in the background (then the camera stays dark until `tailcam run` is started once from a terminal). |
 | Open the dashboard. | The camera is listed under its own name, online, with a live picture in the right colours. |
 | Look at **Capture** on the camera page. | "delivering MJPG" on most USB webcams; built-in Mac cameras deliver uncompressed. |
 | Look at **Picture**. | The controls the system reports. Move one; the picture changes. |
