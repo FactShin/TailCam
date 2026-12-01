@@ -316,8 +316,7 @@ mod tests {
             title: title.to_string(),
             body: body.to_string(),
             severity: severity.to_string(),
-            image_path: None,
-            data: serde_json::Map::new(),
+            ..NotificationEvent::default()
         }
     }
 
@@ -419,6 +418,7 @@ mod tests {
             description: Some("Someone at the door".to_string()),
             event_id: Some(7),
             image_path: Some(PathBuf::from("/data/thumbs/7.jpg")),
+            ..MotionEventData::default()
         };
         assert_eq!(
             EventLogger::line(&labelled, 1_790_000_000.25),

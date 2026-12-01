@@ -196,6 +196,78 @@ whether it gets boxes and labels, with a `note` when it does not.
 path the overlay and motion events use. It reports what the box stage found and what the label stage
 said, with the time each took, so a setup can be proven without waiting for something to walk past.
 
+## Smart alerts
+
+`GET /api/v2/watch`, `PATCH /api/v2/watch`, `GET /api/v2/events`, `GET /api/v2/events/insights`.
+
+1.x labels a motion event from its first frame, which is usually the worst one: whatever moved is
+only half in view. With smart alerts on, the local model is shown up to eight frames, one after
+another, and stops as soon as it has seen something worth an alert in enough of them. The best of
+those frames becomes the event's picture and goes out with the alert. Off (the default), a node
+treats motion exactly as 1.x does.
+
+```json
+{
+  "enabled": true,
+  "classes": ["person"],
+  "frames_required": 2,
+  "window_seconds": 2.0,
+  "min_confidence": 0.5,
+  "only_confirmed": true,
+  "recognize": false, "match_threshold": 0.363, "keep_unknown_days": 7,
+  "describe": false, "follow_up": true,
+  "push": {"server": "", "topic": "", "token_set": false, "link_base": ""},
+  "status": {
+    "looks_with": "builtin",
+    "ready": true,
+    "note": "Motion is looked at by the built-in detector for person before it raises an alert.",
+    "next_step": ""
+  }
+}
+```
+
+| Setting | Meaning |
+|---|---|
+| `classes` | What is worth an alert, by the model's own labels. Empty means anything it names. |
+| `frames_required`, `window_seconds` | How many frames must show it, and how long to keep looking. |
+| `only_confirmed` | Send alerts only for confirmed events. Home Assistant, the event log and plugin hooks hear of every event either way. |
+| `push` | The built-in phone push (an ntfy topic). `token` is write-only: the reply says only whether one is set. |
+
+`status.looks_with` names what looks at frames: `builtin`, `model` (one you trained), `node` (the
+detection node), or the labelling pipeline (`ollama`) on a node with no source of boxes. A vision
+model answers in seconds, so one sighting from it is taken as enough. When nothing can look, events
+are not judged and every one still raises an alert: switching this on never silences a node.
+
+`PATCH` takes any subset of the settings; what is left out stays. The settings live in a `[watch]`
+section of the settings file, written only once something in it has been changed.
+
+`GET /api/v2/events` lists this node's motion events as `/api/events` does, each with an `insight`
+(or `null` where smart alerts were off):
+
+```json
+{
+  "id": 41, "camera_id": "/dev/video0", "label": "person", "description": "person (92%)",
+  "confidence": 0.92, "...": "the other 1.x event fields",
+  "insight": {
+    "state": "confirmed",
+    "source": "builtin",
+    "objects": [{"label": "person", "confidence": 0.92, "cx": 0.41, "cy": 0.55, "w": 0.18, "h": 0.62}],
+    "people": [],
+    "activity": "",
+    "frames_seen": 3, "frames_with": 2, "confirm_ms": 410,
+    "notified": true
+  }
+}
+```
+
+`state` is `confirmed`, `unconfirmed` (looked, and saw nothing worth an alert) or `unjudged`
+(nothing could look). The 1.x fields are filled the way 1.x fills them, so a 1.10 hub, the MCP tools
+and Home Assistant read the same event and simply get a better label.
+
+A dashboard showing a whole fleet lists events with `/api/events` as before and asks each node for
+the insights of the events it owns: `GET /api/v2/events/insights?ids=41,42` answers
+`{"41": {...}}`, leaving out events that have none.
+
 ## Compatibility
 
 - Everything v2 stores for a camera is in that camera's existing settings row, under keys 1.x does
@@ -203,3 +275,5 @@ said, with the time each took, so a setup can be proven without waiting for some
   the exact row 1.x wrote.
 - A node downgraded to 1.x reads the row and ignores those keys.
 - The 1.x camera routes show the same camera: a change made through either API is visible in both.
+- Event insights are kept in a table of their own (`event_insights`). No table or column 1.x reads
+  is changed, and a 1.x process opening the database never looks at it.

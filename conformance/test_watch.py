@@ -1,0 +1,325 @@
+"""Smart alerts: motion is looked at properly before it raises an alert.
+
+New in 2.0 (``/api/v2/watch``), and off unless switched on; with it off a node
+treats motion as 1.x does, which the rest of the suite holds it to.
+
+With it on, a motion event is shown to the local model over several frames.
+What the model confirms raises an alert carrying the picture; what it does not
+is logged and, by default, raises none. The event keeps what was concluded,
+and the fields 1.x reads are filled the way 1.x would fill them.
+
+The node here has no detector, so the stand-in vision model is what looks.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+from harness import mjpeg
+from harness.client import error_detail
+from harness.node import Node, wait_for
+from harness.standins import Model, Sink, picture_in
+
+pytestmark = pytest.mark.v2
+
+PERSON = json.dumps({"label": "person", "confidence": 0.92, "description": "someone at the door"})
+NOTHING = json.dumps({"label": "nothing", "confidence": 0.9, "description": "an empty room"})
+
+
+@pytest.fixture
+def model() -> Iterator[Model]:
+    model = Model()
+    yield model
+    model.close()
+
+
+@pytest.fixture
+def sink() -> Iterator[Sink]:
+    sink = Sink()
+    yield sink
+    sink.close()
+
+
+def watching(make_node: Callable[..., Node], model: Model, sink: Sink, **watch: Any) -> Node:
+    return make_node(
+        "watch",
+        config={
+            "ai": {"enabled": True, "base_url": model.url, "model": "watcher"},
+            "motion": {"cooldown_seconds": 1.0, "record_tail_seconds": 0.2, "auto_record": False},
+            "notifications": {
+                "enabled": True,
+                "discord_webhook": f"{sink.url}/discord",
+                "webhook_url": f"{sink.url}/hook",
+                "cooldown_seconds": 0,
+            },
+            "watch": {"enabled": True, **watch},
+        },
+    )
+
+
+def events(node: Node) -> list[dict[str, Any]]:
+    return node.client.get("/api/v2/events", expect=200).json()
+
+
+def one_motion_event(node: Node, camera: str) -> dict[str, Any]:
+    """Switch motion on until a new event has been settled, and return it."""
+    before = {event["id"] for event in events(node)}
+    node.client.patch(f"/api/cameras/{camera}", json={"motion_enabled": True}, expect=200)
+    try:
+        return wait_for(
+            lambda: next(
+                (e for e in events(node) if e["id"] not in before and e["insight"]),
+                None,
+            ),
+            timeout=30,
+            what="a motion event to be settled",
+        )
+    finally:
+        node.client.patch(f"/api/cameras/{camera}", json={"motion_enabled": False}, expect=200)
+
+
+def test_confirmed_motion_raises_an_alert_with_the_picture(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    model.answer = PERSON
+    node = watching(make_node, model, sink)
+    camera = node.camera_id()
+    event = one_motion_event(node, camera)
+
+    insight = event["insight"]
+    assert insight["state"] == "confirmed"
+    assert insight["source"] == "ollama"
+    assert insight["frames_with"] == 1 and insight["frames_seen"] == 1
+    assert insight["objects"] == [
+        {"label": "person", "confidence": 0.92, "cx": 0.5, "cy": 0.5, "w": 1.0, "h": 1.0}
+    ]
+    assert insight["people"] == [] and insight["activity"] == ""
+    # The alert goes out a moment after the conclusion is recorded.
+    insight = wait_for(
+        lambda: next(
+            (
+                e["insight"]
+                for e in events(node)
+                if e["id"] == event["id"] and e["insight"]["notified"]
+            ),
+            None,
+        ),
+        timeout=10,
+        what="the alert to be noted on the event",
+    )
+
+    # What 1.x reads is filled as 1.x fills it. The reply is checked against
+    # the published schema on its way through the client, like every other.
+    plain = node.client.get("/api/events", params={"scope": "local"}, expect=200).json()
+    listed = next(item for item in plain if item["id"] == event["id"])
+    assert (listed["label"], listed["description"]) == ("person", "person (92%)")
+    assert listed["confidence"] == 0.92 and listed["has_thumb"] is True
+    # The 2.0 list is the same event with its insight beside it.
+    same = ("id", "camera_id", "start_ts", "label", "description", "confidence", "host")
+    assert {key: event[key] for key in same} == {key: listed[key] for key in same}
+    assert set(event) == set(listed) | {"insight"}
+
+    # One alert to each channel. Discord's carries the picture: the frame
+    # itself, not the small thumbnail kept with the event.
+    discord = wait_for(lambda: sink.to("/discord"), timeout=20, what="the alert")
+    assert len(discord) == 1
+    assert discord[0]["headers"]["content-type"].startswith("multipart/form-data")
+    # The text part is JSON with everything outside ASCII escaped.
+    assert f"Person \\u00b7 {camera}".encode() in discord[0]["body"]
+    assert mjpeg.jpeg_size(picture_in(discord[0]["body"])) == (1280, 720)
+    hook = json.loads(wait_for(lambda: sink.to("/hook"), timeout=20, what="the webhook")[0]["body"])
+    assert hook["kind"] == "motion" and hook["title"] == f"Person · {camera}"
+    assert hook["label"] == "person" and hook["event_id"] == event["id"]
+
+    # Insights can be asked for by id, as a dashboard showing a fleet does.
+    asked = node.client.get(
+        "/api/v2/events/insights", params={"ids": f"{event['id']},999999"}, expect=200
+    ).json()
+    assert asked == {str(event["id"]): insight}
+    node.client.get("/api/v2/events/insights", params={"ids": "1;drop"}, expect=422)
+    node.client.get("/api/v2/events/insights", expect=422)
+
+
+def test_unconfirmed_motion_is_logged_and_raises_no_alert(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    model.answer = NOTHING
+    node = watching(make_node, model, sink)
+    camera = node.camera_id()
+    event = one_motion_event(node, camera)
+
+    assert event["insight"]["state"] == "unconfirmed"
+    assert event["insight"]["objects"] == [] and event["insight"]["notified"] is False
+    # A slow looker is asked at most twice.
+    assert 1 <= event["insight"]["frames_seen"] <= 2 and event["insight"]["frames_with"] == 0
+    assert (event["label"], event["description"], event["confidence"]) == (
+        "nothing",
+        "no objects",
+        0,
+    )
+    time.sleep(2)
+    assert sink.requests == [], "nothing was confirmed, so nobody is interrupted"
+
+    # The same motion alerts once "only confirmed" is switched off.
+    saved = node.client.patch("/api/v2/watch", json={"only_confirmed": False}, expect=200).json()
+    assert saved["only_confirmed"] is False
+    again = one_motion_event(node, camera)
+    assert again["insight"]["state"] == "unconfirmed"
+    hook = json.loads(wait_for(lambda: sink.to("/hook"), timeout=20, what="the webhook")[0]["body"])
+    assert hook["event_id"] == again["id"] and hook["label"] == "nothing"
+    assert wait_for(lambda: events(node)[0]["insight"]["notified"], timeout=10, what="the note")
+
+
+def test_a_class_that_is_not_watched_does_not_confirm(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    model.answer = json.dumps({"label": "animal", "confidence": 0.95, "description": "a cat"})
+    node = watching(make_node, model, sink)
+    camera = node.camera_id()
+    assert one_motion_event(node, camera)["insight"]["state"] == "unconfirmed"
+    assert sink.requests == []
+
+    # Watch for animals too, and the same sight is worth an alert.
+    node.client.patch("/api/v2/watch", json={"classes": ["Person", " animal "]}, expect=200)
+    event = one_motion_event(node, camera)
+    assert event["insight"]["state"] == "confirmed" and event["label"] == "animal"
+    assert len(wait_for(lambda: sink.to("/hook"), timeout=20, what="the webhook")) == 1
+
+
+def test_with_nothing_to_look_with_every_event_still_alerts(
+    make_node: Callable[..., Node], sink: Sink
+) -> None:
+    """Smart alerts on a node with no model must not swallow alerts."""
+    node = make_node(
+        "blind",
+        config={
+            "motion": {"cooldown_seconds": 1.0, "auto_record": False},
+            "notifications": {
+                "enabled": True,
+                "webhook_url": f"{sink.url}/hook",
+                "cooldown_seconds": 0,
+            },
+            "watch": {"enabled": True},
+        },
+    )
+    status = node.client.get("/api/v2/watch", expect=200).json()["status"]
+    assert status["looks_with"] == "" and status["ready"] is False
+    assert "detector" in status["next_step"]
+
+    event = one_motion_event(node, node.camera_id())
+    assert event["insight"]["state"] == "unjudged" and event["label"] is None
+    hook = json.loads(wait_for(lambda: sink.to("/hook"), timeout=20, what="the webhook")[0]["body"])
+    assert hook["title"].startswith("Motion · ") and hook["event_id"] == event["id"]
+
+
+def test_settings_are_read_changed_and_checked(
+    make_node: Callable[..., Node], model: Model
+) -> None:
+    node = make_node(
+        "rules", config={"ai": {"enabled": True, "base_url": model.url, "model": "watcher"}}
+    )
+    # Never switched on: the settings file has no section for it.
+    assert "watch" not in node.read_config()
+    fresh = node.client.get("/api/v2/watch", expect=200).json()
+    status = fresh.pop("status")
+    assert fresh == {
+        "enabled": False,
+        "classes": ["person"],
+        "frames_required": 2,
+        "window_seconds": 2.0,
+        "min_confidence": 0.5,
+        "only_confirmed": True,
+        "recognize": False,
+        "match_threshold": 0.363,
+        "keep_unknown_days": 7,
+        "describe": False,
+        "follow_up": True,
+        "push": {"server": "", "topic": "", "token_set": False, "link_base": ""},
+    }
+    assert status["ready"] is False and "off" in status["note"]
+
+    saved = node.client.patch(
+        "/api/v2/watch",
+        json={
+            "enabled": True,
+            "classes": ["Person", "dog", "person", " "],
+            "frames_required": 3,
+            "window_seconds": 4,
+            "push": {
+                "server": "https://push.example/",
+                "topic": "house_alerts-1",
+                "token": "tk_secret",
+                "link_base": "https://cam.example.ts.net/",
+            },
+        },
+        expect=200,
+    ).json()
+    assert saved["enabled"] is True and saved["classes"] == ["person", "dog"]
+    assert (saved["frames_required"], saved["window_seconds"]) == (3, 4.0)
+    # The token is kept and never shown.
+    assert saved["push"] == {
+        "server": "https://push.example",
+        "topic": "house_alerts-1",
+        "token_set": True,
+        "link_base": "https://cam.example.ts.net",
+    }
+    assert "tk_secret" not in json.dumps(saved)
+    assert saved["status"]["looks_with"] == "ollama" and saved["status"]["ready"] is True
+    assert "vision model" in saved["status"]["note"] and saved["status"]["next_step"] == ""
+
+    # It is in the settings file now, and survives a restart.
+    written = node.read_config()["watch"]
+    assert written["enabled"] is True and written["push"]["token"] == "tk_secret"
+    node.restart()
+    again = node.client.get("/api/v2/watch", expect=200).json()
+    assert again["classes"] == ["person", "dog"] and again["push"]["token_set"] is True
+
+    # What is left out stays; an empty token clears it.
+    cleared = node.client.patch("/api/v2/watch", json={"push": {"token": ""}}, expect=200).json()
+    assert cleared["push"]["token_set"] is False and cleared["push"]["topic"] == "house_alerts-1"
+
+    for bad in (
+        {"frames_required": 0},
+        {"frames_required": 9},
+        {"window_seconds": 0},
+        {"min_confidence": 1.5},
+        {"classes": "person"},
+        {"push": {"topic": "has spaces"}},
+        {"push": {"server": "ftp://push.example"}},
+        {"speed": "fast"},
+    ):
+        refused = node.client.patch("/api/v2/watch", json=bad, expect=422)
+        assert error_detail(refused), bad
+    assert node.client.get("/api/v2/watch", expect=200).json()["frames_required"] == 3
+
+
+def test_with_smart_alerts_off_events_have_no_insight(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    model.answer = PERSON
+    node = make_node(
+        "plain",
+        config={
+            "ai": {"enabled": True, "base_url": model.url, "model": "watcher"},
+            "motion": {"cooldown_seconds": 1.0, "auto_record": False},
+            "notifications": {
+                "enabled": True,
+                "webhook_url": f"{sink.url}/hook",
+                "cooldown_seconds": 0,
+            },
+        },
+    )
+    camera = node.camera_id()
+    node.client.patch(f"/api/cameras/{camera}", json={"motion_enabled": True}, expect=200)
+    labelled = wait_for(
+        lambda: next((e for e in events(node) if e["label"]), None), timeout=30, what="a label"
+    )
+    node.client.patch(f"/api/cameras/{camera}", json={"motion_enabled": False}, expect=200)
+    # 1.x's own behaviour: the first frame is labelled, and the alert goes out.
+    assert labelled["insight"] is None
+    assert (labelled["label"], labelled["description"]) == ("person", "someone at the door")
+    assert len(wait_for(lambda: sink.to("/hook"), timeout=20, what="the webhook")) == 1

@@ -121,9 +121,14 @@ impl Alerts {
 
     /// A motion event, to notifications, Home Assistant and the event log.
     /// Safe to call from a capture thread: nothing here waits for the
-    /// network.
-    pub fn motion(&self, event: &MotionEventData) {
-        self.notifications.notify_motion(event);
+    /// network. True when an alert went out to the notification channels.
+    pub fn motion(&self, event: &MotionEventData) -> bool {
+        // With smart alerts set to confirmed events only, motion the model
+        // looked at and found nothing in raises no alert. Home Assistant,
+        // the event log and plugin hooks still hear of every event: they
+        // are told what happened, not asked to interrupt anyone.
+        let held = event.confirmed == Some(false) && self.config.read().watch.only_confirmed;
+        let alerted = !held && self.notifications.notify_motion(event);
         if let Some(mqtt) = self.mqtt() {
             mqtt.publish_motion(&event.camera_id, event.label.as_deref(), event.confidence);
         }
@@ -140,6 +145,7 @@ impl Alerts {
         if let Some(host) = hooks {
             host.motion(event);
         }
+        alerted
     }
 
     /// A camera changed between online, degraded and offline.

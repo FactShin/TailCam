@@ -529,6 +529,82 @@ impl Default for HomeAssistantConfig {
     }
 }
 
+/// Where the built-in phone push goes: an ntfy topic.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PushConfig {
+    /// The ntfy server; empty means the public one.
+    pub server: String,
+    /// The topic the phone is subscribed to. Empty switches push off.
+    pub topic: String,
+    /// An access token, for a server or topic that needs one.
+    pub token: String,
+    /// The dashboard's address as the phone reaches it, for the link in each
+    /// alert. Empty leaves the link out.
+    pub link_base: String,
+}
+
+/// Smart alerts: new in 2.0, off unless switched on. A node with this off
+/// treats motion exactly as 1.x did.
+///
+/// The section is written to the settings file only once something in it
+/// has been changed, so an untouched file stays the one 1.x wrote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WatchConfig {
+    /// Look at several frames with the local model before saying what a
+    /// motion event is, instead of labelling its first frame.
+    pub enabled: bool,
+    /// What counts as worth an alert. Empty means anything the model names.
+    pub classes: Vec<String>,
+    /// How many frames must show it.
+    pub frames_required: i64,
+    /// How long to keep looking before giving up.
+    #[serde(deserialize_with = "lenient_f64")]
+    pub window_seconds: f64,
+    #[serde(deserialize_with = "lenient_f64")]
+    pub min_confidence: f64,
+    /// Send alerts only for motion the model confirmed.
+    pub only_confirmed: bool,
+    /// Match faces against the people enrolled on this node.
+    pub recognize: bool,
+    /// How alike two faces must be to be called the same person (cosine).
+    #[serde(deserialize_with = "lenient_f64")]
+    pub match_threshold: f64,
+    /// How long faces nobody has named are kept.
+    pub keep_unknown_days: i64,
+    /// Ask the vision model for a sentence about what is happening.
+    pub describe: bool,
+    /// Send that sentence as a second message when it arrives.
+    pub follow_up: bool,
+    pub push: PushConfig,
+}
+
+impl Default for WatchConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            classes: vec!["person".to_string()],
+            frames_required: 2,
+            window_seconds: 2.0,
+            min_confidence: 0.5,
+            only_confirmed: true,
+            recognize: false,
+            match_threshold: 0.363,
+            keep_unknown_days: 7,
+            describe: false,
+            follow_up: true,
+            push: PushConfig::default(),
+        }
+    }
+}
+
+impl WatchConfig {
+    fn untouched(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The whole file. Field order is the order sections are written in.
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct AppConfig {
@@ -555,6 +631,8 @@ pub struct AppConfig {
     pub homekit: HomeKitConfig,
     pub homeassistant: HomeAssistantConfig,
     pub mcp: McpConfig,
+    #[serde(skip_serializing_if = "WatchConfig::untouched")]
+    pub watch: WatchConfig,
 }
 
 /// Build one section, ignoring unknown keys.
@@ -686,6 +764,7 @@ impl AppConfig {
             homekit: section(raw, "homekit")?,
             homeassistant: section(raw, "homeassistant")?,
             mcp: section(raw, "mcp")?,
+            watch: section(raw, "watch")?,
         };
 
         // One-time value migrations for files written by older versions. A
@@ -776,6 +855,27 @@ mod tests {
     fn golden_config_loads_back_to_the_defaults() {
         let loaded = AppConfig::from_table(&golden(), Path::new("")).unwrap();
         assert_eq!(loaded, standard_defaults());
+    }
+
+    #[test]
+    fn smart_alert_settings_are_written_only_once_changed() {
+        // Untouched: the file is the one 1.x writes, with no new section.
+        let mut config = standard_defaults();
+        assert!(!config.to_toml().contains("[watch"));
+        assert_eq!(config.watch.classes, ["person"]);
+        assert!(!config.watch.enabled && config.watch.only_confirmed);
+
+        config.watch.enabled = true;
+        config.watch.push.topic = "house-alerts".to_string();
+        let written: toml::Table = config.to_toml().parse().unwrap();
+        assert_eq!(written["watch"]["enabled"], toml::Value::Boolean(true));
+        let loaded = AppConfig::from_table(&written, Path::new("")).unwrap();
+        assert_eq!(loaded.watch, config.watch);
+        assert_eq!(loaded.watch.push.topic, "house-alerts");
+        // Everything 1.x wrote is still there, unchanged.
+        let mut without = written.clone();
+        without.remove("watch");
+        assert_eq!(without, golden());
     }
 
     #[test]

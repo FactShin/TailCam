@@ -62,6 +62,7 @@ Useful switches:
 | `test_upgrade.py` | Live: the reference makes real data, the build under test takes over the same folders, then the reference comes back (needs both; skipped for the reference alone) |
 | `test_plugins.py` | The four published plugins, end to end: listing, ntfy on the wire, the event log, labels from an OpenAI-compatible endpoint, toggling without a restart |
 | `test_v2.py` | `/api/v2`: one settings document per camera, device controls, the AI setup view (skipped for the reference) |
+| `test_watch.py` | Smart alerts (`/api/v2/watch`, `/api/v2/events`): motion confirmed by the local model before it raises an alert, the alert's picture, what an unconfirmed event does, and that a node with nothing to look with still alerts (skipped for the reference) |
 
 Every JSON response that goes through `harness/client.py` is also validated against
 `contract/openapi.json`, with one rule stricter than the published schema: every declared property

@@ -29,6 +29,7 @@ pub mod timelapse;
 pub mod training;
 pub mod v2;
 pub mod v2_ai;
+pub mod v2_watch;
 
 fn gone(_ctx: &AppContext, _req: &Req) -> HandlerResult {
     Err(ApiError::not_found("Not Found"))
@@ -46,6 +47,10 @@ pub fn table() -> Router {
     r.patch("/api/v2/defaults", sync(v2::update_defaults));
     r.get("/api/v2/ai", sync(v2_ai::status));
     r.post("/api/v2/ai/check", sync(v2_ai::check));
+    r.get("/api/v2/watch", sync(v2_watch::get));
+    r.patch("/api/v2/watch", sync(v2_watch::update));
+    r.get("/api/v2/events/insights", sync(v2_watch::insights));
+    r.get("/api/v2/events", sync(v2_watch::events));
     r.get(
         "/api/v2/nodes/{node_key}/cameras/{camera_id:path}/capabilities",
         asynch(v2::capabilities),

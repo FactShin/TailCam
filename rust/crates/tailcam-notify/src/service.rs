@@ -47,7 +47,7 @@ fn color(severity: &str) -> u32 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct NotificationEvent {
     /// motion | camera | node | training | test
     pub kind: String,
@@ -57,6 +57,11 @@ pub struct NotificationEvent {
     pub severity: String,
     /// A JPEG on disk to attach (the motion thumbnail).
     pub image_path: Option<PathBuf>,
+    /// A JPEG to attach that is already in memory. Preferred over the
+    /// file: a node that keeps no media has no file to read.
+    pub image: Option<Arc<Vec<u8>>>,
+    /// Where a tap on the alert should lead, for channels that can link.
+    pub link: Option<String>,
     /// Structured payload for the webhook.
     pub data: JsonMap,
 }
@@ -69,6 +74,8 @@ impl NotificationEvent {
             body,
             severity: severity.to_string(),
             image_path: None,
+            image: None,
+            link: None,
             data: match data {
                 Value::Object(map) => map,
                 _ => JsonMap::new(),
@@ -87,6 +94,18 @@ pub struct MotionEventData {
     pub description: Option<String>,
     pub event_id: Option<i64>,
     pub image_path: Option<PathBuf>,
+    /// The picture itself, when the event has a better one than its
+    /// thumbnail file, or no file at all.
+    pub image: Option<Arc<Vec<u8>>>,
+    /// Whether the local model confirmed the event. `None` when nothing
+    /// judged it, which is every event of a node without smart alerts.
+    pub confirmed: Option<bool>,
+    /// The names of the people recognised, best match first.
+    pub people: Vec<String>,
+    /// What they were doing, in a sentence.
+    pub activity: Option<String>,
+    /// Where a tap on the alert should lead.
+    pub link: Option<String>,
 }
 
 /// Why a channel could not deliver an event.
@@ -204,9 +223,15 @@ impl NotificationService {
     }
 
     // -- triggers ----------------------------------------------------------
-    pub fn notify_motion(&self, motion: &MotionEventData) {
-        if let Some(event) = self.motion_alert(motion, unix_now()) {
-            self.dispatch(event);
+    /// Raise the alert for a motion event. False when a filter or the
+    /// camera's cooldown held it back, or alerts are off.
+    pub fn notify_motion(&self, motion: &MotionEventData) -> bool {
+        match self.motion_alert(motion, unix_now()) {
+            Some(event) => {
+                self.dispatch(event);
+                true
+            }
+            None => false,
         }
     }
 
@@ -355,6 +380,8 @@ fn motion_event(c: &NotificationsConfig, motion: &MotionEventData) -> Option<Not
         }),
     );
     event.image_path = motion.image_path.clone();
+    event.image = motion.image.clone();
+    event.link = motion.link.clone();
     Some(event)
 }
 
@@ -460,7 +487,16 @@ fn training_event(
     ))
 }
 
-/// The thumbnail to attach, if there is one worth attaching.
+/// The picture to attach, if there is one worth attaching: the one in
+/// memory, else the thumbnail file.
+pub(crate) async fn picture(event: &NotificationEvent) -> Option<Vec<u8>> {
+    if let Some(image) = event.image.as_deref() {
+        let fits = !image.is_empty() && image.len() as u64 <= MAX_IMAGE_BYTES;
+        return fits.then(|| image.clone());
+    }
+    read_image(event.image_path.as_deref()).await
+}
+
 async fn read_image(path: Option<&Path>) -> Option<Vec<u8>> {
     let path = path.filter(|path| !path.as_os_str().is_empty())?;
     let metadata = tokio::fs::metadata(path).await.ok()?;
@@ -523,7 +559,7 @@ pub async fn send_discord(webhook: &str, event: &NotificationEvent) -> Result<()
     embed.insert("title".to_string(), json!(head(&event.title, 256)));
     embed.insert("description".to_string(), json!(head(&event.body, 2000)));
     embed.insert("color".to_string(), json!(color(&event.severity)));
-    let image = read_image(event.image_path.as_deref()).await;
+    let image = picture(event).await;
     let client = http_client()?;
     let request = match image {
         Some(image) => {
@@ -555,7 +591,7 @@ pub(crate) async fn send_telegram_via(
 ) -> Result<(), SendError> {
     let base = format!("{api}/bot{token}");
     let text = format!("<b>{}</b>\n{}", esc(&event.title), esc(&event.body));
-    let image = read_image(event.image_path.as_deref()).await;
+    let image = picture(event).await;
     let client = http_client()?;
     let request = match image {
         Some(image) => {

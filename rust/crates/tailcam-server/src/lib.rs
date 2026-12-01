@@ -36,6 +36,7 @@ pub mod spa;
 mod timelapse_analysis;
 mod training;
 pub mod validate;
+pub mod watch;
 
 use crate::api::{ApiError, Req, Response};
 use crate::context::AppContext;

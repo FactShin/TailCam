@@ -103,11 +103,14 @@ fn store_event_thumbnail(
     Ok(Some(recorded).filter(|path| !path.is_empty()).map(PathBuf::from))
 }
 
-/// Save the frame that triggered an event as its thumbnail and, when
-/// something on this node labels frames, say what is in it. Runs on its own
-/// thread: it must never hold up the detection loop, and any failure only
-/// costs the thumbnail or the label.
-fn enrich_event(ctx: &AppContext, camera_id: &str, event_id: i64, frame: &Frame) {
+/// Save a frame as an event's thumbnail, the way this node keeps them.
+/// The path is `None` when nothing was saved here.
+fn save_thumbnail(
+    ctx: &AppContext,
+    camera_id: &str,
+    event_id: i64,
+    frame: &Frame,
+) -> Option<PathBuf> {
     let mut thumbnail = None;
     // With unified storage on, the thumbnail is an artifact placed by the
     // storage policy, on this node or another, whatever this node's roles.
@@ -134,6 +137,25 @@ fn enrich_event(ctx: &AppContext, camera_id: &str, event_id: i64, frame: &Frame)
         Ok(false) => {}
         Err(error) => tracing::debug!("event thumbnail failed: {error}"),
     }
+    thumbnail
+}
+
+/// Save the frame that triggered an event as its thumbnail and, when
+/// something on this node labels frames, say what is in it. Runs on its own
+/// thread: it must never hold up the detection loop, and any failure only
+/// costs the thumbnail or the label.
+///
+/// With smart alerts on, the event is settled by `crate::watch` instead:
+/// several frames are looked at, and the best one becomes the picture.
+fn enrich_event(ctx: &AppContext, camera_id: &str, event_id: i64, frame: Arc<Frame>) {
+    if ctx.config.read().watch.enabled {
+        crate::watch::settle(ctx, camera_id, event_id, frame, |shown| {
+            save_thumbnail(ctx, camera_id, event_id, shown)
+        });
+        return;
+    }
+    let frame = &*frame;
+    let thumbnail = save_thumbnail(ctx, camera_id, event_id, frame);
     let inference = &ctx.ai.inference;
     let analysis = if inference.enabled() {
         analysis_pixels(frame).and_then(|image| inference.analyze(&image))
@@ -158,6 +180,7 @@ fn enrich_event(ctx: &AppContext, camera_id: &str, event_id: i64, frame: &Frame)
         description: analysis.map(|a| a.description),
         event_id: Some(event_id),
         image_path: thumbnail,
+        ..MotionEventData::default()
     });
 }
 
@@ -232,7 +255,7 @@ fn run(ctx: Arc<AppContext>, camera_id: String, buffer: Arc<FrameBuffer>, signal
                     let (ctx, camera_id) = (ctx.clone(), camera_id.clone());
                     let _ = std::thread::Builder::new()
                         .name("motion-event".to_string())
-                        .spawn(move || enrich_event(&ctx, &camera_id, id, &frame));
+                        .spawn(move || enrich_event(&ctx, &camera_id, id, frame));
                 }
                 if auto_record {
                     match ctx.capture.start_recording(&ctx, &camera_id, "motion") {

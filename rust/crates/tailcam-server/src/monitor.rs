@@ -115,6 +115,10 @@ fn pass(ctx: &AppContext, seen: &mut Seen) {
     if seen.last_prune.is_none_or(|at| at.elapsed() > PRUNE_EVERY) {
         seen.last_prune = Some(Instant::now());
         prune_media(ctx);
+        // Insights of events that are gone go with them.
+        if let Err(error) = ctx.store.prune_event_insights() {
+            tracing::debug!("could not prune event insights: {error}");
+        }
     }
     reap_stale_remote_sessions(ctx);
     crate::homekit::keep_running(ctx);

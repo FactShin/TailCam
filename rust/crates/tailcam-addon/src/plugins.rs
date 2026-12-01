@@ -569,8 +569,8 @@ def tailcam_plugin_info():
             title: "Person · cam0".to_string(),
             body: "person (90%)".to_string(),
             severity: "warning".to_string(),
-            image_path: None,
             data,
+            ..NotificationEvent::default()
         };
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         runtime.block_on(channel.send(&event, &on)).unwrap();

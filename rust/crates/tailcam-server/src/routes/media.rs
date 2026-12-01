@@ -216,7 +216,7 @@ pub fn delete_media(ctx: &AppContext, req: &Req) -> HandlerResult {
 // -- motion events -----------------------------------------------------------
 
 #[derive(Serialize)]
-struct MotionEventInfo {
+pub(crate) struct MotionEventInfo {
     id: i64,
     camera_id: String,
     start_ts: f64,
@@ -235,7 +235,7 @@ struct MotionEventInfo {
     proxy_prefix: &'static str,
 }
 
-fn event_info(ctx: &AppContext, event: MotionEventRecord) -> MotionEventInfo {
+pub(crate) fn event_info(ctx: &AppContext, event: MotionEventRecord) -> MotionEventInfo {
     let (owner, prefix) = ctx.cluster.media_owner_reference(&event.recording_host);
     let has_clip = event.recording_id.is_some();
     MotionEventInfo {

@@ -19,6 +19,7 @@ conformance/test_training.py
 conformance/test_roles.py
 conformance/test_compat.py
 conformance/test_v2.py
+conformance/test_watch.py
 conformance/test_plugins.py
 conformance/test_upgrade.py
 conformance/test_bridge.py

@@ -16,12 +16,14 @@ use uuid::Uuid;
 mod label_chars;
 mod timelapse;
 mod training;
+mod watch;
 
 pub use timelapse::{Patch, TimelapseAnalysisEvent, TimelapseRecord};
 pub use training::{
     class_label_is_safe, AnnotationRecord, ModelRecord, NewAnnotation, NewModel, NewReviewItem,
     NewRun, NewSample, ReviewItemRecord, RunPatch, RunRecord, SampleRecord, UNLABELED,
 };
+pub use watch::EventInsight;
 
 const SCHEMA: &str = include_str!("schema.sql");
 
@@ -293,6 +295,8 @@ impl Store {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         tx.execute_batch(SCHEMA)?;
+        // Tables that are new in 2.0, beside the ones 1.x defines.
+        tx.execute_batch(watch::SCHEMA)?;
         for (table, columns) in ADDED_COLUMNS {
             let existing = column_names(&tx, table)?;
             for (name, definition) in *columns {

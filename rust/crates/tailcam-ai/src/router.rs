@@ -387,6 +387,21 @@ impl InferenceRouter {
         None
     }
 
+    /// Where boxes come from right now: `model` (a trained one), `node`
+    /// (the detection node), `builtin`, or empty when no source of boxes
+    /// exists. The same order `detect_with` tries them in.
+    pub fn box_source(&self) -> &'static str {
+        if self.local().1.is_some() {
+            "model"
+        } else if (self.remote)().is_some() {
+            "node"
+        } else if self.builtin_enabled() {
+            "builtin"
+        } else {
+            ""
+        }
+    }
+
     /// Boxes from the active detection model, else the detection node, else
     /// the built-in detector. Nothing only when no box source exists at all,
     /// which the live overlay shows as "detection unavailable".
