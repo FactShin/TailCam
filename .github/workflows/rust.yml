@@ -123,9 +123,6 @@ jobs:
       - name: Conformance suite passes against the Rust binary
         env:
           TAILCAM_BIN: ${{ github.workspace }}/rust/target/debug/tailcam
-          # Until every role is ported the binary refuses to start a node whose
-          # configured roles it cannot run; the suite opts in to partial builds.
-          TAILCAM_UNFINISHED: "1"
         run: grep -v '^#' rust/conformance-gate.txt | xargs python -m pytest
       # The gate above runs with no Python TailCam installed, which is the
       # point of it. This step puts the 1.x reference beside the build and
@@ -136,6 +133,5 @@ jobs:
       - name: A live 1.x node is upgraded in place and can go back; its own updater gets it there
         env:
           TAILCAM_BIN: ${{ github.workspace }}/rust/target/debug/tailcam
-          TAILCAM_UNFINISHED: "1"
           TAILCAM_REQUIRE_REFERENCE: "1"
         run: python -m pytest conformance/test_upgrade.py conformance/test_bridge.py

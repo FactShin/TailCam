@@ -21,11 +21,6 @@ pub struct RunArgs {
     no_tailscale: bool,
 }
 
-/// Workload roles this build can actually run. A node configured with any
-/// other role refuses to start rather than quietly doing less than its
-/// configuration says: a camera node that does not record must say so.
-const PORTED_ROLES: [&str; 0] = [];
-
 fn setup_logging() {
     let level =
         std::env::var("TAILCAM_LOG_LEVEL").unwrap_or_else(|_| "info".to_string()).to_lowercase();
@@ -89,24 +84,6 @@ pub fn command(args: RunArgs) -> ExitCode {
     }
     if args.no_tailscale {
         config.tailscale.auto_serve = false;
-    }
-
-    let unported: Vec<&str> = config
-        .node
-        .roles
-        .iter()
-        .map(String::as_str)
-        .filter(|role| !PORTED_ROLES.contains(role))
-        .collect();
-    if !unported.is_empty() && std::env::var("TAILCAM_UNFINISHED").as_deref() != Ok("1") {
-        eprintln!(
-            "This TailCam {} build cannot run the {} role(s) yet, and will not start with less \
-             than this node is configured to do. Run a 1.x release on this node, or set its roles \
-             with `tailcam setup --preset hub`.",
-            tailcam_core::VERSION,
-            unported.join(", "),
-        );
-        return ExitCode::FAILURE;
     }
 
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {

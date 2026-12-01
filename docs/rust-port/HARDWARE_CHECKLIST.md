@@ -42,12 +42,10 @@ export TAILCAM_DATA_DIR=~/tailcam-rust-test/data TAILCAM_CONFIG_DIR=~/tailcam-ru
 ```
 
 ```bash
-TAILCAM_UNFINISHED=1 ./target/release/tailcam run --port 8090
+./target/release/tailcam run --port 8090
 ```
 
-`TAILCAM_UNFINISHED=1` is needed while some roles are still being ported; without it the binary
-refuses to start rather than run less than the config asks for. Then open
-<http://localhost:8090/>.
+Then open <http://localhost:8090/>.
 
 If anything below fails, the most useful thing to send is the last 50 lines the server printed and
 the output of `./target/release/tailcam doctor`.

@@ -14,6 +14,7 @@ pub mod engine;
 pub mod http;
 mod onnx;
 pub mod openai;
+pub mod printer;
 pub mod pull;
 pub mod remote;
 pub mod router;

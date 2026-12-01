@@ -15,10 +15,6 @@ services:
       TAILCAM_NODE_NAME: "${TAILCAM_NODE_NAME:-}"
       TS_AUTHKEY: "${TS_AUTHKEY:-}"
       TS_HOSTNAME: tailcam
-      # While the port is being finished, the program refuses to start a node
-      # whose roles it cannot yet run in full unless told this is expected.
-      # Remove once every role is ported.
-      TAILCAM_UNFINISHED: "1"
     volumes:
       - tailcam-hub-data:/data
       - tailcam-hub-config:/config

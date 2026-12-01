@@ -113,6 +113,9 @@ byte for byte where another node or a 1.10 process reads them. These are the dif
 | A storage folder on Windows | Recognised by volume serial and file index | Also by the 128-bit file id where the file system has one; a folder registered by 1.10 is still recognised | The file index is not unique on every file system |
 | A link or junction in place of a transfer's file on Windows | Followed | Refused | It is refused on every other system |
 | The database | One connection shared by all of storage | Storage opens its own connections | A reader never waits for a transfer being written; writers still queue for five seconds and then fail, as before |
+| A motion clip that cannot be stored when the event ends (its destination went away while it was recording) | The camera's motion detection stops with the error and the event is left open | The error is logged, the event is closed without a clip, and detection carries on | One clip that cannot be kept should not blind the camera |
+| A recording or timelapse that fails to start after its workspace was reserved | The reservation is never given back | It is released | Each lost reservation takes a quarter of the scratch budget for good |
+| `Range` requests no browser sends (several ranges at once, a range past the end, units other than bytes), for files stored before a policy was applied | One answer per case | Not always the same answer | Stored artifacts answer the same in both; only plain files differ, and only in these cases |
 
 ## Training and active learning
 

@@ -5,7 +5,12 @@ Source: src/tailcam/timelapse/, web/routes_api.py:610-790.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import base64
+import json
+import threading
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 import pytest
 from harness import mjpeg
@@ -13,6 +18,53 @@ from harness.client import error_detail
 from harness.node import Node, wait_for
 
 pytestmark = pytest.mark.ffmpeg
+
+
+class Model:
+    """Stands in for Ollama: keeps what it is asked, and answers as it is told to."""
+
+    def __init__(self) -> None:
+        self.asked: list[dict[str, Any]] = []
+        self.answer = "{}"
+        model = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def reply(self, body: dict[str, Any]) -> None:
+                data = json.dumps(body).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self) -> None:
+                self.reply({"models": [{"name": "watcher"}]})
+
+            def do_POST(self) -> None:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                if self.path == "/api/generate":
+                    model.asked.append(body)
+                    self.reply({"response": model.answer})
+                else:
+                    self.reply({})
+
+            def log_message(self, *args: Any) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def model() -> Iterator[Model]:
+    model = Model()
+    yield model
+    model.close()
 
 
 @pytest.fixture(scope="module")
@@ -144,3 +196,75 @@ def test_unknown_timelapse_is_404(node: Node) -> None:
     for method, path in (("GET", "/api/timelapse/999"), ("POST", "/api/timelapse/999/stop")):
         response = node.client.request(method, path, expect=404)
         assert error_detail(response) == "timelapse not found"
+
+
+def test_a_print_is_watched_by_the_local_model(
+    make_node: Callable[..., Node], model: Model
+) -> None:
+    """A timelapse started with analysis on sends frames to Ollama as it captures.
+
+    Source: timelapse/analyzer.py, timelapse/service.py:280-295.
+    """
+    node = make_node(
+        "watch", config={"ai": {"enabled": True, "base_url": model.url, "model": "watcher"}}
+    )
+    camera = node.camera_id()
+    verdict = {
+        "state": "Possible_Failure",
+        "confidence": 0.83,
+        "description": " strands above the bed ",
+    }
+    model.answer = json.dumps(verdict)
+    started = node.client.post(
+        f"/api/cameras/{camera}/timelapse/start",
+        # One frame in five is looked at: the first, then every cadence.
+        json={"interval_seconds": 0.2, "analysis_enabled": True, "analysis_cadence_seconds": 1},
+        expect=200,
+    ).json()
+    timelapse = started["id"]
+
+    def events() -> list[dict[str, Any]]:
+        return node.client.get(f"/api/timelapse/{timelapse}/analysis-events", expect=200).json()
+
+    wait_for(lambda: len(events()) >= 2, timeout=30, what="two frames to be analyzed")
+    # A model that does not answer the question leaves a record saying so.
+    model.answer = "it looks fine to me"
+    wait_for(
+        lambda: any(event["state"] == "uncertain" for event in events()),
+        timeout=30,
+        what="an unusable answer to be recorded",
+    )
+    node.client.post(f"/api/timelapse/{timelapse}/stop", expect=200)
+    done = wait_for(
+        lambda: (lambda t: t if t["state"] == "complete" else None)(
+            node.client.get(f"/api/timelapse/{timelapse}").json()
+        ),
+        timeout=60,
+        what="timelapse encode",
+    )
+
+    recorded = events()
+    first = recorded[0]
+    assert first["timelapse_id"] == timelapse and first["frame_number"] == 0
+    # The state is normalized, the description trimmed.
+    assert (first["state"], first["confidence"]) == ("possible_failure", 0.83)
+    assert first["description"] == "strands above the bed"
+    numbers = [event["frame_number"] for event in recorded]
+    assert numbers == sorted(set(numbers)), "one record per frame, in order"
+    # Frame 0, then frames 4, 9, 14, ...; a slow model skips some, never others.
+    assert all(number == 0 or number % 5 == 4 for number in numbers), numbers
+    unusable = [event for event in recorded if event["state"] == "uncertain"]
+    assert unusable[0]["confidence"] == 0
+    assert unusable[0]["description"] == "Local printer analysis unavailable for this frame"
+    assert done["analysis_event_count"] == len(recorded)
+    assert done["analysis_latest_state"] == recorded[-1]["state"]
+
+    asked = model.asked[0]
+    assert asked["model"] == "watcher"
+    assert (asked["stream"], asked["format"]) == (False, "json")
+    assert asked["options"] == {"temperature": 0}
+    assert "3D printer" in asked["prompt"] and "possible_failure" in asked["prompt"]
+    (picture,) = asked["images"]
+    # The 1280-wide frame goes out no wider than 1024.
+    assert mjpeg.jpeg_size(base64.b64decode(picture)) == (1024, 576)
+    assert len(model.asked) == len(recorded)

@@ -240,8 +240,6 @@ jobs:
         working-directory: .
         env:
           TAILCAM_BIN: qemu-arm ${{ github.workspace }}/rust/target/armv7-unknown-linux-gnueabihf/release/tailcam
-          # See rust.yml: until every role is ported the program wants this.
-          TAILCAM_UNFINISHED: "1"
         run: |
           python -m pip install --quiet -r conformance/requirements.txt
           grep -v '^#' rust/conformance-gate.txt | xargs python -m pytest -q

@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::Instant;
 
 use parking_lot::{Mutex, RwLock};
+use tailcam_ai::printer::PrinterAnalyzer;
 use tailcam_capture::{CameraManager, StreamDefaults};
 use tailcam_core::config::AppConfig;
 use tailcam_core::node::{self, NodeConfigError, RoleDisabledError, ROLE_NAMES};
@@ -25,6 +26,7 @@ use crate::monitor::Monitor;
 use crate::motion::MotionWorker;
 use crate::readiness::ReadinessState;
 use crate::remote_feed::RemoteFeedRegistry;
+use crate::timelapse_analysis::AnalysisQueue;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
@@ -47,6 +49,8 @@ pub struct AppContext {
     pub recorder: Arc<RecordingService>,
     pub snapshots: SnapshotService,
     pub timelapse: Arc<TimelapseService>,
+    /// Frames of timelapses that watch a print, waiting for the model.
+    print_watch: AnalysisQueue,
     /// Streams pulled from peers, when this node captures on their behalf.
     pub remote_feeds: RemoteFeedRegistry,
     /// The async runtime, for blocking code that has to make a network call.
@@ -180,6 +184,22 @@ impl AppContext {
             me.clone(),
             Box::new(crate::training::AddonLoader::new(&ml, &storage.service)),
         );
+        // A timelapse started with analysis on has its frames looked at by
+        // the local model, on a thread of the queue's own.
+        let print_watch = AnalysisQueue::new(
+            store.clone(),
+            PrinterAnalyzer::new(
+                config.clone(),
+                ai.http.clone(),
+                active_roles.iter().any(|role| role == "analysis"),
+            ),
+        );
+        {
+            let queue = print_watch.clone();
+            timelapse.set_analysis_hook(Arc::new(move |timelapse_id, frame, picture| {
+                queue.submit(timelapse_id, frame, picture);
+            }));
+        }
         let alerts = Alerts::new(
             &config,
             &manager,
@@ -208,6 +228,7 @@ impl AppContext {
             recorder,
             snapshots,
             timelapse,
+            print_watch,
             remote_feeds,
             runtime,
             dispatch: OnceLock::new(),
@@ -455,6 +476,7 @@ impl AppContext {
         }
         self.capture.stop_all(self);
         self.timelapse.shutdown();
+        self.print_watch.shutdown();
         self.remote_feeds.shutdown();
         self.active_learning.shutdown();
         self.training.shutdown();

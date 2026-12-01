@@ -33,6 +33,7 @@ pub mod router;
 pub mod routes;
 pub mod security;
 pub mod spa;
+mod timelapse_analysis;
 mod training;
 pub mod validate;
 
