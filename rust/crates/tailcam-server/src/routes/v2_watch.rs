@@ -269,6 +269,65 @@ pub fn insights(ctx: &AppContext, req: &Req) -> HandlerResult {
     Ok(reply(&Value::Object(found)))
 }
 
+/// The bytes of an event's evidence picture, when this node holds them.
+fn evidence_bytes(ctx: &AppContext, insight: &EventInsight) -> Option<Vec<u8>> {
+    if !insight.evidence_path.is_empty() {
+        return std::fs::read(&insight.evidence_path).ok();
+    }
+    let service = &ctx.storage_service;
+    let artifact = service
+        .catalog
+        .resolve_alias("motion", &insight.event_id.to_string(), "evidence")
+        .ok()
+        .flatten()?;
+    std::fs::read(service.resolve(&artifact.artifact_id).ok()?).ok()
+}
+
+/// `POST /api/v2/events/{event_id}/describe`: ask the vision model again what
+/// is happening in an event, from its evidence picture. For trying another
+/// model on something that really happened.
+pub fn describe(ctx: &AppContext, req: &Req) -> HandlerResult {
+    principal::require(req, Role::Operator)?;
+    let problems = Problems::new();
+    let id = Fields::path(req, &problems).req_int("event_id", int());
+    problems.finish()?;
+    let missing = || ApiError::not_found("event not found");
+    let event = ctx.store.get_motion_event(id)?.ok_or_else(missing)?;
+    let insight = ctx.store.get_event_insight(id)?.ok_or_else(missing)?;
+    if !ctx.ai.describer.available() {
+        return Err(ApiError::conflict(
+            "No vision model is set up on this node. Set one up in AI setup first.",
+        ));
+    }
+    let picture = evidence_bytes(ctx, &insight)
+        .and_then(|bytes| tailcam_imaging::jpeg::decode(&bytes).ok())
+        .ok_or_else(|| ApiError::conflict("This node does not hold the event's picture."))?;
+    let activity = ctx.ai.describer.describe(&[std::sync::Arc::new(picture)]).ok_or_else(|| {
+        ApiError::new(
+            http::StatusCode::BAD_GATEWAY,
+            "The vision model gave no usable answer. A larger model usually does better.",
+        )
+    })?;
+    ctx.store.set_event_activity(id, &activity)?;
+    // The description 1.x reads follows, headed by whoever was recognised.
+    let names: Vec<String> = list(&insight.people)
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|person| person.get("name").and_then(Value::as_str))
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect();
+    let told = match names.as_slice() {
+        [] => activity.clone(),
+        names => format!("{} — {activity}", names.join(" & ")),
+    };
+    if let Some(label) = &event.label {
+        ctx.store.set_event_analysis(id, label, Some(&told), event.confidence)?;
+    }
+    Ok(reply(&json!({ "activity": activity, "description": told })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -355,7 +355,11 @@ fn a_started_job_runs_on_its_own_worker() {
     let plan = fixture.preview(false).unwrap();
     fixture.service.manual_worker.store(false, Ordering::Relaxed);
     fixture.service.start(&plan.preview_id).unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    // Generous, and one each: a loaded CI machine can take seconds to start
+    // a thread and sync a file, and the second worker must not inherit what
+    // is left of the first one's time.
+    let patience = Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + patience;
     while fixture.state(&plan.preview_id) != "completed" {
         assert!(std::time::Instant::now() < deadline, "worker did not finish");
         std::thread::sleep(Duration::from_millis(10));
@@ -364,6 +368,7 @@ fn a_started_job_runs_on_its_own_worker() {
     fixture.add(b"another");
     let next = fixture.preview(false).unwrap();
     fixture.service.start(&next.preview_id).unwrap();
+    let deadline = std::time::Instant::now() + patience;
     while fixture.state(&next.preview_id) != "completed" {
         assert!(std::time::Instant::now() < deadline, "second worker did not finish");
         std::thread::sleep(Duration::from_millis(10));

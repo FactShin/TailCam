@@ -237,6 +237,26 @@ impl NotificationService {
         }
     }
 
+    /// Say more about a motion event that has already been alerted: what
+    /// the people in it are doing. The same filters apply; the cooldown
+    /// does not, because this is the same event, not another one. False
+    /// when a filter held it back, alerts are off, or there is nothing to
+    /// add.
+    pub fn notify_follow_up(&self, motion: &MotionEventData) -> bool {
+        let Some(activity) = motion.activity.as_deref().filter(|text| !text.is_empty()) else {
+            return false;
+        };
+        let Some(mut event) = motion_event(&self.config(), motion) else { return false };
+        event.body = activity.to_string();
+        event.data.insert("activity".to_string(), json!(activity));
+        event.data.insert("follow_up".to_string(), json!(true));
+        // The picture went out with the first alert.
+        event.image = None;
+        event.image_path = None;
+        self.dispatch(event);
+        true
+    }
+
     /// The alert for a motion event, unless a filter or the camera's
     /// cooldown holds it back.
     fn motion_alert(&self, motion: &MotionEventData, now: f64) -> Option<NotificationEvent> {

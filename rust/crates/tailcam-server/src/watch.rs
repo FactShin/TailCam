@@ -31,6 +31,10 @@ const MAX_FRAMES: u32 = 8;
 /// Frames are looked at no closer together than this, so the looks span a
 /// moment of movement even when the model is very fast.
 const MIN_GAP: Duration = Duration::from_millis(120);
+/// How many frames the vision model is shown to say what is happening,
+/// and how far apart they are taken.
+const STORY_FRAMES: usize = 4;
+const STORY_GAP: Duration = Duration::from_millis(700);
 /// The widest picture attached to an alert.
 const ALERT_WIDTH: u32 = 1280;
 const ALERT_QUALITY: u8 = 85;
@@ -390,8 +394,10 @@ pub fn settle(
         labels_only: ctx.ai.inference.box_source().is_empty(),
     };
     let mut consumer = ctx.manager.get_buffer(camera_id).map(FrameConsumer::new);
-    let next = |wait: Duration| consumer.as_mut()?.next_frame(wait);
-    let verdict = confirm(first.clone(), next, &looker, &rules);
+    let verdict = {
+        let next = |wait: Duration| consumer.as_mut()?.next_frame(wait);
+        confirm(first.clone(), next, &looker, &rules)
+    };
 
     let shown = verdict.best.as_ref().map_or(&first, |sighting| &sighting.frame);
     let thumbnail = thumbnail(shown);
@@ -444,11 +450,11 @@ pub fn settle(
     if let Err(error) = ctx.store.save_event_insight(&insight) {
         tracing::debug!("event insight failed: {error}");
     }
-    let sent = ctx.alerts.motion(&MotionEventData {
+    let mut alert = MotionEventData {
         camera_id: camera_id.to_string(),
         label: labelled.as_ref().map(|(label, _, _)| label.clone()),
         confidence: labelled.as_ref().map(|(_, _, confidence)| *confidence),
-        description: labelled.map(|(_, description, _)| description),
+        description: labelled.as_ref().map(|(_, description, _)| description.clone()),
         event_id: Some(event_id),
         image_path: thumbnail,
         image: picture,
@@ -457,9 +463,41 @@ pub fn settle(
         people: recognised.as_ref().map(|who| who.names.clone()).unwrap_or_default(),
         stranger: recognised.as_ref().is_some_and(|who| who.stranger),
         ..MotionEventData::default()
-    });
+    };
+    let sent = ctx.alerts.motion(&alert);
     if sent {
         let _ = ctx.store.set_event_notified(event_id, tailcam_store::now());
+    }
+
+    // What: a sentence from the vision model about a few seconds of the
+    // event. It comes after the alert, which must not wait for a model
+    // that answers in seconds.
+    if !config.describe || verdict.confirmed != Some(true) {
+        return;
+    }
+    let Some(sighting) = &verdict.best else { return };
+    let mut frames = vec![sighting.frame.clone()];
+    for _ in 1..STORY_FRAMES {
+        std::thread::sleep(STORY_GAP);
+        match consumer.as_mut().and_then(|frames| frames.next_frame(STORY_GAP)) {
+            Some(frame) => frames.push(frame),
+            None => break,
+        }
+    }
+    let pictures: Vec<_> = frames.iter().filter_map(|frame| analysis_pixels(frame)).collect();
+    let Some(activity) = ctx.ai.describer.describe(&pictures) else { return };
+    let _ = ctx.store.set_event_activity(event_id, &activity);
+    if let Some((label, _, confidence)) = &labelled {
+        // 1.x's description becomes the sentence, headed by who it is.
+        let told = match alert.people.as_slice() {
+            [] => activity.clone(),
+            names => format!("{} — {activity}", names.join(" & ")),
+        };
+        let _ = ctx.store.set_event_analysis(event_id, label, Some(&told), Some(*confidence));
+    }
+    if sent && config.follow_up {
+        alert.activity = Some(activity);
+        ctx.alerts.follow_up(&alert);
     }
 }
 

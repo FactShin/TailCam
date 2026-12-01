@@ -148,6 +148,12 @@ impl Alerts {
         alerted
     }
 
+    /// More about an event that was already alerted: what is happening in
+    /// it. Only the notification channels hear of it.
+    pub fn follow_up(&self, event: &MotionEventData) -> bool {
+        self.notifications.notify_follow_up(event)
+    }
+
     /// A camera changed between online, degraded and offline.
     pub fn camera_status(&self, camera_id: &str, old: &str, new: &str) {
         // The camera's id stands in for its name, as in 1.x.

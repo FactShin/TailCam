@@ -199,7 +199,7 @@ said, with the time each took, so a setup can be proven without waiting for some
 ## Smart alerts
 
 `GET /api/v2/watch`, `PATCH /api/v2/watch`, `GET /api/v2/events`, `GET /api/v2/events/insights`,
-`GET /api/v2/events/{id}/evidence`.
+`GET /api/v2/events/{id}/evidence`, `POST /api/v2/events/{id}/describe`.
 
 1.x labels a motion event from its first frame, which is usually the worst one: whatever moved is
 only half in view. With smart alerts on, the local model is shown up to eight frames, one after
@@ -290,6 +290,31 @@ cooldown.
 A dashboard showing a whole fleet lists events with `/api/events` as before and asks each node for
 the insights of the events it owns: `GET /api/v2/events/insights?ids=41,42` answers
 `{"41": {...}}`, leaving out events that have none.
+
+## What is happening
+
+With `describe` on, a confirmed event is also put into words. A label says a person is there; this
+asks the vision model what they are doing. One frame cannot show movement, so four frames, taken
+about a second apart, are tiled into one picture in reading order, which any vision model can be
+shown, and the model is asked for one sentence: "walking down the hallway towards the door",
+"looking through a drawer".
+
+- The model is the one the node is already set up with (`/api/v2/ai`): Ollama, or the
+  OpenAI-compatible endpoint when that is the provider. An analyzer from a Python plugin answers only
+  its own question and cannot be asked this one.
+- The alert does not wait for it. It goes out as soon as the event is confirmed; the sentence
+  arrives when the model answers and, with `follow_up` on, is sent as a second message under the same
+  heading, without the picture and not held back by the cooldown.
+- The sentence is the event's `insight.activity`, and becomes the `description` 1.x reads, headed by
+  whoever was recognised: `Ada — walking down the hallway towards the door`.
+- The model is told not to say who anyone is. Names come only from faces enrolled on the node.
+
+`POST /api/v2/events/{id}/describe` asks again, from the event's evidence picture: the way to try
+a different model on something that really happened. 409 when the node holds no picture for the
+event or has no vision model, 502 when the model gives no usable answer.
+
+How good the sentence is depends on the model. Small ones say "a person is standing in a room";
+larger ones are specific. It is a description, not a fact, and is shown as one.
 
 ## People
 

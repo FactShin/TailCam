@@ -62,6 +62,7 @@ pub fn table() -> Router {
     r.patch("/api/v2/watch", sync(v2_watch::update));
     r.get("/api/v2/events/insights", sync(v2_watch::insights));
     r.get("/api/v2/events/{event_id}/evidence", asynch(media::event_evidence));
+    r.post("/api/v2/events/{event_id}/describe", sync(v2_watch::describe));
     r.get("/api/v2/events", sync(v2_watch::events));
     r.get(
         "/api/v2/nodes/{node_key}/cameras/{camera_id:path}/capabilities",

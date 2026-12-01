@@ -9,6 +9,7 @@ pub mod addon;
 pub mod analyzer;
 pub mod annotations;
 pub mod darknet;
+pub mod describe;
 pub mod detector;
 pub mod engine;
 pub mod faces;

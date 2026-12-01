@@ -13,6 +13,7 @@ The node here has no detector, so the stand-in vision model is what looks.
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 from collections.abc import Callable, Iterator
@@ -479,3 +480,86 @@ def test_evidence_lands_on_the_node_the_storage_policy_names(
     assert mjpeg.jpeg_size(relayed.content) == (1280, 720)
     assert len(relayed.content) == whole["size_bytes"]
     assert len(wait_for(lambda: sink.to("/hook"), timeout=20, what="the webhook")) == 1
+
+
+ACTIVITY = json.dumps({"activity": "Walking down the hallway towards the door.", "confidence": 0.8})
+
+
+def person_then_story(body: dict[str, Any]) -> str:
+    """The stand-in model: a label when asked for one, a sentence when asked for that."""
+    return ACTIVITY if '"activity"' in body["prompt"] else PERSON
+
+
+def test_the_vision_model_says_what_is_happening(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    model.answers = person_then_story
+    node = watching(make_node, model, sink, describe=True)
+    camera = node.camera_id()
+    event = one_motion_event(node, camera)
+    told = wait_for(
+        lambda: next(
+            (e for e in events(node) if e["id"] == event["id"] and e["insight"]["activity"]), None
+        ),
+        timeout=30,
+        what="the sentence",
+    )
+    # Tidied: one line, no full stop. It becomes the description 1.x reads.
+    assert told["insight"]["activity"] == "Walking down the hallway towards the door"
+    assert told["description"] == "Walking down the hallway towards the door"
+    assert told["label"] == "person" and told["confidence"] == 0.92
+
+    # The alert went out before the model was asked; the sentence follows it.
+    hooks = wait_for(
+        lambda: (lambda sent: sent if len(sent) == 2 else None)(sink.to("/hook")),
+        timeout=20,
+        what="the alert and its follow-up",
+    )
+    first, second = (json.loads(hook["body"]) for hook in hooks)
+    assert first["body"] == "person (92%)" and "follow_up" not in first
+    assert second["title"] == first["title"] == f"Person · {camera}"
+    assert second["body"] == second["activity"] == "Walking down the hallway towards the door"
+    assert second["follow_up"] is True and second["event_id"] == event["id"]
+    # The picture went with the first alert only.
+    assert len(sink.to("/discord")) == 2
+    assert b"\xff\xd8" in sink.to("/discord")[0]["body"]
+    assert b"\xff\xd8" not in sink.to("/discord")[1]["body"]
+
+    # What the model was shown: four frames as one picture, and a question
+    # that forbids saying who anyone is.
+    asked = next(body for body in model.asked if '"activity"' in body["prompt"])
+    assert "4 frames" in asked["prompt"] and "Do not say who the person is" in asked["prompt"]
+    (sheet,) = asked["images"]
+    assert mjpeg.jpeg_size(base64.b64decode(sheet)) == (2 * 640 + 6, 2 * 360 + 6)
+
+    # Asked again, from the event's picture, with whatever the model says now.
+    model.answers = lambda body: json.dumps({"activity": "looking through a drawer"})
+    again = node.client.post(f"/api/v2/events/{event['id']}/describe", expect=200).json()
+    assert again == {
+        "activity": "looking through a drawer",
+        "description": "looking through a drawer",
+    }
+    assert events(node)[0]["insight"]["activity"] == "looking through a drawer"
+    single = model.asked[-1]
+    assert single["prompt"].startswith("This picture is a frame from a security camera.")
+    # A model that does not answer the question is said to have failed.
+    model.answers = lambda body: "the weather is nice"
+    node.client.post(f"/api/v2/events/{event['id']}/describe", expect=502)
+    node.client.post("/api/v2/events/999999/describe", expect=404)
+
+
+def test_the_sentence_is_kept_without_a_second_alert_when_follow_up_is_off(
+    make_node: Callable[..., Node], model: Model, sink: Sink
+) -> None:
+    model.answers = person_then_story
+    node = watching(make_node, model, sink, describe=True, follow_up=False)
+    event = one_motion_event(node, node.camera_id())
+    wait_for(
+        lambda: next(
+            (e for e in events(node) if e["id"] == event["id"] and e["insight"]["activity"]), None
+        ),
+        timeout=30,
+        what="the sentence",
+    )
+    time.sleep(1)
+    assert len(sink.to("/hook")) == 1
