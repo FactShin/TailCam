@@ -913,7 +913,10 @@ fn boundary() -> String {
 /// (`ETag`, `Last-Modified`), `Accept-Ranges`, and `Range` requests with one
 /// range (206), several (206 `multipart/byteranges`), none satisfiable (416)
 /// or malformed (400). `If-Range` with a stale validator gets the whole file.
-async fn file_response(
+///
+/// Every file the server sends goes through here, stored artifact or plain
+/// media file (`crate::files::serve`).
+pub(crate) async fn file_response(
     path: PathBuf,
     media_type: &str,
     mut headers: Vec<(HeaderName, HeaderValue)>,

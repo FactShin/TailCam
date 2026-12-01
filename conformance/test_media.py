@@ -109,6 +109,26 @@ def test_media_files_support_range_requests(node: Node, recording: dict) -> None
     beyond = node.client.get(url, headers={"Range": f"bytes={size + 10}-"}, expect=416)
     assert beyond.headers["content-range"] == f"bytes */{size}"
 
+    # Several ranges come back as one multipart body, each part labelled.
+    several = node.client.get(url, headers={"Range": "bytes=2-3,6-9"}, expect=206)
+    assert several.headers["content-type"].startswith("multipart/byteranges; boundary=")
+    boundary = several.headers["content-type"].split("boundary=", 1)[1].encode()
+    parts = several.content.split(b"--" + boundary)
+    assert f"Content-Range: bytes 2-3/{size}".encode() in parts[1]
+    assert parts[1].endswith(b"\r\n\r\n" + whole[2:4] + b"\r\n")
+    assert f"Content-Range: bytes 6-9/{size}".encode() in parts[2]
+    assert parts[2].endswith(b"\r\n\r\n" + whole[6:10] + b"\r\n")
+    assert parts[3] == b"--"
+    # Only bytes can be asked for.
+    other_unit = node.client.get(url, headers={"Range": "items=0-1"}, expect=400)
+    assert other_unit.text == "Only support bytes range"
+    # A range is only honoured for the copy the client already has part of.
+    current = node.client.get(url, expect=200).headers["etag"]
+    same = node.client.get(url, headers={"Range": "bytes=0-9", "If-Range": current}, expect=206)
+    assert same.content == whole[:10]
+    stale = node.client.get(url, headers={"Range": "bytes=0-9", "If-Range": '"stale"'}, expect=200)
+    assert stale.content == whole
+
 
 @pytest.mark.ffmpeg
 def test_gallery_lists_newest_first_and_filters(node: Node, camera: str, recording: dict) -> None:
