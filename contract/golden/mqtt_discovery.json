@@ -1,0 +1,121 @@
+{
+  "inputs": {
+    "node_id": "tailcam",
+    "host": "garage-pi.tailnet.ts.net",
+    "discovery_prefix": "homeassistant",
+    "cameras": [
+      {
+        "id": "/dev/video0",
+        "name": "Front Door",
+        "slug": "dev_video0"
+      },
+      {
+        "id": "synthetic-0",
+        "name": "Synthetic Camera",
+        "slug": "synthetic_0"
+      }
+    ],
+    "client_id": "tailcam-tailcam",
+    "availability_topic": "tailcam/availability"
+  },
+  "messages": [
+    {
+      "topic": "homeassistant/binary_sensor/tailcam/dev_video0_motion/config",
+      "payload": {
+        "name": "Front Door Motion",
+        "unique_id": "tailcam_dev_video0_motion",
+        "object_id": "tailcam_dev_video0_motion",
+        "state_topic": "tailcam/dev_video0/motion",
+        "device_class": "motion",
+        "payload_on": "ON",
+        "payload_off": "OFF",
+        "json_attributes_topic": "tailcam/dev_video0/motion/attrs",
+        "device": {
+          "identifiers": [
+            "tailcam"
+          ],
+          "name": "TailCam (garage-pi.tailnet.ts.net)",
+          "manufacturer": "TailCam",
+          "model": "TailCam node",
+          "sw_version": "{VERSION}"
+        },
+        "availability_topic": "tailcam/availability",
+        "payload_available": "online",
+        "payload_not_available": "offline"
+      }
+    },
+    {
+      "topic": "homeassistant/binary_sensor/tailcam/dev_video0_status/config",
+      "payload": {
+        "name": "Front Door Online",
+        "unique_id": "tailcam_dev_video0_status",
+        "object_id": "tailcam_dev_video0_status",
+        "state_topic": "tailcam/dev_video0/status",
+        "device_class": "connectivity",
+        "payload_on": "ON",
+        "payload_off": "OFF",
+        "device": {
+          "identifiers": [
+            "tailcam"
+          ],
+          "name": "TailCam (garage-pi.tailnet.ts.net)",
+          "manufacturer": "TailCam",
+          "model": "TailCam node",
+          "sw_version": "{VERSION}"
+        },
+        "availability_topic": "tailcam/availability",
+        "payload_available": "online",
+        "payload_not_available": "offline"
+      }
+    },
+    {
+      "topic": "homeassistant/binary_sensor/tailcam/synthetic_0_motion/config",
+      "payload": {
+        "name": "Synthetic Camera Motion",
+        "unique_id": "tailcam_synthetic_0_motion",
+        "object_id": "tailcam_synthetic_0_motion",
+        "state_topic": "tailcam/synthetic_0/motion",
+        "device_class": "motion",
+        "payload_on": "ON",
+        "payload_off": "OFF",
+        "json_attributes_topic": "tailcam/synthetic_0/motion/attrs",
+        "device": {
+          "identifiers": [
+            "tailcam"
+          ],
+          "name": "TailCam (garage-pi.tailnet.ts.net)",
+          "manufacturer": "TailCam",
+          "model": "TailCam node",
+          "sw_version": "{VERSION}"
+        },
+        "availability_topic": "tailcam/availability",
+        "payload_available": "online",
+        "payload_not_available": "offline"
+      }
+    },
+    {
+      "topic": "homeassistant/binary_sensor/tailcam/synthetic_0_status/config",
+      "payload": {
+        "name": "Synthetic Camera Online",
+        "unique_id": "tailcam_synthetic_0_status",
+        "object_id": "tailcam_synthetic_0_status",
+        "state_topic": "tailcam/synthetic_0/status",
+        "device_class": "connectivity",
+        "payload_on": "ON",
+        "payload_off": "OFF",
+        "device": {
+          "identifiers": [
+            "tailcam"
+          ],
+          "name": "TailCam (garage-pi.tailnet.ts.net)",
+          "manufacturer": "TailCam",
+          "model": "TailCam node",
+          "sw_version": "{VERSION}"
+        },
+        "availability_topic": "tailcam/availability",
+        "payload_available": "online",
+        "payload_not_available": "offline"
+      }
+    }
+  ]
+}

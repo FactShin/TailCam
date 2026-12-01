@@ -1,0 +1,340 @@
+{
+ "label_config_xml": "<View>\n  <Image name=\"image\" value=\"$image\" zoom=\"true\"/>\n  <RectangleLabels name=\"label\" toName=\"image\">\n    <Label value=\"person\"/>\n    <Label value=\"a&amp;b &lt;c&gt; &quot;d&quot;\"/>\n    <Label value=\"café\"/>\n  </RectangleLabels>\n</View>",
+ "label_config_xml_empty": "<View>\n  <Image name=\"image\" value=\"$image\" zoom=\"true\"/>\n  <RectangleLabels name=\"label\" toName=\"image\">\n\n  </RectangleLabels>\n</View>",
+ "task": {
+  "data": {
+   "image": "data:image/jpeg;base64,AAAA",
+   "meta": {
+    "tailcam_image_path": "/data/frames/al_cam_1.jpg",
+    "camera_id": "/dev/video0",
+    "source_video": "",
+    "timestamp": 1790000000.25,
+    "frame_number": 0,
+    "labeling_model": "builtin"
+   }
+  },
+  "predictions": [
+   {
+    "model_version": "builtin",
+    "score": 0.42,
+    "result": [
+     {
+      "id": "pred-0",
+      "type": "rectanglelabels",
+      "from_name": "label",
+      "to_name": "image",
+      "original_width": 100,
+      "original_height": 100,
+      "value": {
+       "x": 37.5,
+       "y": 25.0,
+       "width": 25.0,
+       "height": 50.0,
+       "rotation": 0,
+       "rectanglelabels": [
+        "person"
+       ]
+      },
+      "score": 0.91
+     },
+     {
+      "id": "pred-1",
+      "type": "rectanglelabels",
+      "from_name": "label",
+      "to_name": "image",
+      "original_width": 100,
+      "original_height": 100,
+      "value": {
+       "x": 0.0,
+       "y": 80.0,
+       "width": 40.0,
+       "height": 20.0,
+       "rotation": 0,
+       "rectanglelabels": [
+        "dog \"rex\" <1>"
+       ]
+      },
+      "score": 0.42
+     },
+     {
+      "id": "pred-2",
+      "type": "rectanglelabels",
+      "from_name": "label",
+      "to_name": "image",
+      "original_width": 100,
+      "original_height": 100,
+      "value": {
+       "x": 26.190476190476186,
+       "y": 60.49382721666666,
+       "width": 14.285714285714285,
+       "height": 12.3456789,
+       "rotation": 0,
+       "rectanglelabels": [
+        "café"
+       ]
+      },
+      "score": null
+     }
+    ]
+   }
+  ]
+ },
+ "task_text": "{\"data\": {\"image\": \"data:image/jpeg;base64,AAAA\", \"meta\": {\"tailcam_image_path\": \"/data/frames/al_cam_1.jpg\", \"camera_id\": \"/dev/video0\", \"source_video\": \"\", \"timestamp\": 1790000000.25, \"frame_number\": 0, \"labeling_model\": \"builtin\"}}, \"predictions\": [{\"model_version\": \"builtin\", \"score\": 0.42, \"result\": [{\"id\": \"pred-0\", \"type\": \"rectanglelabels\", \"from_name\": \"label\", \"to_name\": \"image\", \"original_width\": 100, \"original_height\": 100, \"value\": {\"x\": 37.5, \"y\": 25.0, \"width\": 25.0, \"height\": 50.0, \"rotation\": 0, \"rectanglelabels\": [\"person\"]}, \"score\": 0.91}, {\"id\": \"pred-1\", \"type\": \"rectanglelabels\", \"from_name\": \"label\", \"to_name\": \"image\", \"original_width\": 100, \"original_height\": 100, \"value\": {\"x\": 0.0, \"y\": 80.0, \"width\": 40.0, \"height\": 20.0, \"rotation\": 0, \"rectanglelabels\": [\"dog \\\"rex\\\" <1>\"]}, \"score\": 0.42}, {\"id\": \"pred-2\", \"type\": \"rectanglelabels\", \"from_name\": \"label\", \"to_name\": \"image\", \"original_width\": 100, \"original_height\": 100, \"value\": {\"x\": 26.190476190476186, \"y\": 60.49382721666666, \"width\": 14.285714285714285, \"height\": 12.3456789, \"rotation\": 0, \"rectanglelabels\": [\"caf\\u00e9\"]}, \"score\": null}]}]}",
+ "task_without_boxes": {
+  "data": {
+   "image": "x",
+   "meta": {
+    "tailcam_image_path": "tailcam-sample:7",
+    "camera_id": "/dev/video0",
+    "source_video": "",
+    "timestamp": 1790000000.25,
+    "frame_number": 0,
+    "labeling_model": "builtin"
+   }
+  }
+ },
+ "ls_result": [
+  {
+   "type": "rectanglelabels",
+   "value": {
+    "x": 10,
+    "y": 20.5,
+    "width": 30,
+    "height": 40,
+    "rectanglelabels": [
+     "cat"
+    ]
+   }
+  },
+  {
+   "type": "rectanglelabels",
+   "value": {
+    "x": 90,
+    "y": 95,
+    "width": 150,
+    "height": 20,
+    "rectanglelabels": [
+     "dog",
+     "x"
+    ]
+   }
+  },
+  {
+   "type": "choices",
+   "value": {
+    "choices": [
+     "blurry"
+    ]
+   }
+  },
+  {
+   "type": "rectanglelabels",
+   "value": {
+    "x": 1,
+    "y": 1,
+    "width": 0,
+    "height": 5,
+    "rectanglelabels": [
+     "flat"
+    ]
+   }
+  },
+  {
+   "type": "rectanglelabels",
+   "value": {
+    "x": 1,
+    "y": 1,
+    "width": 5,
+    "height": 5,
+    "rectanglelabels": []
+   }
+  },
+  {
+   "type": "rectanglelabels",
+   "value": null
+  },
+  {
+   "type": "rectanglelabels"
+  },
+  {
+   "type": "rectanglelabels",
+   "value": {
+    "width": "12.5",
+    "height": " 50 ",
+    "rectanglelabels": [
+     "text"
+    ]
+   }
+  }
+ ],
+ "ls_boxes": [
+  {
+   "label": "cat",
+   "box": [
+    0.25,
+    0.405,
+    0.3,
+    0.4
+   ]
+  },
+  {
+   "label": "dog",
+   "box": [
+    1.0,
+    1.0,
+    1.0,
+    0.2
+   ]
+  },
+  {
+   "label": "text",
+   "box": [
+    0.0625,
+    0.25,
+    0.125,
+    0.5
+   ]
+  }
+ ],
+ "yolo_lines": [
+  "1 0.500000 0.500000 0.250000 0.500000",
+  "0 0.333333 0.666667 0.142857 0.123457"
+ ],
+ "florence_od": "person<loc_374><loc_249><loc_624><loc_749>dog \"rex\" <1><loc_0><loc_799><loc_299><loc_999>café<loc_261><loc_604><loc_404><loc_727>",
+ "qwen_json": "[{\"bbox_2d\": [480, 180, 800, 540], \"label\": \"person\"}, {\"bbox_2d\": [0, 576, 384, 720], \"label\": \"dog \\\"rex\\\" <1>\"}, {\"bbox_2d\": [335, 435, 518, 524], \"label\": \"caf\\u00e9\"}]",
+ "florence_answer": {
+  "bboxes": [
+   [
+    64,
+    48,
+    320,
+    240
+   ],
+   [
+    10,
+    10,
+    10,
+    50
+   ],
+   [
+    0,
+    0,
+    640,
+    480
+   ],
+   [
+    "a",
+    1,
+    2,
+    3
+   ],
+   [
+    1,
+    2,
+    3
+   ]
+  ],
+  "labels": [
+   "cup",
+   "flat",
+   "everything",
+   "unreadable",
+   "short"
+  ]
+ },
+ "florence_found": [
+  [
+   "cup",
+   0.75,
+   0.3,
+   0.3,
+   0.4,
+   0.4
+  ],
+  [
+   "everything",
+   0.75,
+   0.5,
+   0.5,
+   1.0,
+   1.0
+  ]
+ ],
+ "qwen_cases": [
+  {
+   "answer": "[{\"bbox_2d\": [64, 48, 320, 240], \"label\": \"cup\"}]",
+   "found": [
+    [
+     "cup",
+     0.7,
+     0.3,
+     0.3,
+     0.4,
+     0.4
+    ]
+   ]
+  },
+  {
+   "answer": "Here you go:\n```json\n[{\"bbox_2d\": [0, 0, 700, 500], \"label\": \" wide \"},\n {\"bbox\": [10, 10, 20, 20], \"label\": \"alt\"}]\n```\nDone.",
+   "found": [
+    [
+     "wide",
+     0.7,
+     0.546875,
+     0.5208333333333334,
+     1.0,
+     1.0
+    ],
+    [
+     "alt",
+     0.7,
+     0.0234375,
+     0.03125,
+     0.015625,
+     0.020833333333333332
+    ]
+   ]
+  },
+  {
+   "answer": "[]",
+   "found": []
+  },
+  {
+   "answer": "nothing to see",
+   "found": []
+  },
+  {
+   "answer": "[not json]",
+   "found": []
+  },
+  {
+   "answer": "{\"bbox_2d\": [1, 2, 3, 4], \"label\": \"no list\"}",
+   "found": []
+  },
+  {
+   "answer": "[{\"bbox_2d\": [1, 2, 3], \"label\": \"three\"}, {\"bbox_2d\": [5, 5, 5, 9], \"label\": \"flat\"}, {\"bbox_2d\": [1, 2, 3, 4], \"label\": \"  \"}, {\"bbox_2d\": [1, 2, 3, 4]}, 7, {\"bbox_2d\": [], \"bbox\": [100, 100, 300, 200], \"label\": 5}, {\"bbox_2d\": [\"1\", \"2\", \"33\", \"44\"], \"label\": \"text\"}]",
+   "found": [
+    [
+     "5",
+     0.7,
+     0.3125,
+     0.3125,
+     0.3125,
+     0.20833333333333334
+    ],
+    [
+     "text",
+     0.7,
+     0.0265625,
+     0.04791666666666667,
+     0.05,
+     0.0875
+    ]
+   ]
+  },
+  {
+   "answer": "] backwards [",
+   "found": []
+  }
+ ]
+}

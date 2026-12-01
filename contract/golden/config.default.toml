@@ -1,0 +1,170 @@
+config_version = 3
+
+[node]
+name = ""
+roles = [
+    "capture",
+    "storage",
+    "analysis",
+    "training",
+]
+
+[server]
+host = "127.0.0.1"
+port = 8088
+
+[stream]
+default_fps = 15
+jpeg_quality = 80
+max_width = 1280
+
+[motion]
+enabled = false
+sensitivity = 50
+min_area = 800
+sample_fps = 5
+cooldown_seconds = 5.0
+auto_record = true
+record_tail_seconds = 5.0
+
+[retention]
+enabled = false
+max_gb = 10.0
+max_age_days = 30
+
+[storage]
+media_dir = ""
+node = ""
+unified_enabled = false
+
+[storage.policy]
+
+[tailscale]
+auto_serve = true
+serve_port = 8443
+
+[peers]
+auto_discover = true
+static = []
+
+[cameras]
+hidden = []
+
+[detection]
+enabled = true
+engine = "auto"
+model = ""
+confidence = 0.45
+classes = []
+overlay_default = true
+node = ""
+
+[ai]
+enabled = false
+provider = "ollama"
+base_url = "http://localhost:11434"
+model = "moondream"
+timeout = 20.0
+prompt = "You are a security camera analyst. Look at this single frame and respond ONLY with JSON: {\"label\": one of [person, animal, vehicle, package, plant, nothing], \"confidence\": a number 0-1, \"description\": a short phrase}. No other text."
+
+[timelapse]
+default_interval_seconds = 2.0
+default_output_fps = 30
+jpeg_quality = 90
+max_frames = 0
+auto_smooth = false
+smooth_target_fps = 60
+smooth_interpolate = true
+smooth_deflicker = true
+smooth_quality = "high"
+smooth_engine = "ffmpeg"
+rife_path = ""
+rife_model = "rife-v4.6"
+analysis_enabled = false
+analysis_cadence_seconds = 60.0
+
+[training]
+engine = "ultralytics"
+collect_enabled = false
+collect_interval_seconds = 30.0
+auto_label = true
+active_dataset_id = 0
+classes = [
+    "person",
+    "animal",
+    "vehicle",
+    "package",
+    "nothing",
+]
+base_model = "yolo11n-cls.pt"
+epochs = 30
+image_size = 224
+active_model_id = 0
+detect_base_model = "yolo11n.pt"
+detect_image_size = 640
+detect_conf = 0.35
+
+[active_learning]
+label_studio_url = "http://localhost:8080"
+label_studio_token = ""
+project_id = 0
+project_name = "TailCam Active Learning"
+labeling_model = "builtin"
+finetune_model = "yolo"
+source = "cameras"
+interval_seconds = 10.0
+confidence_threshold = 0.6
+review_empty_frames = false
+dataset_id = 0
+max_review_per_session = 200
+
+[plugins]
+disabled = []
+load_dropins = true
+registry_url = "https://raw.githubusercontent.com/FactShin/TailCam/main/marketplace/index.json"
+
+[plugins.settings]
+
+[notifications]
+enabled = false
+discord_webhook = ""
+telegram_token = ""
+telegram_chat_id = ""
+webhook_url = ""
+notify_motion = true
+notify_camera_offline = true
+notify_training = true
+min_confidence = 0.0
+labels = []
+cooldown_seconds = 60.0
+
+[homekit]
+enabled = false
+bridge_name = "TailCam"
+pin = ""
+port = 51826
+cameras = []
+ffmpeg = "ffmpeg"
+
+[homeassistant]
+enabled = false
+mqtt_host = ""
+mqtt_port = 1883
+mqtt_username = ""
+mqtt_password = ""
+mqtt_tls = false
+discovery_prefix = "homeassistant"
+node_id = "tailcam"
+publish_motion = true
+publish_status = true
+motion_reset_seconds = 20.0
+
+[mcp]
+enabled = true
+http_enabled = false
+instructions_profile = "personal"
+max_events = 100
+max_media = 100
+allow_image_content = true
+require_confirm_for_writes = true
+require_confirm_for_fleet_writes = true

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { useCameras, useDeleteCamera, useDetectionInfo, useHosts, usePatchCamera, useRecording, useRestartCamera, useSnapshot } from "../api/hooks";
+import { nodeKey, useCameraDocument } from "../api/v2";
+import { CameraSettingsV2 } from "../components/CameraSettingsV2";
 import { LiveViewer } from "../components/LiveViewer";
 import { useToast } from "../components/toast";
 import { Button, ConfirmDialog, ControlSlider, ScopeBadge, Segmented, Spinner, Toggle } from "../components/ui";
@@ -350,6 +352,10 @@ function ControlsPanel({
     { value: "1920x1080", label: "1080p" },
   ];
   const resVal = `${cam.width}x${cam.height}`;
+  // The 2.0 settings document, when the camera's node has one. With it, the
+  // capture, picture, motion and detection controls below are the camera's
+  // real ones; without it (a node still on 1.x) the older controls show.
+  const doc = useCameraDocument(nodeKey(cam.proxy_prefix), cam.id).data ?? null;
   const [name, setName] = useState(cam.name);
   const [img, setImg] = useState({
     brightness: (cam.properties.brightness as number) ?? 50,
@@ -409,10 +415,12 @@ function ControlsPanel({
         </header>
         <p className="ctl-note">Saved on the camera's device — one setting for <strong>everyone</strong>, on every screen.</p>
 
-        <div className="ctl-row">
-          <span className="ctl-row-label"><IconResolution size={14} /> Resolution</span>
-          <Segmented ariaLabel="Resolution" value={resVal} options={RES} onChange={(v) => setRes(v as string)} />
-        </div>
+        {!doc && (
+          <div className="ctl-row">
+            <span className="ctl-row-label"><IconResolution size={14} /> Resolution</span>
+            <Segmented ariaLabel="Resolution" value={resVal} options={RES} onChange={(v) => setRes(v as string)} />
+          </div>
+        )}
         {legacyNodeVersion ? (
           <p className="ctl-note">
             This node runs TailCam {legacyNodeVersion}; update it to manage stream settings here.
@@ -459,23 +467,27 @@ function ControlsPanel({
             <IconFlipV size={16} /> Flip V
           </button>
         </div>
-        <ControlSlider label="Brightness" icon={<IconSun size={14} />} value={img.brightness} min={0} max={100}
-          onChange={(v) => setImg((s) => ({ ...s, brightness: v }))} onCommit={() => onPatch({ properties: { brightness: img.brightness } }, "Brightness updated")} />
-        <ControlSlider label="Contrast" icon={<IconContrast size={14} />} value={img.contrast} min={0} max={100}
-          onChange={(v) => setImg((s) => ({ ...s, contrast: v }))} onCommit={() => onPatch({ properties: { contrast: img.contrast } }, "Contrast updated")} />
-        <div className="ctl-row">
-          <span className="ctl-row-label"><IconMotion size={14} /> Motion detection</span>
-          <Toggle checked={cam.motion_enabled} label="Motion detection" onChange={(v) => onPatch({ motion_enabled: v }, v ? "Motion detection on" : "Motion detection off")} />
-        </div>
-        <div className="ctl-row">
-          <span className="ctl-row-label"><IconBrain size={14} /> Object detection</span>
-          <Toggle checked={cam.detection_enabled} label="Object detection" onChange={(v) => onPatch({ detection_enabled: v }, v ? "Object detection on for this camera" : "Object detection off for this camera")} />
-        </div>
-        {cam.detection_override !== null && (
-          <div className="ctl-row ctl-row-split">
-            <span className="ctl-note" style={{ margin: 0 }}>Overriding the global object-detection switch (AI Studio).</span>
-            <button className="ctl-reset" onClick={() => onPatch({ clear_detection_override: true }, "Following the global setting")}>Follow global</button>
-          </div>
+        {!doc && (
+          <>
+            <ControlSlider label="Brightness" icon={<IconSun size={14} />} value={img.brightness} min={0} max={100}
+              onChange={(v) => setImg((s) => ({ ...s, brightness: v }))} onCommit={() => onPatch({ properties: { brightness: img.brightness } }, "Brightness updated")} />
+            <ControlSlider label="Contrast" icon={<IconContrast size={14} />} value={img.contrast} min={0} max={100}
+              onChange={(v) => setImg((s) => ({ ...s, contrast: v }))} onCommit={() => onPatch({ properties: { contrast: img.contrast } }, "Contrast updated")} />
+            <div className="ctl-row">
+              <span className="ctl-row-label"><IconMotion size={14} /> Motion detection</span>
+              <Toggle checked={cam.motion_enabled} label="Motion detection" onChange={(v) => onPatch({ motion_enabled: v }, v ? "Motion detection on" : "Motion detection off")} />
+            </div>
+            <div className="ctl-row">
+              <span className="ctl-row-label"><IconBrain size={14} /> Object detection</span>
+              <Toggle checked={cam.detection_enabled} label="Object detection" onChange={(v) => onPatch({ detection_enabled: v }, v ? "Object detection on for this camera" : "Object detection off for this camera")} />
+            </div>
+            {cam.detection_override !== null && (
+              <div className="ctl-row ctl-row-split">
+                <span className="ctl-note" style={{ margin: 0 }}>Overriding the global object-detection switch (AI Studio).</span>
+                <button className="ctl-reset" onClick={() => onPatch({ clear_detection_override: true }, "Following the global setting")}>Follow global</button>
+              </div>
+            )}
+          </>
         )}
         <div className="ctl-rename">
           <span className="ctl-row-label">Camera name</span>
@@ -486,6 +498,8 @@ function ControlsPanel({
         </div>
         {patching && <div className="ctl-saving mono"><Spinner size={12} /> saving…</div>}
       </section>
+
+      {doc && <CameraSettingsV2 doc={doc} />}
 
       <section className="ctl-sec">
         <header className="ctl-head">

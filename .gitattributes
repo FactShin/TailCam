@@ -1,0 +1,14 @@
+# The marketplace index pins the SHA-256 of each plugin file, and the Rust
+# build compares installed plugins against those hashes. A checkout must not
+# rewrite their line endings, on any platform.
+marketplace/index.json text eol=lf
+marketplace/plugins/*.py text eol=lf
+
+# Files the Rust build embeds and compares byte for byte (a pinned SHA-256,
+# a recorded fixture) or runs as they are. Keep them LF everywhere, so a
+# Windows checkout builds the same binary and passes the same tests.
+rust/crates/tailcam-ai/models/* text eol=lf
+rust/crates/*/fixtures/** text eol=lf
+rust/addon/** text eol=lf
+# Shell scripts must stay LF to run; PowerShell reads either.
+rust/install/*.sh text eol=lf

@@ -1,0 +1,28 @@
+# Conformance files the Rust build is held to in CI, one pytest argument per
+# line. A file is added here when its phase lands (docs/rust-port/PLAN.md);
+# a --deselect line names a test that waits on a later phase, and says which
+# (ids are relative to conformance/, where the suite keeps its pytest.ini).
+conformance/test_boot.py
+conformance/test_security.py
+conformance/test_identity.py
+conformance/test_router.py
+conformance/test_cameras.py
+conformance/test_stream.py
+conformance/test_media.py
+conformance/test_motion.py
+conformance/test_timelapse.py
+conformance/test_fleet.py
+conformance/test_storage.py
+conformance/test_producers.py
+conformance/test_settings.py
+conformance/test_training.py
+conformance/test_roles.py
+conformance/test_compat.py
+conformance/test_v2.py
+conformance/test_watch.py
+conformance/test_people.py
+conformance/test_plugins.py
+conformance/test_upgrade.py
+conformance/test_bridge.py
+conformance/test_cli.py
+conformance/test_mcp.py

@@ -1,0 +1,15 @@
+{
+  "tailcam": "1.10.0",
+  "python": "3.13.18",
+  "packages": {
+    "fastapi": "0.165.0",
+    "starlette": "1.10.0",
+    "pydantic": "2.14.4",
+    "uvicorn": "0.55.0",
+    "typer": "0.29.3",
+    "httpx": "0.29.0",
+    "opencv-python-headless": "4.14.0.94",
+    "numpy": "2.5.5",
+    "pluggy": "1.7.0"
+  }
+}

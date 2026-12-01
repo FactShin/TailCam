@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { Markdown, extractHeadings } from "../components/Markdown";
+import { useNativeServer } from "../api/hooks";
 import {
   DEFAULT_DOC,
   DOC_GROUPS,
   DOC_ORDER,
+  docBody,
   getDoc,
   searchDocs,
 } from "../docs";
@@ -16,9 +18,16 @@ export function Docs() {
   const navigate = useNavigate();
   const doc = getDoc(slug);
   const [query, setQuery] = useState("");
+  // The manual covers both generations of TailCam; show the one in use.
+  const native = useNativeServer();
+  const body = doc ? docBody(doc, native) : "";
+  const shown = (slug: string) => native || !getDoc(slug)?.nativeOnly;
 
-  const results = useMemo(() => searchDocs(query), [query]);
-  const headings = useMemo(() => (doc ? extractHeadings(doc.body) : []), [doc]);
+  const results = useMemo(
+    () => searchDocs(query).filter((hit) => native || !hit.doc.nativeOnly),
+    [query, native],
+  );
+  const headings = useMemo(() => extractHeadings(body), [body]);
 
   // Scroll back to the top whenever the active doc changes.
   useEffect(() => {
@@ -41,9 +50,10 @@ export function Docs() {
     );
   }
 
-  const idx = DOC_ORDER.indexOf(doc.slug);
-  const prev = idx > 0 ? getDoc(DOC_ORDER[idx - 1]) : undefined;
-  const next = idx < DOC_ORDER.length - 1 ? getDoc(DOC_ORDER[idx + 1]) : undefined;
+  const order = DOC_ORDER.filter(shown);
+  const idx = order.indexOf(doc.slug);
+  const prev = idx > 0 ? getDoc(order[idx - 1]) : undefined;
+  const next = idx >= 0 && idx < order.length - 1 ? getDoc(order[idx + 1]) : undefined;
 
   const go = (s: string) => navigate(`/docs/${s}`);
 
@@ -90,7 +100,7 @@ export function Docs() {
               DOC_GROUPS.map((grp) => (
                 <div key={grp.group} className="docs-group">
                   <div className="docs-group-label">{grp.group}</div>
-                  {grp.docs.map((d) => (
+                  {grp.docs.filter((d) => shown(d.slug)).map((d) => (
                     <button
                       key={d.slug}
                       className={`docs-link ${d.slug === doc.slug ? "is-on" : ""}`}
@@ -117,7 +127,19 @@ export function Docs() {
             <p className="screen-sub">{doc.summary}</p>
           </div>
 
-          <Markdown key={doc.slug} source={doc.body} />
+          {native && doc.nativeNote && (
+            <div className="docs-note">
+              This node runs TailCam 2, a native program. Where this page says{" "}
+              <code>pip install &apos;tailcam[something]&apos;</code>, run{" "}
+              <code>tailcam addon install something</code> instead, and where it mentions a
+              Python environment, see{" "}
+              <a href="/docs/python-addon" onClick={(e) => { e.preventDefault(); go("python-addon"); }}>
+                The Python add-on
+              </a>
+              .
+            </div>
+          )}
+          <Markdown key={`${doc.slug}-${native}`} source={body} />
 
           <nav className="docs-pager">
             {prev ? (

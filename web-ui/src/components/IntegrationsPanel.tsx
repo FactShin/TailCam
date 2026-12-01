@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import {
   useIntegrations,
+  useNativeServer,
   useResetHomeKit,
   useUpdateHomeAssistant,
   useUpdateHomeKit,
@@ -20,6 +21,7 @@ function HomeKitCard({ hk }: { hk: HomeKitStatus }) {
   const update = useUpdateHomeKit();
   const reset = useResetHomeKit();
   const toast = useToast();
+  const native = useNativeServer();
 
   const allIds = hk.cameras.map((c) => c.id);
   const [name, setName] = useState(hk.bridge_name);
@@ -77,9 +79,20 @@ function HomeKitCard({ hk }: { hk: HomeKitStatus }) {
 
       {!hk.available && (
         <div className="intg-warn">
-          Install <code>tailcam[homekit]</code> in the same Python environment as this server,
-          then restart TailCam. See <a href="/docs/installation">installation instructions</a> for
-          pipx, virtual environments, and OS installers.
+          {native ? (
+            <>
+              HomeKit runs in TailCam&apos;s optional Python add-on. On this node, run{" "}
+              <code>tailcam addon install homekit</code>. This page notices within a minute; no
+              restart is needed.
+            </>
+          ) : (
+            <>
+              Install <code>tailcam[homekit]</code> in the same Python environment as this
+              server, then restart TailCam. See{" "}
+              <a href="/docs/installation">installation instructions</a> for pipx, virtual
+              environments, and OS installers.
+            </>
+          )}
         </div>
       )}
 

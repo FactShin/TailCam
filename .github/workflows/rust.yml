@@ -1,0 +1,168 @@
+name: rust
+
+# The Rust port (docs/rust-port/PLAN.md). Separate from `tests` for the same
+# reason `conformance` is: a green `tests` run on main publishes to PyPI.
+
+on:
+  push:
+    branches: [main, rust-port]
+  pull_request:
+    paths:
+      - "rust/**"
+      - "contract/**"
+      - "conformance/**"
+      - "src/tailcam/web/spa/**"
+      - "src/tailcam/web/static/**"
+      - ".github/workflows/rust.yml"
+      - "docker/**"
+      - ".dockerignore"
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Line numbers in a backtrace and nothing more. Full debug information
+  # makes the program and every test binary several times larger, and a
+  # hosted runner's disk is small: the Linux job ran out of it.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  check:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      # The runner images ship rustup; no third-party toolchain action needed.
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: rust-v2-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-v2-${{ runner.os }}-
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --workspace --no-fail-fast
+      # The install scripts are run for real, against this build packaged the
+      # way a release is. No service is registered.
+      - name: Build the binary
+        run: cargo build -p tailcam
+      - name: The installer installs this build
+        if: runner.os != 'Windows'
+        run: bash install/ci-check.sh
+      - name: The installer installs this build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./install/ci-check.ps1
+      # The cache is for the dependencies' builds. This workspace's own are
+      # rebuilt on every run and are most of the folder; left in, each new
+      # cache carries every earlier one's along until the disk is full.
+      - name: Leave only the dependencies' builds for the cache
+        if: always()
+        shell: bash
+        run: |
+          rm -rf target/debug/incremental target/debug/examples
+          find target/debug -maxdepth 2 -name '*tailcam*' -prune -exec rm -rf {} +
+
+  container:
+    name: Container (native image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # The same check the 1.x image is held to: a hub with no camera and no
+      # elevated access starts, and a saved role change and the node's
+      # identity survive a restart.
+      - name: Build and start a hub from the native image
+        run: docker compose -f rust/docker-compose.hub.yml up -d --build
+      - name: Verify hub roles, identity and restart preservation
+        run: python .github/scripts/check_hub.py
+      - name: Container logs
+        if: always()
+        run: docker compose -f rust/docker-compose.hub.yml logs --no-color
+      - name: Clean up test containers and volumes
+        if: always()
+        run: docker compose -f rust/docker-compose.hub.yml down -v
+
+  conformance:
+    name: Conformance (Rust binary)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: rust-conformance-v2-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-conformance-v2-${{ runner.os }}-
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: conformance/requirements.txt
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # The suite never imports TailCam: only its own requirements are needed.
+      - run: pip install -r conformance/requirements.txt
+      - name: Build
+        working-directory: rust
+        run: cargo build -p tailcam
+      # The people tests need the face models and photographs of faces, which
+      # do not belong in the repository. Fetched once, checked against pinned
+      # checksums, and kept between runs.
+      - uses: actions/cache@v4
+        with:
+          path: face-fixtures
+          key: face-fixtures-${{ hashFiles('.github/scripts/face_fixtures.sh') }}
+      - name: Face models and test photographs
+        run: bash .github/scripts/face_fixtures.sh face-fixtures
+      - name: Conformance suite passes against the Rust binary
+        env:
+          TAILCAM_BIN: ${{ github.workspace }}/rust/target/debug/tailcam
+          TAILCAM_FACE_MODELS: ${{ github.workspace }}/face-fixtures/models
+          TAILCAM_FACE_PICTURES: ${{ github.workspace }}/face-fixtures/pictures
+        run: grep -v '^#' rust/conformance-gate.txt | xargs python -m pytest
+      # The gate above runs with no Python TailCam installed, which is the
+      # point of it. This step puts the 1.x reference beside the build and
+      # runs the test that needs both: a live node upgraded in place, and
+      # put back.
+      - name: Install the Python reference
+        run: pip install .
+      - name: A live 1.x node is upgraded in place and can go back; its own updater gets it there
+        env:
+          TAILCAM_BIN: ${{ github.workspace }}/rust/target/debug/tailcam
+          TAILCAM_REQUIRE_REFERENCE: "1"
+        run: python -m pytest conformance/test_upgrade.py conformance/test_bridge.py
+      # As in the job above: only the dependencies' builds are worth keeping.
+      - name: Leave only the dependencies' builds for the cache
+        if: always()
+        working-directory: rust
+        run: |
+          rm -rf target/debug/incremental target/debug/examples
+          find target/debug -maxdepth 2 -name '*tailcam*' -prune -exec rm -rf {} +
