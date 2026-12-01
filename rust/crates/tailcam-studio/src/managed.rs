@@ -5,56 +5,37 @@
 //! sample, a thumbnail, an annotation, a dataset export and a trained model
 //! are artifacts the policy places, and work that needs local files (an
 //! export, a training run) happens in a workspace with a fixed byte budget.
-//! Every write is checked against that budget before it touches the disk;
-//! that is bookkeeping, not an operating-system quota.
+//! The workspace and the image helpers are the ones recordings and
+//! timelapses use, in `tailcam_media::storage`. This module adds what only
+//! training needs: copying files into a job, archiving a folder, and
+//! fetching a model's weights.
 
-use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Local, Timelike};
 use serde_json::{Map, Value};
-use tailcam_imaging::{jpeg, ops, RgbImage};
-use tailcam_storage::models::{Admission, Artifact, ContentKind, StoragePolicy};
-use tailcam_storage::{AdmitOptions, ArtifactOptions, StorageService, WorkspaceLease};
+use tailcam_media::storage::{self, StoredImage};
+use tailcam_storage::models::{Artifact, ContentKind, StoragePolicy};
+use tailcam_storage::{StorageService, WorkspaceLease};
 use tailcam_store::{ModelRecord, SampleRecord};
 
 use crate::{Result, StudioError};
 
+pub use tailcam_media::storage::{
+    image_bound, thumbnail_bytes, thumbnail_size, Details, ProducerWorkspace,
+};
+
 /// Whether a storage policy is applied on this node.
 pub fn enabled(service: &StorageService) -> Result<bool> {
-    Ok(service.enabled()?)
-}
-
-/// An upper bound on the JPEG of an image, for admission. The real size is
-/// checked when the bytes arrive.
-pub fn image_bound(width: u32, height: u32) -> i64 {
-    i64::from(width) * i64::from(height) * 3 * 2 + 65536
-}
-
-/// The size of the thumbnail stored beside an image of `width` by `height`:
-/// the same shape, at most `limit` wide, and never larger than the image.
-pub fn thumbnail_size(width: u32, height: u32, limit: u32) -> (u32, u32) {
-    let target = limit.min(width.max(1));
-    let scaled = u64::from(height) * u64::from(target) / u64::from(width.max(1));
-    (target, scaled.max(1) as u32)
-}
-
-/// A JPEG of `image` resized to `size`.
-pub fn thumbnail_bytes(image: &RgbImage, size: (u32, u32), quality: u8) -> Option<Vec<u8>> {
-    let small = ops::resize_exact(image, size.0, size.1).ok()?;
-    jpeg::encode(&small, quality).ok()
+    Ok(storage::enabled(service)?)
 }
 
 /// The file a row may name for an artifact: its path when this node holds
 /// the bytes, nothing when another node does.
 pub fn local_path(service: &StorageService, artifact: &Artifact) -> Result<String> {
-    if artifact.owner_node_id != service.node_id {
-        return Ok(String::new());
-    }
-    Ok(service.resolve(&artifact.artifact_id)?.display().to_string())
+    Ok(storage::local_path(service, artifact)?)
 }
 
 /// Record that the item `legacy_id` of `namespace` is now `artifact`, so the
@@ -66,12 +47,12 @@ pub fn alias(
     variant: &str,
     artifact: &Artifact,
 ) -> Result<()> {
-    Ok(service.catalog.alias(namespace, &legacy_id.to_string(), variant, &artifact.artifact_id)?)
+    Ok(storage::alias(service, namespace, legacy_id, variant, artifact)?)
 }
 
-/// Store an image of `size` pixels and its thumbnail, both already encoded.
-/// Both are admitted before either is written, so a refusal leaves nothing
-/// half-stored.
+/// Store a training sample of `size` pixels and its thumbnail, both already
+/// encoded. Both are admitted before either is written, so a refusal leaves
+/// nothing half-stored.
 pub fn store_image(
     service: &StorageService,
     size: (u32, u32),
@@ -81,117 +62,15 @@ pub fn store_image(
     metadata: &Map<String, Value>,
     policy: Option<&StoragePolicy>,
 ) -> Result<(Artifact, Artifact)> {
-    let snapshot;
-    let policy = match policy {
-        Some(policy) => policy,
-        None => {
-            snapshot = service.get_policy()?;
-            &snapshot
-        }
+    let image = StoredImage {
+        kind: ContentKind::TrainingSample,
+        size,
+        jpeg: jpeg_bytes,
+        thumbnail: thumb_bytes,
+        camera_id,
+        metadata,
     };
-    let admit = |kind| {
-        service.admit(
-            kind,
-            &AdmitOptions {
-                camera_id,
-                expected_bytes: image_bound(size.0, size.1),
-                policy_snapshot: Some(policy),
-                ..AdmitOptions::default()
-            },
-        )
-    };
-    let plan = admit(ContentKind::TrainingSample)?;
-    let thumb_plan = admit(ContentKind::Thumbnail)?;
-    let options = |parent_id: Option<String>| ArtifactOptions {
-        camera_id: camera_id.to_string(),
-        metadata: metadata.clone(),
-        parent_id,
-        mime_type: "image/jpeg".to_string(),
-        ..ArtifactOptions::default()
-    };
-    let artifact =
-        service.put_bytes(ContentKind::TrainingSample, jpeg_bytes, Some(&plan), &options(None))?;
-    let thumb = service.put_bytes(
-        ContentKind::Thumbnail,
-        thumb_bytes,
-        Some(&thumb_plan),
-        &options(Some(artifact.artifact_id.clone())),
-    )?;
-    Ok((artifact, thumb))
-}
-
-/// One job's destinations and its scratch space, both settled before the
-/// job starts.
-pub struct ProducerWorkspace {
-    pub service: Arc<StorageService>,
-    plans: HashMap<ContentKind, Admission>,
-    pub lease: WorkspaceLease,
-    pub max_bytes: i64,
-}
-
-impl ProducerWorkspace {
-    /// Admit one artifact of each kind in `kinds` and reserve a workspace.
-    pub fn new(service: &Arc<StorageService>, kinds: &[ContentKind]) -> Result<Self> {
-        let policy = service.get_policy()?;
-        // Four jobs at once can each reserve a share; the service enforces
-        // the total, including what failed jobs still hold.
-        let max_bytes = (policy.workspace_max_bytes / 4).min(policy.artifact_max_bytes);
-        let mut plans = HashMap::new();
-        for kind in kinds {
-            let plan = service.admit(
-                *kind,
-                &AdmitOptions {
-                    requires_workspace: true,
-                    policy_snapshot: Some(&policy),
-                    ..AdmitOptions::default()
-                },
-            )?;
-            plans.insert(*kind, plan);
-        }
-        // The workspace is admitted on its own, beside the artifacts.
-        let first = kinds[0];
-        let lease =
-            service.workspace(first, max_bytes, &AdmitOptions::default(), plans.get(&first))?;
-        Ok(Self { service: service.clone(), plans, lease, max_bytes })
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.lease.path
-    }
-
-    /// The bytes in use. Fails if `additional` more would not fit.
-    pub fn check(&self, additional: i64) -> Result<i64> {
-        let used = self.lease.check()?;
-        if i128::from(used) + i128::from(additional) > i128::from(self.max_bytes) {
-            return Err(StudioError::refused(
-                "workspace_full",
-                "The job's temporary workspace budget is exhausted",
-            ));
-        }
-        Ok(used)
-    }
-
-    /// Publish a finished file of the workspace as the artifact admitted
-    /// for `kind`.
-    pub fn finish(
-        &self,
-        path: &Path,
-        kind: ContentKind,
-        mime_type: Option<&str>,
-        metadata: Map<String, Value>,
-    ) -> Result<Artifact> {
-        self.check(0)?;
-        let mut options = ArtifactOptions { metadata, ..ArtifactOptions::default() };
-        if let Some(mime_type) = mime_type {
-            options.mime_type = mime_type.to_string();
-        }
-        Ok(self.service.finalize(path, kind, self.plans.get(&kind), false, &options)?)
-    }
-
-    /// Give the workspace back, files and all.
-    pub fn release(&self) -> Result<()> {
-        Ok(self.lease.release(true)?)
-    }
+    Ok(storage::store_image(service, &image, policy)?)
 }
 
 /// Where a sample's image can be read by a job: a verified copy in the
@@ -655,19 +534,5 @@ mod tests {
         assert!(wide.len() > plain.len());
         assert_eq!(read_back(&wide), expected);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn thumbnails_never_enlarge() {
-        assert_eq!(thumbnail_size(100, 50, 240), (100, 50));
-        assert_eq!(thumbnail_size(1280, 720, 240), (240, 135));
-        assert_eq!(thumbnail_size(1000, 3, 240), (240, 1));
-        assert_eq!(thumbnail_size(0, 0, 240), (1, 1));
-        // The size comes from the full picture, whatever size the pixels at
-        // hand were decoded at.
-        let decoded_small = RgbImage::new(320, 180);
-        let thumb = thumbnail_bytes(&decoded_small, thumbnail_size(1280, 720, 240), 75).unwrap();
-        assert_eq!(jpeg::dimensions(&thumb), Some((240, 135)));
-        assert_eq!(image_bound(1280, 720), 1280 * 720 * 6 + 65536);
     }
 }

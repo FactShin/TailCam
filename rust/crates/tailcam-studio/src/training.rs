@@ -44,7 +44,7 @@ use tailcam_store::{
 use crate::export::{
     export_classification_dataset, export_detection_dataset, PlainFiles, SampleFiles,
 };
-use crate::managed::{self, ManagedModel, ProducerWorkspace};
+use crate::managed::{self, Details, ManagedModel, ProducerWorkspace};
 use crate::pytext::{compact_ascii_json, minute_now, stamp_millis, truncated};
 use crate::{Result, StudioError};
 
@@ -923,6 +923,8 @@ impl TrainingService {
             Some(Arc::new(ProducerWorkspace::new(
                 &self.storage,
                 &[ContentKind::ModelOutput, ContentKind::Export],
+                "",
+                None,
             )?))
         } else {
             None
@@ -1095,8 +1097,9 @@ impl TrainingService {
             metadata.insert("run_id".to_string(), run_id.into());
             metadata.insert("dataset_id".to_string(), plan.dataset_id.into());
             metadata.insert("filename".to_string(), "dataset.zip".into());
-            let artifact =
-                job.finish(&archive, ContentKind::Export, Some("application/zip"), metadata)?;
+            let details =
+                Details { mime_type: Some("application/zip"), metadata, ..Details::default() };
+            let artifact = job.finish(&archive, ContentKind::Export, details)?;
             managed::alias(&job.service, "training_run", run_id, "export", &artifact)?;
         }
         self.store.update_run(
@@ -1146,8 +1149,8 @@ impl TrainingService {
             metadata.insert("run_id".to_string(), run_id.into());
             let filename = trained.model_path.file_name().unwrap_or_default().to_string_lossy();
             metadata.insert("filename".to_string(), filename.into_owned().into());
-            let stored =
-                job.finish(&trained.model_path, ContentKind::ModelOutput, None, metadata)?;
+            let details = Details { metadata, ..Details::default() };
+            let stored = job.finish(&trained.model_path, ContentKind::ModelOutput, details)?;
             model_path = managed::local_path(&job.service, &stored)?;
             artifact = Some(stored);
         }

@@ -6,6 +6,7 @@ pub mod ffmpeg;
 pub mod recorder;
 pub mod sink;
 pub mod snapshot;
+pub mod storage;
 pub mod timelapse;
 
 use tailcam_core::node::RoleDisabledError;
