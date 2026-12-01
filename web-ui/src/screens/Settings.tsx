@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useCameras, useHosts, useSystem } from "../api/hooks";
 import { IntegrationsPanel } from "../components/IntegrationsPanel";
 import { NotificationsSettings } from "../components/NotificationsSettings";
+import { SmartAlertsSettings } from "../components/SmartAlertsSettings";
 import { NodePurposePanel } from "../components/NodePurposePanel";
 import { NodeReadinessPanel } from "../components/NodeReadinessPanel";
 import { StoragePanel } from "../components/StoragePanel";
@@ -133,6 +134,7 @@ export function Settings() {
         <StoragePolicyPanel />
         <StoragePanel />
 
+        <SmartAlertsSettings />
         <NotificationsSettings />
 
         <IntegrationsPanel />

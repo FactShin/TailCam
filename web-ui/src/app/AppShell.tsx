@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import { useCameras, useSystem, useUpdate } from "../api/hooks";
+import { useCameras, useNativeServer, useSystem, useUpdate } from "../api/hooks";
 import { BootOverlay } from "../components/BootOverlay";
 import { CommandPalette } from "../components/CommandPalette";
 import { VideoWall } from "../components/VideoWall";
@@ -18,6 +18,7 @@ import {
   IconMore,
   IconServer,
   IconMotion,
+  IconPerson,
   IconSearch,
   IconSettings,
   IconTimelapse,
@@ -26,12 +27,14 @@ import {
   type IconProps,
 } from "../icons";
 
-const NAV: { to: string; label: string; icon: (p: IconProps) => JSX.Element; key: string }[] = [
+// `native` marks a screen only a 2.x server can fill; it is left out on 1.x.
+const NAV: { to: string; label: string; icon: (p: IconProps) => JSX.Element; key: string; native?: boolean }[] = [
   { to: "/", label: "Cameras", icon: IconGrid, key: "1" },
   { to: "/gallery", label: "Gallery", icon: IconFilm, key: "2" },
   { to: "/events", label: "Events", icon: IconMotion, key: "3" },
   // AI, Training, and Models are one subject — one destination (with tabs).
   { to: "/ai", label: "AI Studio", icon: IconAi, key: "4" },
+  { to: "/people", label: "People", icon: IconPerson, key: "P", native: true },
   { to: "/timelapse", label: "Timelapse", icon: IconTimelapse, key: "5" },
   { to: "/storage", label: "Storage", icon: IconHdd, key: "0" },
   { to: "/plugins", label: "Plugins", icon: IconChip, key: "6" },
@@ -43,7 +46,6 @@ const NAV: { to: string; label: string; icon: (p: IconProps) => JSX.Element; key
 // Mobile bottom bar shows the primary destinations; the rest live in a "More"
 // sheet so the bar stays uncluttered and evenly spaced.
 const PRIMARY_NAV = NAV.slice(0, 4);
-const OVERFLOW_NAV = NAV.slice(4);
 
 const isActive = (path: string, to: string) =>
   to === "/" ? path === "/" || path.startsWith("/camera/") : path.startsWith(to);
@@ -140,6 +142,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const path = useLocation().pathname;
   const sys = useSystem().data;
+  const native = useNativeServer();
+  const shown = useMemo(() => NAV.filter((n) => !n.native || native), [native]);
+  const overflow = shown.filter((n) => !PRIMARY_NAV.includes(n));
   const [palOpen, setPalOpen] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -172,11 +177,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         return;
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-      const nav = NAV.find((n) => n.key === e.key);
+      const nav = shown.find((n) => n.key.toLowerCase() === e.key.toLowerCase());
       if (nav) navigate(nav.to);
       if (e.key.toLowerCase() === "w") setWallOpen(true);
     },
-    [navigate],
+    [navigate, shown],
   );
   useEffect(() => {
     document.addEventListener("keydown", onKey);
@@ -191,7 +196,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className={`sidebar ${collapsed ? "is-collapsed" : ""}`}>
         <Brand onClick={() => navigate("/")} />
         <nav className="side-nav">
-          {NAV.map((n) => {
+          {shown.map((n) => {
             const Ic = n.icon;
             const active = isActive(path, n.to);
             return (
@@ -262,7 +267,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           );
         })}
         <button
-          className={`tab ${OVERFLOW_NAV.some((n) => isActive(path, n.to)) ? "is-on" : ""}`}
+          className={`tab ${overflow.some((n) => isActive(path, n.to)) ? "is-on" : ""}`}
           onClick={() => setMoreOpen(true)}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
@@ -278,7 +283,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="navsheet-grab" />
               <div className="navsheet-title">More</div>
               <div className="navsheet-grid">
-                {OVERFLOW_NAV.map((n) => {
+                {overflow.map((n) => {
                   const Ic = n.icon;
                   const active = isActive(path, n.to);
                   return (

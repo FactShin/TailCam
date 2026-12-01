@@ -5,8 +5,9 @@
 // actually get boxes and labels, and a live check on a camera of your choice.
 
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
-import { useAiCheck, useAiSetup, type AiCheck, type AiSetup as Setup, type AiSourceName } from "../api/v2";
+import { useAiCheck, useAiSetup, usePeople, useWatch, type AiCheck, type AiSetup as Setup, type AiSourceName } from "../api/v2";
 import { IconBrain, IconCheck, IconChip, IconServer, IconSparkle } from "../icons";
 import { Button, Spinner } from "./ui";
 
@@ -120,6 +121,76 @@ function CheckResult({ result }: { result: AiCheck }) {
   );
 }
 
+/** One line of the smart-alerts chain: working or not, and what to do next. */
+function Stage({ title, ok, note, next }: { title: string; ok: boolean; note: string; next?: React.ReactNode }) {
+  return (
+    <div className={`aiset-stage ${ok ? "is-ok" : ""}`}>
+      <span className={`ais-pipe-dot ${ok ? "ok" : ""}`} />
+      <div>
+        <b>{title}</b>
+        <span className="aiset-note">{note}</span>
+        {next && <span className="aiset-next">{next}</span>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Smart alerts, step by step: is motion confirmed, are people recognised,
+ * is what they are doing described. Each says what it needs when it is not
+ * working. Nothing on a node without the 2.0 API.
+ */
+function SmartAlertStages({ setup }: { setup: Setup }) {
+  const watch = useWatch().data;
+  const people = usePeople().data;
+  if (!watch) return null;
+  const settings = <Link to="/settings">Settings → Smart alerts</Link>;
+  const vision = setup.sources.ollama;
+  const visionReady = ["ready", "loaded", "reachable", "idle"].includes(vision.state);
+  const small = /moondream/i.test(vision.model ?? "");
+  return (
+    <>
+      <div className="aiset-sub microlabel lit">Smart alerts · confirm, who, what</div>
+      <div className="aiset-stages">
+        <Stage
+          title="1 · Confirm the motion"
+          ok={watch.status.ready}
+          note={watch.status.note}
+          next={watch.enabled ? watch.status.next_step : <>Switch it on in {settings}.</>}
+        />
+        <Stage
+          title="2 · Say who it is"
+          ok={watch.enabled && people?.status.state === "ready" && people.people.length > 0}
+          note={people?.status.note ?? "Recognising people is off."}
+          next={!watch.recognize
+            ? <>Switch on “Say who it is” in {settings}, then enrol people on <Link to="/people">People</Link>.</>
+            : !watch.enabled
+              ? <>Recognition is on, but smart alerts are off, so events are not checked for faces. {settings}.</>
+              : people?.status.next_step
+                ? <>{people.status.next_step} <Link to="/people">Open People</Link>.</>
+                : undefined}
+        />
+        <Stage
+          title="3 · Say what they are doing"
+          ok={watch.enabled && watch.describe && visionReady}
+          note={!watch.describe
+            ? "Describing what is happening is off."
+            : visionReady
+              ? `Four frames of each confirmed event go to ${vision.model || "your vision model"}, which answers with one sentence. It is told not to say who anyone is.`
+              : "It is switched on, but the vision model is not answering."}
+          next={!watch.describe
+            ? <>Switch on “Say what they are doing” in {settings}. It needs the vision model above.</>
+            : !visionReady
+              ? vision.next_step ?? "Set up the vision model above."
+              : small
+                ? "moondream is a small model: expect short, general sentences. A larger vision model says more. Use Describe on an event to compare."
+                : undefined}
+        />
+      </div>
+    </>
+  );
+}
+
 function usedFor(setup: Setup, name: AiSourceName): string[] {
   const used: string[] = [];
   if (setup.boxes.source === name) used.push("boxes");
@@ -210,6 +281,8 @@ export function AiSetup() {
           nextStep={model.next_step}
         />
       </div>
+
+      <SmartAlertStages setup={setup} />
 
       {setup.cameras.length > 0 && (
         <>

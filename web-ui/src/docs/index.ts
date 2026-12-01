@@ -18,6 +18,7 @@ import training from "./md/training.md?raw";
 import activeLearning from "./md/active-learning.md?raw";
 import homeAutomation from "./md/home-automation.md?raw";
 import notifications from "./md/notifications.md?raw";
+import smartAlerts from "./md/smart-alerts.md?raw";
 import plugins from "./md/plugins.md?raw";
 import tailscale from "./md/tailscale.md?raw";
 import fleet from "./md/fleet.md?raw";
@@ -89,6 +90,9 @@ export const DOCS: DocPage[] = [
   { slug: "active-learning", title: "Active learning", group: "Intelligence", body: activeLearning,
     nativeNote: true,
     summary: "Human-in-the-loop labeling with Label Studio, Florence-2, Qwen2.5-VL." },
+  { slug: "smart-alerts", title: "Smart alerts & people", group: "Intelligence", body: smartAlerts,
+    nativeOnly: true,
+    summary: "Confirm motion before alerting, alerts on your phone, who it is and what they are doing." },
   { slug: "notifications", title: "Notifications", group: "Intelligence", body: notifications,
     summary: "Discord / Telegram / webhook alerts for motion, offline, and training." },
 

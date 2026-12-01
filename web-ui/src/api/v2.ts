@@ -245,3 +245,260 @@ export function useAiCheck() {
       call<AiCheck>("/api/v2/ai/check", { method: "POST", body: JSON.stringify({ camera_id: cameraId }) }),
   });
 }
+
+// -- smart alerts, event insights, people -------------------------------------
+
+export interface WatchSettings {
+  enabled: boolean;
+  classes: string[];
+  frames_required: number;
+  window_seconds: number;
+  min_confidence: number;
+  only_confirmed: boolean;
+  recognize: boolean;
+  match_threshold: number;
+  keep_unknown_days: number;
+  describe: boolean;
+  follow_up: boolean;
+  push: { server: string; topic: string; token_set: boolean; link_base: string };
+  status: { looks_with: string; ready: boolean; note: string; next_step: string };
+}
+
+export type WatchPatch = Partial<
+  Omit<WatchSettings, "push" | "status">
+> & { push?: { server?: string; topic?: string; token?: string; link_base?: string } };
+
+export interface EventPerson {
+  person_id: number | null;
+  name: string;
+  similarity: number;
+  face_id: number | null;
+}
+
+export interface EventInsight {
+  state: "confirmed" | "unconfirmed" | "unjudged";
+  source: string;
+  objects: { label: string; confidence: number; cx: number; cy: number; w: number; h: number }[];
+  people: EventPerson[];
+  activity: string;
+  has_evidence: boolean;
+  frames_seen: number;
+  frames_with: number;
+  confirm_ms: number;
+  notified: boolean;
+}
+
+export interface Person {
+  id: number;
+  name: string;
+  created_ts: number;
+  faces: number;
+  last_face_ts: number | null;
+}
+
+export interface FaceInfo {
+  id: number;
+  person_id: number | null;
+  event_id: number | null;
+  camera_id: string;
+  score: number;
+  source: string;
+  created_ts: number;
+}
+
+export interface PeopleInfo {
+  people: Person[];
+  unknown: number;
+  status: { state: string; percent: number; note: string; next_step: string };
+}
+
+export interface RecognizedFace {
+  box: { x: number; y: number; w: number; h: number };
+  score: number;
+  person_id: number | null;
+  name: string | null;
+  similarity: number | null;
+}
+
+export function useWatch() {
+  return useQuery({
+    queryKey: ["v2-watch"],
+    queryFn: () => optional<WatchSettings>("/api/v2/watch"),
+    refetchInterval: 8000,
+    retry: false,
+  });
+}
+
+export function useUpdateWatch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: WatchPatch) =>
+      call<WatchSettings>("/api/v2/watch", { method: "PATCH", body: JSON.stringify(patch) }),
+    onSuccess: (settings) => {
+      qc.setQueryData(["v2-watch"], settings);
+      qc.invalidateQueries({ queryKey: ["v2-people"] });
+      qc.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+
+/** The key an event's insight is filed under: events repeat ids across nodes. */
+export const insightKey = (proxyPrefix: string, eventId: number) => `${proxyPrefix}#${eventId}`;
+
+/**
+ * What each node learned about its own events. A fleet's event list comes
+ * from every node; each node is asked for the insights of the events it
+ * owns. A 1.x node has none, and is simply left out.
+ */
+export function useEventInsights(events: { proxy_prefix: string; id: number }[]) {
+  const byNode = new Map<string, number[]>();
+  for (const event of events) {
+    byNode.set(event.proxy_prefix, [...(byNode.get(event.proxy_prefix) ?? []), event.id]);
+  }
+  const wanted = [...byNode.entries()]
+    .map(([prefix, ids]) => [prefix, [...ids].sort((a, b) => a - b)] as const)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return useQuery({
+    queryKey: ["v2-insights", wanted],
+    enabled: wanted.length > 0,
+    queryFn: async () => {
+      const found = new Map<string, EventInsight>();
+      await Promise.all(
+        wanted.map(async ([prefix, ids]) => {
+          const reply = await optional<Record<string, EventInsight>>(
+            `${prefix}/api/v2/events/insights?ids=${ids.join(",")}`,
+          ).catch(() => null);
+          for (const [id, insight] of Object.entries(reply ?? {})) {
+            found.set(insightKey(prefix, Number(id)), insight);
+          }
+        }),
+      );
+      return found;
+    },
+    refetchInterval: 5000,
+    retry: false,
+  });
+}
+
+export const evidenceUrl = (proxyPrefix: string, eventId: number) =>
+  `${proxyPrefix}/api/v2/events/${eventId}/evidence`;
+
+export const faceImageUrl = (faceId: number) => `/api/v2/faces/${faceId}/image`;
+
+export function useDescribeEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ proxyPrefix, eventId }: { proxyPrefix: string; eventId: number }) =>
+      call<{ activity: string; description: string }>(
+        `${proxyPrefix}/api/v2/events/${eventId}/describe`,
+        { method: "POST" },
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["v2-insights"] });
+      qc.invalidateQueries({ queryKey: ["events"] });
+    },
+  });
+}
+
+export function usePeople() {
+  return useQuery({
+    queryKey: ["v2-people"],
+    queryFn: () => optional<PeopleInfo>("/api/v2/people"),
+    // Quick while the face models download, so the progress moves.
+    refetchInterval: (q) => (q.state.data?.status.state === "downloading" ? 1500 : 6000),
+    retry: false,
+  });
+}
+
+export function useFaces(whose: number | "unknown" | null) {
+  const query = whose === "unknown" ? "unknown=true" : `person_id=${whose}`;
+  return useQuery({
+    queryKey: ["v2-faces", whose],
+    enabled: whose !== null,
+    queryFn: () => call<FaceInfo[]>(`/api/v2/faces?${query}`),
+    refetchInterval: 8000,
+    retry: false,
+  });
+}
+
+function usePeopleMutation<TArgs, TResult>(run: (args: TArgs) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["v2-people"] });
+      qc.invalidateQueries({ queryKey: ["v2-faces"] });
+    },
+  });
+}
+
+export const useCreatePerson = () =>
+  usePeopleMutation((name: string) =>
+    call<Person>("/api/v2/people", { method: "POST", body: JSON.stringify({ name }) }),
+  );
+
+export const useRenamePerson = () =>
+  usePeopleMutation(({ id, name }: { id: number; name: string }) =>
+    call<Person>(`/api/v2/people/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  );
+
+export const useForgetPerson = () =>
+  usePeopleMutation((id: number) => call<{ ok: boolean }>(`/api/v2/people/${id}`, { method: "DELETE" }));
+
+export const useAssignFace = () =>
+  usePeopleMutation(({ faceId, personId }: { faceId: number; personId: number | null }) =>
+    call<FaceInfo>(`/api/v2/faces/${faceId}/assign`, {
+      method: "POST",
+      body: JSON.stringify({ person_id: personId }),
+    }),
+  );
+
+export const useDeleteFace = () =>
+  usePeopleMutation((faceId: number) => call<{ ok: boolean }>(`/api/v2/faces/${faceId}`, { method: "DELETE" }));
+
+/**
+ * A photo as the JPEG the server takes, whatever it was (PNG, WebP, a huge
+ * phone picture): drawn onto a canvas no larger than 1600 pixels a side.
+ */
+export async function asJpeg(file: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("could not read the picture"))), "image/jpeg", 0.92),
+  );
+}
+
+async function sendPicture<T>(url: string, file: Blob): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "image/jpeg" },
+    body: await asJpeg(file),
+  });
+  if (!res.ok) {
+    let body: unknown = null;
+    try {
+      body = await res.json();
+    } catch {
+      /* not JSON */
+    }
+    throw new V2Error(describe(body, res.status), res.status);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const useEnrolPhoto = () =>
+  usePeopleMutation(({ personId, file }: { personId: number; file: Blob }) =>
+    sendPicture<FaceInfo>(`/api/v2/people/${personId}/faces`, file),
+  );
+
+export function useRecognizePhoto() {
+  return useMutation({
+    mutationFn: (file: Blob) =>
+      sendPicture<{ ready: boolean; faces: RecognizedFace[] }>("/api/v2/recognize", file),
+  });
+}

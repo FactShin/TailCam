@@ -191,3 +191,23 @@ to see is a node with one. It needs a published 2.x release (a pre-release will 
 | `tailcam install-service` (what the 1.x updater does next) | The service comes back on the native program, under the same name; the dashboard shows the same cameras, recordings and settings. `systemctl --user cat tailcam` (or the launchd plist) now starts the program directly. |
 | On a Raspberry Pi Zero or Pi 1, or a system older than Debian 10 / Ubuntu 20.04, run the same `pip install`. | pip stops with a sentence saying why, and the node is still on 1.x and still running. |
 
+## 13. Smart alerts, your phone, people (new in 2.0)
+
+None of this has met a real phone, a real face on a real camera, or a real vision model: the
+build environment has none of them. Do it on the test node from section 1, with a camera that can
+see you. The manual page "Smart alerts & people" in the dashboard's Docs explains each setting.
+
+| Do | Expect |
+|---|---|
+| Settings › Smart alerts: switch it on. Read the line under the title. | It says what will look at the motion (the built-in detector, unless you set up something else) and for what (`person`). |
+| Settings › Phone alerts: **Suggest one**, **Save**. Install the ntfy app on your phone and subscribe to the address shown. Press **Send test**. | The test arrives on the phone within a couple of seconds. |
+| Switch motion on for the camera and walk into view. Time it. | One alert on the phone, with a picture of you in frame (not an empty doorway), a second or two after you appear. On a Raspberry Pi doing its own detecting it takes longer: note how long. Tapping it opens the Events page. |
+| Wave something that is not a person in front of the camera (a towel on a stick does it), out of view yourself. | No alert. Events lists it as **unconfirmed**. |
+| Events: click the thumbnail of the confirmed event. | The full-size frame opens. With a storage policy naming another computer, Storage › Content on that computer lists it as analysis evidence. |
+| People: **Switch on**. Wait for the banner to say it is ready (it downloads about 37 MB once). Add yourself and two or three photos. | Each photo is accepted, or refused with a sentence saying no face was found. |
+| **Try a photo** with a different picture of you, then with one of someone else. | Your name with a percentage; "Unknown person" for the other. |
+| Walk into view facing the camera, then again facing away. | Facing: the alert is titled with your name. Away: "Unknown person" or just "Person". Note how far from the camera it stops recognising you: that distance is the useful number. |
+| Have someone not enrolled walk in. Then name their face under **Who is this?** and have them walk in again. | First "Unknown person" and one face waiting; after naming, their name. |
+| If you run a vision model (AI Studio › setup): Settings › Smart alerts › **Say what they are doing**. Walk in and do something specific (open a drawer, sit down). | A few seconds after the first alert, a second one with a sentence about it; Events shows the sentence. Judge the sentence: if it is vague, try a larger model and press **Describe** on the same event to compare. |
+| AI Studio: read the three lines under "Smart alerts". | Each is green, or says exactly what it is waiting for. |
+| Switch Smart alerts off again. | Events are labelled and alerted as in 1.10. |

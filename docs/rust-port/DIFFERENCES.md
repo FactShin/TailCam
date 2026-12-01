@@ -77,13 +77,33 @@ a bug.
 | HomeKit pairing code drawn in the log | HAP-python printed a QR code to the terminal at each start | Not printed; the Integrations page shows it |
 | Retention cleanup | Every 5 minutes and at start | The same, from the housekeeping loop's first pass |
 
+## Smart alerts, people and activity (new in 2.0)
+
+None of this exists in 1.10, and all of it is off until switched on: a node upgraded from 1.10
+labels and alerts exactly as before. With `[watch] enabled = true`:
+
+| What | 1.10, and 2.0 with smart alerts off | 2.0 with smart alerts on |
+|---|---|---|
+| What decides an event's label | The first frame of motion, looked at once | Up to eight frames over two seconds; the event is confirmed when enough show something watched for |
+| When an alert is sent | Every event that passes the label, confidence and cooldown filters | The same filters, and by default only confirmed events. An event the model did not confirm is logged, with a thumbnail and a clip, without an alert |
+| The alert's picture | The 320-pixel thumbnail, read back from disk; none from a camera-only node | The clearest frame, up to 1280 wide, from memory: a camera-only node sends pictures too |
+| The alert's title | `Label · camera` | The names of the people recognised, or `Unknown person`, then the camera |
+| An event's `description` | The model's description of the first frame | The same, headed by who was recognised (`Sam — person (92%)`); with describing on, the sentence about what they are doing. 1.10 hubs, the MCP tools and Home Assistant read it as before |
+| Alerts to a phone | The ntfy plugin: text only | ntfy built in, with the picture, a priority and a link. The plugin still works |
+| A second alert for one event | Never | One, with the sentence, when describing and follow-up are on. It is not held back by the cooldown: it is the same event |
+| Config | No `[watch]` section | `[watch]` is written only once something in it is changed, so an untouched node's config file is the one 1.10 wrote |
+| Database | | Three new tables (`event_insights`, `people`, `faces`). 1.10's tables are untouched, and 1.10 started on the same database ignores the new ones |
+
 ## Dashboard
 
 | What | 1.10 | 2.0 |
 |---|---|---|
 | Typefaces | Linked from a font CDN, which the server's own content security policy blocked: they never loaded and the system fonts showed instead | Shipped with the dashboard. No request leaves the node |
 | Camera page | Three fixed resolutions, and brightness and contrast on a made-up 0 to 100 scale | The sizes and rates the device lists, and its own controls with their real ranges; motion and detection settings per camera. A camera on a 1.x node keeps the older controls |
-| AI Studio overview | A status card, a test panel and a checklist | One view: where boxes and labels come from, the state of each source, the next step for anything not working, and a live check with timings |
+| AI Studio overview | A status card, a test panel and a checklist | One view: where boxes and labels come from, the state of each source, the next step for anything not working, and a live check with timings. Below it, the three steps of smart alerts (confirm, who, what) with what each is waiting for |
+| Events | Camera, label, time, description | Also the model's confidence, whether the event was confirmed, who was recognised, what they were doing, and the full-size picture behind the thumbnail. On a 1.x node's events, as before |
+| People | | A screen for enrolling people, naming the faces the cameras saw, and forgetting them. Hidden on a 1.x server |
+| Settings | | Smart alerts and Phone alerts panels. Hidden on a 1.x server |
 
 ## Cameras on Windows and macOS
 

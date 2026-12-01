@@ -34,16 +34,21 @@ pub struct SyntheticSource {
 ///
 /// For tests of what happens to a picture after it is captured (finding a
 /// face in a motion event, say), which a gradient cannot exercise. Named by
-/// `TAILCAM_SYNTHETIC_IMAGE`, a JPEG file; the file is looked at again every
-/// second or so, so replacing it changes the scene. The moving square still
-/// moves, along the bottom edge, so there is still motion to detect.
+/// `TAILCAM_SYNTHETIC_IMAGE`, a JPEG file; the file is looked at again twice a
+/// second, so replacing it changes the scene. The moving square still moves,
+/// along the bottom edge, so there is still motion to detect.
 #[derive(Default)]
 struct Scene {
     path: Option<PathBuf>,
     stamp: Option<SystemTime>,
     /// The photograph fitted to the frame, and the frame size it was fitted to.
     fitted: Option<(Arc<RgbImage>, (u32, u32))>,
+    /// When the file was last looked at.
+    checked: Option<Instant>,
 }
+
+/// How long a photograph is shown before its file is looked at again.
+const SCENE_RECHECK: Duration = Duration::from_millis(500);
 
 impl Scene {
     fn from_env() -> Self {
@@ -71,10 +76,18 @@ impl Scene {
     }
 
     /// Load the photograph, again if the file or the frame size changed.
+    ///
+    /// Called for every frame read. By the clock, not by counting frames:
+    /// a camera nobody is watching skips frames without reading them, so a
+    /// count would look at the file at no particular time, or never.
     fn refresh(&mut self, width: u32, height: u32) {
         let Some(path) = &self.path else { return };
-        let stamp = std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
         let current = self.fitted.as_ref().is_some_and(|(_, size)| *size == (width, height));
+        if current && self.checked.is_some_and(|at| at.elapsed() < SCENE_RECHECK) {
+            return;
+        }
+        self.checked = Some(Instant::now());
+        let stamp = std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
         if stamp == self.stamp && (current || stamp.is_none()) {
             return;
         }
@@ -209,9 +222,7 @@ impl CameraSource for SyntheticSource {
         if !self.opened {
             return None;
         }
-        if self.frame_index % 15 == 0 {
-            self.scene.refresh(self.props.width.max(1), self.props.height.max(1));
-        }
+        self.scene.refresh(self.props.width.max(1), self.props.height.max(1));
         let image = self.render();
         self.frame_index += 1;
         self.pace();
@@ -314,6 +325,10 @@ mod tests {
         save([30, 30, 200], 40, 80);
         let later = SystemTime::now() + Duration::from_secs(5);
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+        // Not before it is due to be looked at again; then it is.
+        camera.scene.refresh(160, 80);
+        assert!(camera.render().pixel(80, 10)[0] > 150);
+        camera.scene.checked = None;
         camera.scene.refresh(160, 80);
         let middle = camera.render().pixel(80, 10);
         assert!(middle[2] > 150 && middle[0] < 80, "{middle:?}");
