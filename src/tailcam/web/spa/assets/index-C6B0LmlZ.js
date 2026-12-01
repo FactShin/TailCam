@@ -1829,6 +1829,13 @@ What to expect:
 
 Faces, names and pictures never leave your machines.
 
+A face is personal in a way a motion clip is not. Enrol the people who live
+or work with you with their say-so, and if your cameras see visitors, staff
+or a shared space, check what the rules where you live ask of you before
+switching recognition on: some places require notice or consent. Leaving it
+off costs nothing else: confirmed alerts and the sentence about what is
+happening work without it.
+
 ## What they are doing
 
 Needs a vision model: set one up in **AI Studio** (Ollama on this or another
