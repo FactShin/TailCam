@@ -160,26 +160,27 @@ pub fn get_media(ctx: &AppContext, req: &Req) -> HandlerResult {
 
 /// Remove a record's files, then its row. False if a file could not be
 /// removed, which includes its folder being gone: the drive it lives on may
-/// only be unplugged, and the row is what will find the file again.
-pub fn delete_media_record(ctx: &AppContext, record: &MediaRecord) -> bool {
+/// only be unplugged, and the row is what will find the file again. An
+/// error is something else: this node may not delete stored content at all
+/// (its storage role is off), or its database failed.
+pub fn delete_media_record(ctx: &AppContext, record: &MediaRecord) -> Result<bool, ApiError> {
     // A record the artifact catalog manages is deleted through it, copies on
     // other locations included; the paths on the row are not authoritative.
     let legacy_id = record.id.to_string();
-    match ctx.storage_service.catalog.aliases("media", &legacy_id) {
-        Ok(aliases) if aliases.is_empty() => {}
-        Ok(_) => {
-            return match ctx.storage_service.delete_family("media", &legacy_id) {
-                Ok(_) => ctx.store.delete_media(record.id).is_ok(),
-                Err(error) => {
-                    tracing::warn!("Could not delete managed media {}: {error}", record.id);
-                    false
-                }
-            };
-        }
-        Err(error) => {
-            tracing::warn!("Could not delete managed media {}: {error}", record.id);
-            return false;
-        }
+    if !ctx.storage_service.catalog.aliases("media", &legacy_id)?.is_empty() {
+        return match ctx.storage_service.delete_family("media", &legacy_id) {
+            Ok(_) => {
+                ctx.store.delete_media(record.id)?;
+                Ok(true)
+            }
+            // A refusal (the artifact is protected, another node holds it,
+            // its drive is away) leaves the row for another try.
+            Err(tailcam_storage::Error::Storage(refusal)) => {
+                tracing::warn!("Could not delete managed media {}: {}", record.id, refusal.detail);
+                Ok(false)
+            }
+            Err(other) => Err(other.into()),
+        };
     }
     for path in [Some(record.path.as_str()), record.thumbnail.as_deref()].into_iter().flatten() {
         if path.is_empty() {
@@ -187,25 +188,26 @@ pub fn delete_media_record(ctx: &AppContext, record: &MediaRecord) -> bool {
         }
         let path = Path::new(path);
         if !path.parent().is_some_and(Path::is_dir) {
-            return false;
+            return Ok(false);
         }
         match std::fs::remove_file(path) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
                 tracing::warn!("Could not delete {}: {error}", path.display());
-                return false;
+                return Ok(false);
             }
         }
     }
-    ctx.store.delete_media(record.id).is_ok()
+    ctx.store.delete_media(record.id)?;
+    Ok(true)
 }
 
 /// `DELETE /api/media/{media_id}`
 pub fn delete_media(ctx: &AppContext, req: &Req) -> HandlerResult {
     let not_found = || ApiError::not_found("media not found");
     let record = ctx.store.get_media(id_param(req, "media_id")?)?.ok_or_else(not_found)?;
-    if !delete_media_record(ctx, &record) {
+    if !delete_media_record(ctx, &record)? {
         return Err(not_found());
     }
     Ok(reply(&json!({ "ok": true, "detail": "deleted" })))

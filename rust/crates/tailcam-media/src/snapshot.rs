@@ -10,8 +10,11 @@ use chrono::{Local, TimeZone};
 use tailcam_capture::{CameraManager, Frame};
 use tailcam_core::paths::Paths;
 use tailcam_imaging::{jpeg, ops, StreamTransform};
+use tailcam_storage::models::ContentKind;
+use tailcam_storage::StorageService;
 use tailcam_store::{MediaRecord, NewMedia, Store};
 
+use crate::storage::{self, StoredImage};
 use crate::MediaError;
 
 const THUMB_WIDTH: u32 = 320;
@@ -80,11 +83,29 @@ pub struct SnapshotService {
     manager: Arc<CameraManager>,
     store: Arc<Store>,
     paths: Arc<Paths>,
+    /// Unified storage, which takes the snapshots once a policy is applied.
+    storage: Option<Arc<StorageService>>,
 }
 
 impl SnapshotService {
     pub fn new(manager: Arc<CameraManager>, store: Arc<Store>, paths: Arc<Paths>) -> Self {
-        Self { manager, store, paths }
+        Self { manager, store, paths, storage: None }
+    }
+
+    /// Store snapshots through `storage` whenever a policy is applied on it.
+    pub fn with_storage(mut self, storage: Arc<StorageService>) -> Self {
+        self.storage = Some(storage);
+        self
+    }
+
+    /// Whether snapshots are stored as artifacts right now. If so, where one
+    /// lands is the policy's decision, and this node needs no storage role
+    /// of its own to take one.
+    pub fn unified(&self) -> Result<bool, MediaError> {
+        Ok(match &self.storage {
+            Some(storage) => storage::enabled(storage)?,
+            None => false,
+        })
     }
 
     /// Save the camera's current frame. `None` if the camera is unknown or
@@ -94,6 +115,10 @@ impl SnapshotService {
         camera_id: &str,
         trigger: &str,
     ) -> Result<Option<MediaRecord>, MediaError> {
+        let managed = match &self.storage {
+            Some(storage) if storage::enabled(storage)? => Some(storage),
+            _ => None,
+        };
         let Some(buffer) = self.manager.get_buffer(camera_id) else { return Ok(None) };
         let Some(frame) = buffer.await_latest(None, Duration::from_secs(3)) else {
             return Ok(None);
@@ -101,6 +126,9 @@ impl SnapshotService {
         let Some(image) = frame.jpeg(&StreamTransform::default(), SNAPSHOT_QUALITY, true) else {
             return Ok(None);
         };
+        if let Some(service) = managed {
+            return self.capture_managed(service, camera_id, trigger, &frame, &image);
+        }
         let ts = tailcam_store::now();
         let filename = format!("{}_{}.jpg", safe_filename(camera_id), stamp(ts, true));
         require_media_root(&self.paths)?;
@@ -120,6 +148,48 @@ impl SnapshotService {
             size_bytes: image.len() as i64,
             source_host: String::new(),
         })?;
+        Ok(self.store.get_media(id)?)
+    }
+
+    /// The same snapshot as two artifacts, the picture and its thumbnail,
+    /// with a gallery row whose id keeps naming them.
+    fn capture_managed(
+        &self,
+        service: &StorageService,
+        camera_id: &str,
+        trigger: &str,
+        frame: &Frame,
+        image: &[u8],
+    ) -> Result<Option<MediaRecord>, MediaError> {
+        // Unlike the thumbnail file 1.x wrote, this one is never enlarged.
+        let Some(thumbnail) = storage::frame_thumbnail(frame, THUMB_WIDTH) else {
+            return Ok(None);
+        };
+        let mut metadata = serde_json::Map::new();
+        metadata.insert("trigger".to_string(), trigger.into());
+        let stored = StoredImage {
+            kind: ContentKind::Snapshot,
+            size: (frame.width, frame.height),
+            jpeg: image,
+            thumbnail: &thumbnail,
+            camera_id,
+            metadata: &metadata,
+        };
+        let (artifact, thumb) = storage::store_image(service, &stored, None)?;
+        // The row names a file only where this node holds the bytes.
+        let thumb_path = storage::local_path(service, &thumb)?;
+        let id = self.store.add_media(&NewMedia {
+            camera_id: camera_id.to_string(),
+            media_type: "snapshot".to_string(),
+            path: storage::local_path(service, &artifact)?,
+            thumbnail: Some(thumb_path).filter(|path| !path.is_empty()),
+            created_ts: tailcam_store::now(),
+            trigger: trigger.to_string(),
+            size_bytes: artifact.size_bytes,
+            source_host: String::new(),
+        })?;
+        storage::alias(service, "media", id, "file", &artifact)?;
+        storage::alias(service, "media", id, "thumbnail", &thumb)?;
         Ok(self.store.get_media(id)?)
     }
 }

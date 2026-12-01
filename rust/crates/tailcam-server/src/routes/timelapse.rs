@@ -123,14 +123,14 @@ pub fn stop(ctx: &AppContext, req: &Req) -> HandlerResult {
         // Nothing to stop; what remains is encoding, which is storage work.
         ctx.require_role("storage")?;
     }
-    record_reply(ctx, ctx.timelapse.stop(id).ok_or_else(not_found)?)
+    record_reply(ctx, ctx.timelapse.stop(id).map_err(media_error)?.ok_or_else(not_found)?)
 }
 
 /// `POST /api/timelapse/{id}/encode`: encode again from the stored frames.
 pub fn encode(ctx: &AppContext, req: &Req) -> HandlerResult {
     let id = timelapse_id(req)?;
     ctx.require_role("storage")?;
-    record_reply(ctx, ctx.timelapse.encode(id).ok_or_else(not_found)?)
+    record_reply(ctx, ctx.timelapse.encode(id).map_err(media_error)?.ok_or_else(not_found)?)
 }
 
 fn media_error(error: MediaError) -> ApiError {
@@ -177,7 +177,7 @@ pub fn smooth(ctx: &AppContext, req: &Req) -> HandlerResult {
 
 /// `DELETE /api/timelapse/{id}`
 pub fn delete(ctx: &AppContext, req: &Req) -> HandlerResult {
-    if !ctx.timelapse.delete(timelapse_id(req)?) {
+    if !ctx.timelapse.delete(timelapse_id(req)?).map_err(media_error)? {
         return Err(not_found());
     }
     Ok(reply(&json!({ "ok": true, "detail": "deleted" })))
@@ -459,6 +459,7 @@ pub async fn remote_start(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
         (req.param("source_key").to_string(), req.param("camera_id").to_string());
     remote::check_camera_id(&camera_id)?;
     let base = remote::source_base(&ctx, &source_key).await?;
+    options.origin_node_id = remote::source_identity(&ctx, &base).await?;
     let (config, ai_enabled) = {
         let config = ctx.config.read();
         (config.timelapse.clone(), config.ai.enabled)

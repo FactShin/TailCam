@@ -1174,15 +1174,14 @@ pub fn build(
 /// Start the worker that delivers queued content to its destination.
 /// Retention is enforced by the monitor's first pass, which runs alongside.
 ///
-/// TODO(producers): with unified storage on, 1.10 also places recordings,
-/// snapshots, timelapses and delegated captures through this service, and
-/// this build does not yet: `tailcam-media` still writes them to the media
-/// folder. Each takes a plan from `admit` before it starts, stores with
-/// `put_bytes` or, for an encoder's output, `workspace` then `finalize`,
-/// and names the result with `catalog.alias` (`media`/`timelapse`, the row
-/// id, `file`/`thumbnail`/`video`/`smooth`/`frame/NNNNNN`). The older media
-/// URLs, deleting a gallery item, retention and motion thumbnails already
-/// go through the catalog.
+/// Nothing else has to be started for the producers. With a policy applied,
+/// snapshots, recordings, timelapses and captures made for a peer go through
+/// this service from `tailcam-media`: each takes a plan from `admit` before
+/// it starts, stores with `put_bytes` or, for an encoder's output, in a
+/// `workspace` it then gives to `finalize`, and names the result with
+/// `catalog.alias` (`media` or `timelapse`, the row id, then `file`,
+/// `thumbnail`, `video`, `smooth` or `frame/NNNNNN`), which is what the older
+/// media URLs resolve.
 pub fn startup(ctx: &AppContext) {
     if let Err(err) = ctx.storage_service.start(5.0) {
         tracing::warn!("could not start storage delivery: {err}");

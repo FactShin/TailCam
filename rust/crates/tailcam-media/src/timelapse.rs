@@ -18,10 +18,13 @@ use tailcam_core::config::TimelapseConfig;
 use tailcam_core::paths::Paths;
 use tailcam_core::{hostinfo, proc};
 use tailcam_imaging::{jpeg, ops, StreamTransform};
+use tailcam_storage::models::ContentKind;
+use tailcam_storage::StorageService;
 use tailcam_store::{Patch, Store, TimelapseRecord};
 
 use crate::recorder::Reacquire;
 use crate::snapshot::require_media_root;
+use crate::storage::{self, Details, ProducerWorkspace};
 use crate::MediaError;
 
 const THUMB_WIDTH: u32 = 320;
@@ -216,6 +219,9 @@ impl Worker {
     }
 }
 
+/// Stores one still: where the job wants the file, its bytes, its index.
+type SaveFrame = Box<dyn Fn(&Path, &[u8], i64) -> tailcam_storage::Result<()> + Send>;
+
 struct CaptureJob {
     worker: Arc<Worker>,
     buffer: Arc<FrameBuffer>,
@@ -225,6 +231,9 @@ struct CaptureJob {
     jpeg_quality: u8,
     max_frames: i64,
     duration: Option<Duration>,
+    /// Keeps a still some other way than writing `path`: under unified
+    /// storage each one is an artifact as well as a file of the job.
+    save_frame: Option<SaveFrame>,
     on_frame: Box<dyn Fn(i64) + Send>,
     /// Called only when capture ends by itself (the duration or frame cap was
     /// reached, or it failed). A stop from outside does not call it: whoever
@@ -238,13 +247,22 @@ impl CaptureJob {
     fn save(&self, frame: &Frame, failures: &mut u32) {
         let index = self.worker.frames_captured.load(Ordering::Relaxed);
         let path = self.frames_dir.join(format!("{index:06}.jpg"));
+        let unreadable =
+            || tailcam_storage::Error::Io(std::io::Error::other("frame could not be encoded"));
         let written = frame
             .jpeg(&StreamTransform::default(), self.jpeg_quality, true)
-            .ok_or_else(|| std::io::Error::other("frame could not be encoded"))
-            .and_then(|data| std::fs::write(&path, &data));
+            .ok_or_else(unreadable)
+            .and_then(|data| match &self.save_frame {
+                Some(save) => save(&path, &data, index),
+                None => Ok(std::fs::write(&path, &data)?),
+            });
         if let Err(error) = written {
             // The disk is full, or the drive was unplugged.
             *failures += 1;
+            if matches!(error.code(), Some("workspace_full" | "workspace_forbidden")) {
+                // The job's budget is spent: trying again cannot help.
+                *failures = MAX_SAVE_FAILURES;
+            }
             tracing::warn!("timelapse {}: failed to save frame: {error}", self.worker.id);
             if *failures >= MAX_SAVE_FAILURES {
                 tracing::error!(
@@ -333,6 +351,9 @@ pub struct TimelapseStart {
     pub buffer: Option<Arc<FrameBuffer>>,
     pub reacquire: Option<Reacquire>,
     pub camera_name: Option<String>,
+    /// The owning node's persistent id, read from that node. Unified storage
+    /// places a peer's frames by it.
+    pub origin_node_id: Option<String>,
 }
 
 /// How to smooth a timelapse. `None` takes what the timelapse was started with.
@@ -351,6 +372,12 @@ struct State {
     encoding: HashSet<i64>,
     smoothing: HashSet<i64>,
     deleting: HashSet<i64>,
+    /// The workspace of each timelapse that unified storage is taking: its
+    /// stills while it captures, the encoder's output while it encodes.
+    storage_jobs: HashMap<i64, Arc<ProducerWorkspace>>,
+    /// Timelapses started as plain files in this run. They finish that way
+    /// even if a policy is applied while they capture.
+    legacy_jobs: HashSet<i64>,
 }
 
 type ConfigSource = Arc<dyn Fn() -> TimelapseConfig + Send + Sync>;
@@ -363,9 +390,54 @@ pub struct TimelapseService {
     store: Arc<Store>,
     paths: Arc<Paths>,
     config: ConfigSource,
+    /// Unified storage, which takes timelapses once a policy is applied.
+    storage: Option<Arc<StorageService>>,
     analysis: Mutex<Option<AnalysisHook>>,
     state: Mutex<State>,
     me: Weak<TimelapseService>,
+}
+
+/// The four things a timelapse can leave in the catalog. The stills come
+/// first: the workspace is accounted to them.
+const STORED_KINDS: [ContentKind; 4] = [
+    ContentKind::TimelapseFrame,
+    ContentKind::TimelapseVideo,
+    ContentKind::TimelapseSmooth,
+    ContentKind::Thumbnail,
+];
+
+fn timelapse_metadata(id: i64) -> serde_json::Map<String, serde_json::Value> {
+    let mut metadata = serde_json::Map::new();
+    metadata.insert("timelapse_id".to_string(), id.into());
+    metadata
+}
+
+/// Keep one still under unified storage: as an artifact, which outlives the
+/// workspace and the process, and as a file of the job for the encoder.
+fn save_storage_frame(
+    id: i64,
+    job: &ProducerWorkspace,
+    path: &Path,
+    data: &[u8],
+    index: i64,
+) -> tailcam_storage::Result<()> {
+    job.check(data.len() as i64)?;
+    let mut metadata = timelapse_metadata(id);
+    metadata.insert("frame_index".to_string(), index.into());
+    let details = Details { mime_type: Some("image/jpeg"), metadata, parent_id: None };
+    let artifact = job.put(ContentKind::TimelapseFrame, data, details)?;
+    storage::alias(&job.service, "timelapse", id, &format!("frame/{index:06}"), &artifact)?;
+    job.write(path, data)
+}
+
+/// File a smoothed video as an artifact. Returns the path its row may name:
+/// nothing when another node holds the bytes.
+fn file_smoothed(job: &ProducerWorkspace, id: i64, out: &Path) -> tailcam_storage::Result<String> {
+    let details =
+        Details { mime_type: Some("video/mp4"), metadata: timelapse_metadata(id), parent_id: None };
+    let artifact = job.finish(out, ContentKind::TimelapseSmooth, details)?;
+    storage::alias(&job.service, "timelapse", id, "smooth", &artifact)?;
+    storage::local_path(&job.service, &artifact)
 }
 
 fn spawn(name: String, work: impl FnOnce() + Send + 'static) {
@@ -436,21 +508,123 @@ fn encode_frames(frames_dir: &Path, fps: i64) -> Option<Encoded> {
 }
 
 impl TimelapseService {
+    /// `storage` is unified storage: with it, timelapses become artifacts
+    /// whenever a policy is applied. Without it they are always plain files.
     pub fn new(
         manager: Arc<CameraManager>,
         store: Arc<Store>,
         paths: Arc<Paths>,
         config: ConfigSource,
+        storage: Option<Arc<StorageService>>,
     ) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             manager,
             store,
             paths,
             config,
+            storage,
             analysis: Mutex::new(None),
             state: Mutex::new(State::default()),
             me: me.clone(),
         })
+    }
+
+    fn new_storage_job(
+        &self,
+        service: &Arc<StorageService>,
+        camera_id: &str,
+        origin_node_id: Option<&str>,
+    ) -> Result<Arc<ProducerWorkspace>, MediaError> {
+        Ok(Arc::new(ProducerWorkspace::new(service, &STORED_KINDS, camera_id, origin_node_id)?))
+    }
+
+    fn storage_job(&self, id: i64) -> Option<Arc<ProducerWorkspace>> {
+        self.state.lock().storage_jobs.get(&id).cloned()
+    }
+
+    /// The workspace an encode or a smoothing pass of this timelapse works
+    /// in, with its stills in place. `None` means plain files, where the row
+    /// says they are.
+    ///
+    /// A capture still running in this process has its workspace already.
+    /// Otherwise one is made now and filled: from the catalog, if the stills
+    /// are artifacts (they outlive the workspace they were captured in), or
+    /// from the timelapse's own folder if they are plain files and a policy
+    /// has been applied since. An encoder is never left to write beside
+    /// files on a drive the policy no longer names.
+    fn prepare_storage_frames(
+        &self,
+        id: i64,
+        record: &TimelapseRecord,
+    ) -> Result<Option<Arc<ProducerWorkspace>>, MediaError> {
+        {
+            let state = self.state.lock();
+            if state.legacy_jobs.contains(&id) {
+                return Ok(None);
+            }
+            if let Some(job) = state.storage_jobs.get(&id) {
+                return Ok(Some(job.clone()));
+            }
+        }
+        let Some(service) = &self.storage else { return Ok(None) };
+        let aliases = service.catalog.aliases("timelapse", &id.to_string())?;
+        let frames: Vec<_> =
+            aliases.iter().filter(|alias| alias.variant.starts_with("frame/")).collect();
+        if !storage::enabled(service)? && frames.is_empty() {
+            return Ok(None);
+        }
+        // Stills captured for a peer stay that peer's, so the new video is
+        // placed by the same rules they were.
+        let origin_node_id = match frames.first() {
+            Some(first) => {
+                service.catalog.get(&first.artifact_id)?.map(|artifact| artifact.origin_node_id)
+            }
+            None => None,
+        };
+        let job = self.new_storage_job(service, &record.camera_id, origin_node_id.as_deref())?;
+        let frames_dir = job.path().join("frames");
+        std::fs::create_dir(&frames_dir)?;
+        if frames.is_empty() {
+            for source in stills(Path::new(&record.frames_dir)) {
+                let Some(name) = source.file_name() else { continue };
+                job.check(std::fs::metadata(&source)?.len() as i64)?;
+                std::fs::copy(&source, frames_dir.join(name))?;
+            }
+        } else {
+            // In frame order, which is how the catalog lists the variants.
+            for entry in frames {
+                let index = entry.variant.split_once('/').map_or("", |(_, index)| index);
+                if index.len() != 6 || !index.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err(tailcam_storage::Error::value(
+                        "Invalid cataloged timelapse frame index",
+                    )
+                    .into());
+                }
+                let source = service.materialize(&entry.artifact_id, &job.lease)?;
+                job.check(std::fs::metadata(&source)?.len() as i64)?;
+                std::fs::copy(&source, frames_dir.join(format!("{index}.jpg")))?;
+            }
+        }
+        self.state.lock().storage_jobs.insert(id, job.clone());
+        // From here the row names the job's copy of the stills, as it does
+        // in 1.x: also for stills that are plain files in the timelapse's
+        // own folder, and although this workspace goes when the job is done.
+        self.patch(id, &[Patch::Text("frames_dir", frames_dir.display().to_string())]);
+        Ok(Some(job))
+    }
+
+    /// Drop a finished job's workspace, if it has one.
+    fn release_job(&self, id: i64) {
+        let job = {
+            let mut state = self.state.lock();
+            state.legacy_jobs.remove(&id);
+            state.storage_jobs.remove(&id)
+        };
+        if let Some(job) = job {
+            if let Err(error) = job.release() {
+                tracing::warn!("timelapse {id}: could not release its workspace: {error}");
+            }
+        }
     }
 
     /// Have frames of timelapses started with analysis on sent to `hook`.
@@ -471,6 +645,18 @@ impl TimelapseService {
         options: TimelapseStart,
     ) -> Result<Option<TimelapseRecord>, MediaError> {
         let config = (self.config)();
+        let managed = match &self.storage {
+            Some(service) if storage::enabled(service)? => Some(service),
+            _ => None,
+        };
+        let origin_node_id = options.origin_node_id.clone().filter(|id| !id.is_empty());
+        if managed.is_some() && !options.source_host.is_empty() && origin_node_id.is_none() {
+            return Err(storage::refused(
+                "source_identity_unavailable",
+                "Delegated capture requires a verified source node identity",
+            )
+            .into());
+        }
         let (buffer, reacquire) = match options.buffer {
             Some(buffer) => (buffer, options.reacquire),
             None => {
@@ -527,10 +713,41 @@ impl TimelapseService {
             source_host: options.source_host,
             ..Default::default()
         };
-        require_media_root(&self.paths)?;
-        let id = self.store.add_timelapse(&record)?;
+        // Under unified storage the destinations of everything this capture
+        // will produce, and its scratch space, are settled before it starts.
+        let job = match managed {
+            Some(service) => {
+                Some(self.new_storage_job(service, camera_id, origin_node_id.as_deref())?)
+            }
+            None => None,
+        };
+        if job.is_none() {
+            require_media_root(&self.paths)?;
+        }
+        let id = match self.store.add_timelapse(&record) {
+            Ok(id) => id,
+            Err(error) => {
+                if let Some(job) = &job {
+                    // Nothing was captured: the reservation has nothing to keep.
+                    let _ = job.release();
+                }
+                return Err(error.into());
+            }
+        };
         record.id = id;
-        let frames_dir = self.paths.timelapse_dir().join(id.to_string()).join("frames");
+        let frames_dir = {
+            let mut state = self.state.lock();
+            match &job {
+                Some(job) => {
+                    state.storage_jobs.insert(id, job.clone());
+                    job.path().join("frames")
+                }
+                None => {
+                    state.legacy_jobs.insert(id);
+                    self.paths.timelapse_dir().join(id.to_string()).join("frames")
+                }
+            }
+        };
         record.frames_dir = frames_dir.display().to_string();
         self.patch(id, &[Patch::Text("frames_dir", record.frames_dir.clone())]);
         std::fs::create_dir_all(&frames_dir)?;
@@ -572,10 +789,13 @@ impl TimelapseService {
             max_frames: record.max_frames,
             duration: (options.duration_seconds > 0.0)
                 .then(|| Duration::from_secs_f64(options.duration_seconds)),
+            save_frame: job.map(|job| -> SaveFrame {
+                Box::new(move |path, data, index| save_storage_frame(id, &job, path, data, index))
+            }),
             on_frame: Box::new(on_frame),
             on_complete: Box::new(move || {
                 if let Some(service) = me.upgrade() {
-                    service.finalize_async(id);
+                    service.finalize_in_background(id);
                 }
             }),
         };
@@ -610,12 +830,12 @@ impl TimelapseService {
     /// Stop a running capture and start encoding. Returns at once: joining
     /// the capture thread and encoding happen in the background, so neither
     /// the request nor the dashboard waits for them.
-    pub fn stop(&self, id: i64) -> Option<TimelapseRecord> {
+    pub fn stop(&self, id: i64) -> Result<Option<TimelapseRecord>, MediaError> {
         let Some(worker) = self.worker(id) else {
             // Nothing is capturing (already stopped, or interrupted): encode
             // whatever frames there are.
-            self.finalize_async(id);
-            return self.get(id);
+            self.finalize_async(id)?;
+            return Ok(self.get(id));
         };
         // Show the change straight away, for a Stop button that feels instant.
         let mut patches = vec![
@@ -636,33 +856,38 @@ impl TimelapseService {
                 return;
             }
             service.patch(id, &Self::progress(&worker));
-            service.finalize_async(id);
+            service.finalize_in_background(id);
         });
-        self.get(id)
+        Ok(self.get(id))
     }
 
     /// Encode, or encode again, a stopped or interrupted timelapse from its
     /// stored frames.
-    pub fn encode(&self, id: i64) -> Option<TimelapseRecord> {
+    pub fn encode(&self, id: i64) -> Result<Option<TimelapseRecord>, MediaError> {
         if self.worker(id).is_some_and(|worker| worker.is_alive()) {
             return self.stop(id); // the capture must finish before its frames are encoded
         }
-        self.finalize_async(id);
-        self.get(id)
+        self.finalize_async(id)?;
+        Ok(self.get(id))
     }
 
-    fn finalize_async(&self, id: i64) {
-        if !matches!(self.store.get_timelapse(id), Ok(Some(_))) {
-            return;
-        }
+    /// Start encoding, unless the timelapse is already being encoded or
+    /// deleted. Fails only if its stills cannot be made ready: they are kept
+    /// on a node that is away, or there is no room to work on them.
+    fn finalize_async(&self, id: i64) -> Result<(), MediaError> {
+        let Ok(Some(record)) = self.store.get_timelapse(id) else { return Ok(()) };
         {
             let mut state = self.state.lock();
             if state.encoding.contains(&id) || state.deleting.contains(&id) {
-                return;
+                return Ok(());
             }
             state.encoding.insert(id);
-            state.workers.remove(&id);
         }
+        if let Err(error) = self.prepare_storage_frames(id, &record) {
+            self.state.lock().encoding.remove(&id);
+            return Err(error);
+        }
+        self.state.lock().workers.remove(&id);
         self.patch(id, &[Patch::Text("state", "encoding".into())]);
         let me = self.me.clone();
         spawn(format!("timelapse-encode-{id}"), move || {
@@ -670,59 +895,114 @@ impl TimelapseService {
                 service.encode_job(id);
             }
         });
+        Ok(())
+    }
+
+    /// [`finalize_async`](Self::finalize_async) from a thread nobody waits
+    /// on: a capture that ended by itself, or was stopped.
+    fn finalize_in_background(&self, id: i64) {
+        if let Err(error) = self.finalize_async(id) {
+            tracing::warn!("timelapse {id}: could not start encoding: {error}");
+        }
+    }
+
+    /// Encode the stills. Returns the timelapse as it was when encoding
+    /// began, once the video is filed; `None` if there was nothing to encode.
+    fn encode_and_file(&self, id: i64) -> Result<Option<TimelapseRecord>, MediaError> {
+        let Some(record) = self.store.get_timelapse(id)? else { return Ok(None) };
+        let job = self.storage_job(id);
+        if let Some(job) = &job {
+            job.check(0)?;
+        }
+        let encoded = encode_frames(Path::new(&record.frames_dir), record.output_fps);
+        if let Some(job) = &job {
+            // The encoder's output cannot be bounded while it runs.
+            job.check(0)?;
+        }
+        let Some(encoded) = encoded else {
+            // Interrupted before a frame landed, or the encoder failed.
+            self.patch(id, &[Patch::Text("state", "error".into())]);
+            tracing::warn!("timelapse {id}: nothing to encode");
+            return Ok(None);
+        };
+        let size = std::fs::metadata(&encoded.video)?.len() as i64;
+        let mut video_path = encoded.video.display().to_string();
+        let mut thumb_path = encoded.thumb.as_ref().map(|thumb| thumb.display().to_string());
+        if let Some(job) = &job {
+            // The video and its thumbnail become artifacts. The row names
+            // their files only where this node holds the bytes.
+            let details = Details {
+                mime_type: Some("video/mp4"),
+                metadata: timelapse_metadata(id),
+                parent_id: None,
+            };
+            let artifact = job.finish(&encoded.video, ContentKind::TimelapseVideo, details)?;
+            storage::alias(&job.service, "timelapse", id, "video", &artifact)?;
+            video_path = storage::local_path(&job.service, &artifact)?;
+            if let Some(thumb_file) = &encoded.thumb {
+                let details = Details {
+                    mime_type: Some("image/jpeg"),
+                    parent_id: Some(&artifact.artifact_id),
+                    ..Details::default()
+                };
+                let thumb = job.finish(thumb_file, ContentKind::Thumbnail, details)?;
+                storage::alias(&job.service, "timelapse", id, "thumbnail", &thumb)?;
+                thumb_path =
+                    Some(storage::local_path(&job.service, &thumb)?).filter(|p| !p.is_empty());
+            }
+        }
+        self.patch(
+            id,
+            &[
+                Patch::Text("state", "complete".into()),
+                Patch::OptText("video_path", Some(video_path)),
+                Patch::OptText("thumb_path", thumb_path),
+                Patch::Int("size_bytes", size),
+                Patch::Int("width", i64::from(encoded.width)),
+                Patch::Int("height", i64::from(encoded.height)),
+                Patch::Int("frames_captured", encoded.frames),
+                Patch::OptReal("end_ts", Some(record.end_ts.unwrap_or_else(tailcam_store::now))),
+            ],
+        );
+        tracing::info!("timelapse {id} encoded: {} frames", encoded.frames);
+        Ok(Some(record))
     }
 
     fn encode_job(&self, id: i64) {
-        let record = self.store.get_timelapse(id).ok().flatten();
-        let encoded = record
-            .as_ref()
-            .and_then(|record| encode_frames(Path::new(&record.frames_dir), record.output_fps));
-        match (&record, encoded) {
-            (Some(record), Some(encoded)) => {
-                let size =
-                    std::fs::metadata(&encoded.video).map(|meta| meta.len() as i64).unwrap_or(0);
-                self.patch(
-                    id,
-                    &[
-                        Patch::Text("state", "complete".into()),
-                        Patch::OptText("video_path", Some(encoded.video.display().to_string())),
-                        Patch::OptText(
-                            "thumb_path",
-                            encoded.thumb.map(|thumb| thumb.display().to_string()),
-                        ),
-                        Patch::Int("size_bytes", size),
-                        Patch::Int("width", i64::from(encoded.width)),
-                        Patch::Int("height", i64::from(encoded.height)),
-                        Patch::Int("frames_captured", encoded.frames),
-                        Patch::OptReal(
-                            "end_ts",
-                            Some(record.end_ts.unwrap_or_else(tailcam_store::now)),
-                        ),
-                    ],
-                );
-                tracing::info!("timelapse {id} encoded: {} frames", encoded.frames);
-            }
-            (Some(_), None) => {
-                // Interrupted before a frame landed, or the encoder failed.
+        let encoded = match self.encode_and_file(id) {
+            Ok(encoded) => encoded,
+            Err(error) => {
+                // The workspace is kept, with whatever the encoder wrote.
+                tracing::error!("timelapse {id} encode failed: {error}");
                 self.patch(id, &[Patch::Text("state", "error".into())]);
-                tracing::warn!("timelapse {id}: nothing to encode");
+                None
             }
-            (None, _) => {}
+        };
+        let completed = encoded.is_some();
+        if let Some(record) = encoded.filter(|record| record.auto_smooth) {
+            let options = SmoothOptions {
+                target_fps: Some(record.smooth_target_fps),
+                interpolate: Some(record.smooth_interpolate),
+                deflicker: Some(record.smooth_deflicker),
+                engine: Some(record.smooth_engine),
+                quality: Some(record.smooth_quality),
+            };
+            if let Err(error) = self.smooth(id, options) {
+                // As in 1.x, a smoothing pass that cannot start marks the
+                // timelapse failed, though its video was just filed.
+                tracing::error!("timelapse {id}: automatic smoothing failed: {error}");
+                self.patch(id, &[Patch::Text("state", "error".into())]);
+            }
         }
-        self.state.lock().encoding.remove(&id);
-        if let Some(record) = record.filter(|record| record.auto_smooth) {
-            if matches!(self.store.get_timelapse(id), Ok(Some(done)) if done.state == "complete") {
-                let options = SmoothOptions {
-                    target_fps: Some(record.smooth_target_fps),
-                    interpolate: Some(record.smooth_interpolate),
-                    deflicker: Some(record.smooth_deflicker),
-                    engine: Some(record.smooth_engine),
-                    quality: Some(record.smooth_quality),
-                };
-                if let Err(error) = self.smooth(id, options) {
-                    tracing::warn!("timelapse {id}: automatic smoothing did not start: {error}");
-                }
-            }
+        let smoothing = {
+            let mut state = self.state.lock();
+            state.encoding.remove(&id);
+            state.smoothing.contains(&id)
+        };
+        // A smoothing pass that has started still needs the stills; it gives
+        // the workspace back itself.
+        if completed && !smoothing {
+            self.release_job(id);
         }
     }
 
@@ -748,16 +1028,27 @@ impl TimelapseService {
             }
         }
         let started = self.start_smoothing(id, options);
-        if started.is_none() {
+        if !matches!(started, Ok(Some(_))) {
             self.state.lock().smoothing.remove(&id);
         }
-        Ok(started)
+        started
     }
 
-    fn start_smoothing(&self, id: i64, options: SmoothOptions) -> Option<TimelapseRecord> {
-        let record = self.store.get_timelapse(id).ok().flatten()?;
+    fn start_smoothing(
+        &self,
+        id: i64,
+        options: SmoothOptions,
+    ) -> Result<Option<TimelapseRecord>, MediaError> {
+        let Some(mut record) = self.store.get_timelapse(id).ok().flatten() else {
+            return Ok(None);
+        };
+        if let Some(job) = self.prepare_storage_frames(id, &record)? {
+            // The stills may have just been put in a new place.
+            record = self.store.get_timelapse(id).ok().flatten().unwrap_or(record);
+            job.check(0)?;
+        }
         if stills(Path::new(&record.frames_dir)).is_empty() {
-            return None;
+            return Ok(None);
         }
         let target_fps = options.target_fps.filter(|v| *v != 0).unwrap_or(record.smooth_target_fps);
         let interpolate = options.interpolate.unwrap_or(record.smooth_interpolate);
@@ -783,13 +1074,19 @@ impl TimelapseService {
         let me = self.me.clone();
         spawn(format!("timelapse-smooth-{id}"), move || {
             if let Some(service) = me.upgrade() {
-                service.smooth_job(id, target_fps, interpolate, deflicker, &engine, &quality);
+                let completed =
+                    service.smooth_job(id, target_fps, interpolate, deflicker, &engine, &quality);
                 service.state.lock().smoothing.remove(&id);
+                if completed {
+                    service.release_job(id);
+                }
             }
         });
-        self.get(id)
+        Ok(self.get(id))
     }
 
+    /// Smooth the stills. True once the smoothed video is filed; a failed
+    /// pass keeps the workspace, so it can be tried again.
     fn smooth_job(
         &self,
         id: i64,
@@ -798,8 +1095,11 @@ impl TimelapseService {
         deflicker: bool,
         engine: &str,
         quality: &str,
-    ) {
-        let failed = || self.patch(id, &[Patch::Text("smooth_state", "error".into())]);
+    ) -> bool {
+        let failed = || {
+            self.patch(id, &[Patch::Text("smooth_state", "error".into())]);
+            false
+        };
         let (Some(record), Some(ffmpeg)) =
             (self.store.get_timelapse(id).ok().flatten(), crate::ffmpeg::path())
         else {
@@ -840,22 +1140,36 @@ impl TimelapseService {
             .is_some_and(|args| run_tool(&ffmpeg, &args, ENCODE_TIMEOUT, None))
                 && pending.exists();
         }
-        if ok && std::fs::rename(&pending, &out).is_ok() {
+        let completed = if ok && std::fs::rename(&pending, &out).is_ok() {
             let size = std::fs::metadata(&out).map(|meta| meta.len() as i64).unwrap_or(0);
-            self.patch(
-                id,
-                &[
-                    Patch::Text("smooth_state", "complete".into()),
-                    Patch::OptText("smooth_path", Some(out.display().to_string())),
-                    Patch::Int("smooth_size_bytes", size),
-                    Patch::Text("smooth_engine", used.into()),
-                ],
-            );
-            tracing::info!("timelapse {id} smoothed via {used}");
+            let filed = match self.storage_job(id) {
+                Some(job) => file_smoothed(&job, id, &out),
+                None => Ok(out.display().to_string()),
+            };
+            match filed {
+                Ok(smooth_path) => {
+                    self.patch(
+                        id,
+                        &[
+                            Patch::Text("smooth_state", "complete".into()),
+                            Patch::OptText("smooth_path", Some(smooth_path)),
+                            Patch::Int("smooth_size_bytes", size),
+                            Patch::Text("smooth_engine", used.into()),
+                        ],
+                    );
+                    tracing::info!("timelapse {id} smoothed via {used}");
+                    true
+                }
+                Err(error) => {
+                    tracing::error!("timelapse {id} smoothing failed: {error}");
+                    failed()
+                }
+            }
         } else {
-            failed();
-        }
+            failed()
+        };
         let _ = std::fs::remove_file(&pending);
+        completed
     }
 
     /// Interpolate with rife-ncnn-vulkan, then encode. The clip keeps its
@@ -933,46 +1247,83 @@ impl TimelapseService {
     }
 
     /// Delete a timelapse and its files. False if it does not exist, is
-    /// being encoded or smoothed, or its files could not be removed.
-    pub fn delete(&self, id: i64) -> bool {
+    /// being encoded or smoothed, or its files could not be removed. An
+    /// error is something else: this node may not delete stored content at
+    /// all (its storage role is off), or its database failed.
+    pub fn delete(&self, id: i64) -> Result<bool, MediaError> {
         let worker = {
             let mut state = self.state.lock();
             if state.encoding.contains(&id)
                 || state.smoothing.contains(&id)
                 || !state.deleting.insert(id)
             {
-                return false; // an encoder still owns the files
+                return Ok(false); // an encoder still owns the files
             }
             state.workers.get(&id).cloned()
         };
-        let deleted = (|| {
-            if let Some(worker) = worker {
-                worker.stop();
-                if worker.is_alive() {
-                    return false;
-                }
-                self.state.lock().workers.remove(&id);
+        let deleted = self.delete_files_and_row(id, worker);
+        self.state.lock().deleting.remove(&id);
+        match deleted {
+            Err(error) if error.is_refusal_or_io() => {
+                tracing::warn!("timelapse {id}: could not delete its files: {error}");
+                Ok(false)
             }
-            let Some(record) = self.store.get_timelapse(id).ok().flatten() else { return false };
-            let job_dir = match Path::new(&record.frames_dir).parent() {
-                Some(parent) if !record.frames_dir.is_empty() => parent.to_path_buf(),
-                _ => self.paths.timelapse_dir().join(id.to_string()),
-            };
+            other => other,
+        }
+    }
+
+    fn delete_files_and_row(
+        &self,
+        id: i64,
+        worker: Option<Arc<Worker>>,
+    ) -> Result<bool, MediaError> {
+        if let Some(worker) = worker {
+            worker.stop();
+            if worker.is_alive() {
+                return Ok(false);
+            }
+            self.state.lock().workers.remove(&id);
+        }
+        let Some(record) = self.store.get_timelapse(id).ok().flatten() else { return Ok(false) };
+        if let Some(service) = &self.storage {
+            // What the catalog holds of it goes through the catalog, copies
+            // on other locations included.
+            let legacy_id = id.to_string();
+            if !service.catalog.aliases("timelapse", &legacy_id)?.is_empty() {
+                service.delete_family("timelapse", &legacy_id)?;
+            }
+        }
+        let job_dir = match Path::new(&record.frames_dir).parent() {
+            Some(parent) if !record.frames_dir.is_empty() => parent.to_path_buf(),
+            _ => self.paths.timelapse_dir().join(id.to_string()),
+        };
+        if let Some(job) = self.storage_job(id) {
+            job.release()?;
+            self.state.lock().storage_jobs.remove(&id);
+        } else if self.released_workspace(&job_dir)? {
+            // A workspace from an earlier run of the server: the reservation
+            // is in the database, so it is found without the job.
+        } else {
             // The folder above must be there (the drive is mounted), and the
             // job folder must be a real folder, not a link to somewhere else.
             if !job_dir.parent().is_some_and(Path::is_dir) || job_dir.is_symlink() {
-                return false;
+                return Ok(false);
             }
             if job_dir.exists() {
-                if let Err(error) = std::fs::remove_dir_all(&job_dir) {
-                    tracing::warn!("timelapse {id}: could not delete its files: {error}");
-                    return false;
-                }
+                std::fs::remove_dir_all(&job_dir)?;
             }
-            self.store.delete_timelapse(id).is_ok()
-        })();
-        self.state.lock().deleting.remove(&id);
-        deleted
+        }
+        self.store.delete_timelapse(id)?;
+        self.state.lock().legacy_jobs.remove(&id);
+        Ok(true)
+    }
+
+    /// Give back the workspace at `job_dir`, if that is what it is.
+    fn released_workspace(&self, job_dir: &Path) -> Result<bool, MediaError> {
+        match &self.storage {
+            Some(service) => Ok(service.release_workspace(job_dir)?),
+            None => Ok(false),
+        }
     }
 
     /// Stop every capture and save its progress. The next start marks these
@@ -1079,6 +1430,7 @@ mod tests {
             store.clone(),
             paths,
             Arc::new(TimelapseConfig::default),
+            None,
         );
         (root, store, service, manager)
     }
@@ -1121,7 +1473,7 @@ mod tests {
             Err(MediaError::CaptureBusy)
         ));
         assert_eq!(service.get(id).unwrap().width, 320, "live size comes from the worker");
-        let stopping = service.stop(id).unwrap();
+        let stopping = service.stop(id).unwrap().unwrap();
         assert_eq!(stopping.state, "encoding");
         wait("encode", || service.get(id).unwrap().state == "complete");
         let done = service.get(id).unwrap();
@@ -1149,10 +1501,10 @@ mod tests {
         );
         assert!(Path::new(&smoothed.smooth_path.unwrap()).exists());
         let job_dir = Path::new(&smoothed.frames_dir).parent().unwrap().to_path_buf();
-        assert!(service.delete(id));
+        assert!(service.delete(id).unwrap());
         assert!(!job_dir.exists());
         assert!(store.get_timelapse(id).unwrap().is_none());
-        assert!(!service.delete(id));
+        assert!(!service.delete(id).unwrap());
         manager.stop_all();
         let _ = std::fs::remove_dir_all(root);
     }
@@ -1180,10 +1532,10 @@ mod tests {
     #[test]
     fn stopping_something_unknown_is_harmless() {
         let (root, _store, service, manager) = fixture();
-        assert!(service.stop(999).is_none());
-        assert!(service.encode(999).is_none());
+        assert!(service.stop(999).unwrap().is_none());
+        assert!(service.encode(999).unwrap().is_none());
         assert!(service.smooth(999, SmoothOptions::default()).unwrap().is_none());
-        assert!(!service.delete(999));
+        assert!(!service.delete(999).unwrap());
         manager.stop_all();
         let _ = std::fs::remove_dir_all(root);
     }
