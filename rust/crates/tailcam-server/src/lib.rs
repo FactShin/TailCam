@@ -26,6 +26,7 @@ mod homekit;
 pub mod loopback;
 pub mod monitor;
 pub mod motion;
+pub mod people;
 pub mod principal;
 pub mod readiness;
 pub mod remote_feed;

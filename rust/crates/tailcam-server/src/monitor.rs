@@ -116,6 +116,7 @@ fn pass(ctx: &AppContext, seen: &mut Seen) {
         seen.last_prune = Some(Instant::now());
         prune_media(ctx);
         prune_evidence(ctx);
+        crate::people::prune_unknown(ctx);
         // Insights of events that are gone go with them.
         if let Err(error) = ctx.store.prune_event_insights() {
             tracing::debug!("could not prune event insights: {error}");

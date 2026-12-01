@@ -106,6 +106,8 @@ pub struct MotionEventData {
     pub activity: Option<String>,
     /// Where a tap on the alert should lead.
     pub link: Option<String>,
+    /// Whether a face was seen that is nobody's enrolled.
+    pub stranger: bool,
 }
 
 /// Why a channel could not deliver an event.
@@ -361,7 +363,20 @@ fn motion_event(c: &NotificationsConfig, motion: &MotionEventData) -> Option<Not
     }
     // An empty label reads as no label in the text; the payload keeps it.
     let named = label.filter(|label| !label.is_empty());
-    let title = format!("{} · {}", pytext::capitalize(named.unwrap_or("Motion")), motion.camera_id);
+    // Someone recognised is the headline; a face nobody knows is next;
+    // otherwise what was seen, as 1.x words it.
+    let subject = if !motion.people.is_empty() {
+        let shown = motion.people.iter().take(3).cloned().collect::<Vec<_>>().join(" & ");
+        match motion.people.len().saturating_sub(3) {
+            0 => shown,
+            more => format!("{shown} +{more}"),
+        }
+    } else if motion.stranger {
+        "Unknown person".to_string()
+    } else {
+        pytext::capitalize(named.unwrap_or("Motion"))
+    };
+    let title = format!("{subject} · {}", motion.camera_id);
     let body = match (motion.description.as_deref().filter(|text| !text.is_empty()), named) {
         (Some(description), _) => description.to_string(),
         (None, Some(label)) => format!("{label} ({})", pytext::percent0(conf)),

@@ -14,10 +14,12 @@ use thiserror::Error;
 use uuid::Uuid;
 
 mod label_chars;
+mod people;
 mod timelapse;
 mod training;
 mod watch;
 
+pub use people::{FaceRecord, NewFace, PersonRecord};
 pub use timelapse::{Patch, TimelapseAnalysisEvent, TimelapseRecord};
 pub use training::{
     class_label_is_safe, AnnotationRecord, ModelRecord, NewAnnotation, NewModel, NewReviewItem,
@@ -297,6 +299,7 @@ impl Store {
         tx.execute_batch(SCHEMA)?;
         // Tables that are new in 2.0, beside the ones 1.x defines.
         tx.execute_batch(watch::SCHEMA)?;
+        tx.execute_batch(people::SCHEMA)?;
         for (table, columns) in ADDED_COLUMNS {
             let existing = column_names(&tx, table)?;
             for (name, definition) in *columns {

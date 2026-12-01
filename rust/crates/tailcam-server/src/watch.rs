@@ -23,6 +23,7 @@ use tailcam_store::EventInsight;
 
 use crate::ai::analysis_pixels;
 use crate::context::AppContext;
+use crate::people::Recognised;
 use crate::routes::v2::detection_settings;
 
 /// The most frames one event is looked at through.
@@ -305,6 +306,57 @@ fn event_link(ctx: &AppContext) -> Option<String> {
     (!base.is_empty()).then(|| format!("{base}/events"))
 }
 
+fn shows_a_person(sighting: &Sighting) -> bool {
+    sighting.found.iter().any(|d| d.label.eq_ignore_ascii_case("person"))
+}
+
+/// Say whose faces are in a sighting: with this node's own face models, or
+/// through the node that does the analysis for this one. `None` when
+/// neither can look right now.
+fn recognise(
+    ctx: &AppContext,
+    camera_id: &str,
+    event_id: i64,
+    sighting: &Sighting,
+) -> Option<Recognised> {
+    if ctx.ai.faces.enabled() {
+        let image = sighting.frame.rgb()?;
+        let seen = crate::people::look(ctx, &image, &sighting.found)?;
+        return Some(crate::people::of_event(ctx, camera_id, event_id, &seen));
+    }
+    // The frame as it is: faces need the detail.
+    let remote = ctx.remote_detector()?;
+    let jpeg = sighting.frame.jpeg(&StreamTransform::default(), 90, true)?;
+    let answer = remote.recognize(&jpeg, camera_id)?;
+    if answer.get("ready").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let mut who = Recognised::default();
+    let mut people = Vec::new();
+    for face in answer.get("faces").and_then(Value::as_array).into_iter().flatten() {
+        match face.get("name").and_then(Value::as_str) {
+            Some(name) if !who.names.iter().any(|known| known == name) => {
+                who.names.push(name.to_string());
+                people.push(json!({
+                    "person_id": face.get("person_id"),
+                    "name": name,
+                    "similarity": face.get("similarity"),
+                    "face_id": null,
+                }));
+            }
+            Some(_) => {}
+            None => {
+                who.stranger = true;
+                people.push(json!({
+                    "person_id": null, "name": "", "similarity": 0.0, "face_id": null,
+                }));
+            }
+        }
+    }
+    who.people = Value::Array(people);
+    Some(who)
+}
+
 /// Settle one motion event: confirm it, record what was concluded, give it
 /// its picture and raise the alert. `thumbnail` saves a frame as the
 /// event's thumbnail the way this node keeps thumbnails; `evidence` keeps
@@ -349,7 +401,19 @@ pub fn settle(
         (Some(jpeg), Some(_)) => evidence(jpeg),
         _ => None,
     };
-    let labelled = summary(&verdict);
+    let mut labelled = summary(&verdict);
+    // Who: the faces in the best frame, against the people enrolled.
+    let recognised = match &verdict.best {
+        Some(sighting) if config.recognize && shows_a_person(sighting) => {
+            recognise(ctx, camera_id, event_id, sighting)
+        }
+        _ => None,
+    };
+    if let (Some(who), Some((_, description, _))) = (&recognised, &mut labelled) {
+        if !who.names.is_empty() {
+            *description = format!("{} — {description}", who.names.join(" & "));
+        }
+    }
     if let Some((label, description, confidence)) = &labelled {
         let saved =
             ctx.store.set_event_analysis(event_id, label, Some(description), Some(*confidence));
@@ -370,7 +434,7 @@ pub fn settle(
         frames_seen: i64::from(verdict.frames_seen),
         frames_with: i64::from(verdict.frames_with),
         confirm_ms: verdict.elapsed.as_millis().min(i64::MAX as u128) as i64,
-        people: "[]".to_string(),
+        people: recognised.as_ref().map_or_else(|| "[]".to_string(), |who| who.people.to_string()),
         activity: String::new(),
         has_evidence: kept.is_some(),
         evidence_path: kept.unwrap_or_default(),
@@ -390,6 +454,8 @@ pub fn settle(
         image: picture,
         confirmed: verdict.confirmed,
         link: event_link(ctx),
+        people: recognised.as_ref().map(|who| who.names.clone()).unwrap_or_default(),
+        stranger: recognised.as_ref().is_some_and(|who| who.stranger),
         ..MotionEventData::default()
     });
     if sent {

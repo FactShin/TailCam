@@ -120,9 +120,20 @@ jobs:
       - name: Build
         working-directory: rust
         run: cargo build -p tailcam
+      # The people tests need the face models and photographs of faces, which
+      # do not belong in the repository. Fetched once, checked against pinned
+      # checksums, and kept between runs.
+      - uses: actions/cache@v4
+        with:
+          path: face-fixtures
+          key: face-fixtures-${{ hashFiles('.github/scripts/face_fixtures.sh') }}
+      - name: Face models and test photographs
+        run: bash .github/scripts/face_fixtures.sh face-fixtures
       - name: Conformance suite passes against the Rust binary
         env:
           TAILCAM_BIN: ${{ github.workspace }}/rust/target/debug/tailcam
+          TAILCAM_FACE_MODELS: ${{ github.workspace }}/face-fixtures/models
+          TAILCAM_FACE_PICTURES: ${{ github.workspace }}/face-fixtures/pictures
         run: grep -v '^#' rust/conformance-gate.txt | xargs python -m pytest
       # The gate above runs with no Python TailCam installed, which is the
       # point of it. This step puts the 1.x reference beside the build and

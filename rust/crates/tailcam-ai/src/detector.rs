@@ -12,18 +12,17 @@
 //! SHA-256 before it is ever loaded.
 
 use std::fs;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
-use sha2::{Digest, Sha256};
 use tailcam_core::config::AppConfig;
 use tailcam_imaging::RgbImage;
 
 use crate::engine::YoloEngine;
 use crate::http::Http;
+use crate::pinned::{self, PinnedFile, Step};
 use crate::Detection;
 
 /// The 80 COCO class names, in model output order.
@@ -47,7 +46,6 @@ pub const COCO_CLASSES: [&str; 80] = [
 /// What the engine reports itself as.
 pub const ENGINE: &str = "tract";
 
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 /// After a failure (offline, blocked URL) retry at most this often: a
 /// detection is asked for every second or so per open viewer.
 const RETRY_BACKOFF: Duration = Duration::from_secs(60);
@@ -136,24 +134,6 @@ struct Inner {
 #[derive(Clone)]
 pub struct BuiltinDetector {
     inner: Arc<Inner>,
-}
-
-fn sha256_file(path: &Path) -> std::io::Result<String> {
-    let mut file = fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut chunk = vec![0u8; 1 << 16];
-    loop {
-        let read = file.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&chunk[..read]);
-    }
-    Ok(hex(&hasher.finalize()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 impl BuiltinDetector {
@@ -406,67 +386,18 @@ impl Inner {
 
     /// Fetch the weights unless a verified copy is already on disk.
     fn download(&self, dest: &Path) -> Result<(), String> {
-        if dest.is_file() {
-            if sha256_file(dest).is_ok_and(|sum| sum == self.source.sha256) {
-                return Ok(());
-            }
-            // Left by an interrupted download, or not the file we pinned.
-            tracing::info!("{} failed its checksum; downloading it again", dest.display());
-            let _ = fs::remove_file(dest);
-        }
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        let mut part = dest.as_os_str().to_owned();
-        part.push(".part");
-        let part = PathBuf::from(part);
-        let mut last_error = String::from("no download source");
-        for url in &self.source.urls {
-            self.set(|state| {
+        let wanted = PinnedFile {
+            urls: self.source.urls.clone(),
+            sha256: self.source.sha256.clone(),
+            label: self.source.label.clone(),
+        };
+        pinned::ensure(&self.http, &wanted, dest, &|step| match step {
+            Step::Starting => self.set(|state| {
                 state.detail = format!("downloading {}", self.source.label);
                 state.percent = 0.0;
-            });
-            let fetched = self.http.block(self.fetch(url, &part)).and_then(|sum| {
-                if sum != self.source.sha256 {
-                    return Err("the file does not match its published checksum".to_string());
-                }
-                fs::rename(&part, dest).map_err(|error| error.to_string())
-            });
-            match fetched {
-                Ok(()) => return Ok(()),
-                Err(error) => {
-                    tracing::info!(
-                        "download of {} from {url} failed ({error}); trying next source",
-                        self.source.label
-                    );
-                    let _ = fs::remove_file(&part);
-                    last_error = error;
-                }
-            }
-        }
-        Err(format!("could not download {}: {last_error}", self.source.label))
-    }
-
-    /// Stream one source to `part`; the SHA-256 of what was written.
-    async fn fetch(&self, url: &str, part: &Path) -> Result<String, String> {
-        let text = |error: reqwest::Error| error.to_string();
-        let request = self.http.downloads.get(url).timeout(DOWNLOAD_TIMEOUT);
-        let mut response = request.send().await.map_err(text)?.error_for_status().map_err(text)?;
-        let total = response.content_length().unwrap_or(0);
-        let mut file = fs::File::create(part).map_err(|error| error.to_string())?;
-        let mut hasher = Sha256::new();
-        let mut done = 0u64;
-        while let Some(chunk) = response.chunk().await.map_err(text)? {
-            file.write_all(&chunk).map_err(|error| error.to_string())?;
-            hasher.update(&chunk);
-            done += chunk.len() as u64;
-            if total > 0 {
-                let percent = (1000.0 * done as f64 / total as f64).round() / 10.0;
-                self.set(|state| state.percent = percent);
-            }
-        }
-        file.sync_all().map_err(|error| error.to_string())?;
-        Ok(hex(&hasher.finalize()))
+            }),
+            Step::Percent(percent) => self.set(|state| state.percent = percent),
+        })
     }
 }
 
@@ -474,7 +405,9 @@ impl Inner {
 mod tests {
     use super::*;
     use crate::darknet::tests::{tiny_weights, TINY};
-    use std::io::{BufRead, BufReader};
+    use crate::pinned::hex;
+    use sha2::{Digest, Sha256};
+    use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicUsize, Ordering};
 

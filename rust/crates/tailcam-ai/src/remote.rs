@@ -99,6 +99,26 @@ impl RemoteDetector {
     }
 
     fn post(&self, image: &RgbImage, mode: &str) -> Option<Value> {
+        self.send("/api/detect-image", &[("mode", mode)], || to_jpeg(image))
+    }
+
+    /// Ask the peer whose faces are in a picture (`/api/v2/recognize`). The
+    /// picture goes as it is: faces need the detail a shrunk upload loses.
+    /// Nothing when the peer is unavailable or is a 1.x node.
+    ///
+    /// The peer is asked to keep a face that is nobody's, under the
+    /// camera's id: that is where the people are, and where it can be named.
+    pub fn recognize(&self, jpeg: &[u8], camera_id: &str) -> Option<Value> {
+        let query = [("keep", "true"), ("camera_id", camera_id)];
+        self.send("/api/v2/recognize", &query, || Ok(jpeg.to_vec()))
+    }
+
+    fn send(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        payload: impl FnOnce() -> Result<Vec<u8>, String>,
+    ) -> Option<Value> {
         if self.backing_off() {
             return None;
         }
@@ -106,13 +126,13 @@ impl RemoteDetector {
             self.health.lock().last_error = "detection node not found on the tailnet".to_string();
             return None;
         };
-        let answer = to_jpeg(image).and_then(|payload| {
+        let answer = payload().and_then(|payload| {
             self.http.block(async {
                 let response = self
                     .http
                     .api
-                    .post(format!("{base}/api/detect-image"))
-                    .query(&[("mode", mode)])
+                    .post(format!("{base}{path}"))
+                    .query(query)
                     .header("Content-Type", "image/jpeg")
                     .body(payload)
                     .timeout(TIMEOUT)

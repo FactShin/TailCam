@@ -63,6 +63,7 @@ Useful switches:
 | `test_plugins.py` | The four published plugins, end to end: listing, ntfy on the wire, the event log, labels from an OpenAI-compatible endpoint, toggling without a restart |
 | `test_v2.py` | `/api/v2`: one settings document per camera, device controls, the AI setup view (skipped for the reference) |
 | `test_watch.py` | Smart alerts (`/api/v2/watch`, `/api/v2/events`): motion confirmed by the local model before it raises an alert, the alert's picture, the built-in phone push, the evidence picture and where a storage policy places it, what an unconfirmed event does, and that a node with nothing to look with still alerts (skipped for the reference) |
+| `test_people.py` | People (`/api/v2/people`, `/api/v2/faces`, `/api/v2/recognize`): enrolling, renaming and forgetting; and, where the face models and photographs are provided (`TAILCAM_FACE_MODELS`, `TAILCAM_FACE_PICTURES`; `.github/scripts/face_fixtures.sh` fetches them), a person enrolled from one photo recognised in another, a stranger kept once and named, and a motion event whose alert says who is there (skipped for the reference) |
 
 Every JSON response that goes through `harness/client.py` is also validated against
 `contract/openapi.json`, with one rule stricter than the published schema: every declared property

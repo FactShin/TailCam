@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
 use serde_json::Value;
+use tailcam_ai::people::FaceService;
 use tailcam_ai::{
     BuiltinDetector, Http, InferenceRouter, ModelLoader, ModelPuller, OllamaAnalyzer,
     RemoteDetector,
@@ -28,6 +29,8 @@ pub struct AiServices {
     pub analyzer: Arc<OllamaAnalyzer>,
     pub pulls: ModelPuller,
     pub detector: BuiltinDetector,
+    /// The face models, for recognising people. Fetched when first wanted.
+    pub faces: FaceService,
     pub inference: Arc<InferenceRouter>,
     /// The client for the node detection is routed to, and the reference it
     /// was built for.
@@ -67,6 +70,12 @@ impl AiServices {
         ));
         Self {
             pulls: ModelPuller::new(config.clone(), http.clone()),
+            faces: FaceService::new(
+                config.clone(),
+                paths.models_dir().join("faces"),
+                http.clone(),
+                move || analysis,
+            ),
             http,
             analyzer,
             detector,

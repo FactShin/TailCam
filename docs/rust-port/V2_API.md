@@ -291,6 +291,60 @@ A dashboard showing a whole fleet lists events with `/api/events` as before and 
 the insights of the events it owns: `GET /api/v2/events/insights?ids=41,42` answers
 `{"41": {...}}`, leaving out events that have none.
 
+## People
+
+`/api/v2/people`, `/api/v2/faces`, `/api/v2/recognize`. Off unless `recognize` is switched on in
+`/api/v2/watch`.
+
+A person is a name and the faces enrolled for them. A face is found in a picture, turned upright
+by its eyes, nose and mouth, and read into 128 numbers, a signature that is close for two pictures
+of one person and far apart for two people. Recognising someone is comparing a face's signature
+with the signatures enrolled; the line between "the same person" and "someone else" is
+`match_threshold` (0.363, the value the model's authors give).
+
+Two open models do it, on the same pure-Rust engine as the built-in detector: YuNet finds faces
+(MIT, 0.2 MB) and SFace reads them (Apache-2.0, 37 MB), both from the OpenCV model zoo. They are
+fetched the first time they are wanted and checked against a pinned SHA-256. On the same pixels
+this build's boxes, points and signatures are OpenCV's own, number for number.
+
+**Nothing leaves the node.** No picture and no signature is sent anywhere. A face's small picture
+and its signature are in its database row, so forgetting a person removes everything about them.
+
+| Route | Does |
+|---|---|
+| `GET /api/v2/people` | Everyone enrolled (`id`, `name`, `faces`, `last_face_ts`), how many faces wait to be named (`unknown`), and `status`: `off`, `idle`, `downloading`, `ready` or `error`, with a `note` and a `next_step`. |
+| `POST /api/v2/people` `{"name"}` | Add a person. |
+| `PATCH /api/v2/people/{id}` `{"name"}` | Rename. |
+| `DELETE /api/v2/people/{id}` | Forget: the person and every face of theirs. |
+| `POST /api/v2/people/{id}/faces` | Enrol a photo: the request body is a JPEG, and the largest face in it is taken. 422 when no face is found, 409 while the models are not ready. |
+| `GET /api/v2/faces?person_id=` or `?unknown=true` | One person's faces, or the ones nobody has named, newest first. |
+| `GET /api/v2/faces/{id}/image` | The face, upright, a 112-pixel JPEG. |
+| `POST /api/v2/faces/{id}/assign` `{"person_id"}` | Say whose a face is; `null` makes it nobody's again. This is how a stranger the cameras saw becomes someone they recognise. |
+| `DELETE /api/v2/faces/{id}` | Remove one face. |
+| `POST /api/v2/recognize` | Whose faces are in a picture (the body, a JPEG): each with its box, and a `name` or `null`. Keeps nothing, unless asked to with `keep=true&camera_id=`, which is how a node that leaves the analysis to this one hands over its strangers. |
+
+In a motion event (smart alerts on, and something watched was a person), the faces in the event's
+best frame are looked for, in the whole frame first and then closer in on the person if none is
+found. The event's insight lists them:
+
+```json
+"people": [
+  {"person_id": 3, "name": "Ada", "similarity": 0.74, "face_id": null},
+  {"person_id": null, "name": "", "similarity": 0.0, "face_id": 12}
+]
+```
+
+The alert is headed by who it is: `Ada · Front door`, or `Unknown person · Front door` for a face
+nobody is enrolled for. A stranger's face is kept once (one like it that is already waiting is not
+kept again) and dropped after `keep_unknown_days` if nobody names it.
+
+Recognition runs where the analysis role is. A camera node that sends its detection to another
+node (`[detection] node`) sends its event frames to that node's `/api/v2/recognize` too, so one
+node holds the people for the fleet.
+
+Its limits are the usual ones: a face has to be reasonably towards the camera and a few dozen
+pixels wide. A camera that looks down on the tops of heads will report people it cannot name.
+
 ## Compatibility
 
 - Everything v2 stores for a camera is in that camera's existing settings row, under keys 1.x does
@@ -298,5 +352,5 @@ the insights of the events it owns: `GET /api/v2/events/insights?ids=41,42` answ
   the exact row 1.x wrote.
 - A node downgraded to 1.x reads the row and ignores those keys.
 - The 1.x camera routes show the same camera: a change made through either API is visible in both.
-- Event insights are kept in a table of their own (`event_insights`). No table or column 1.x reads
+- Event insights, people and faces are kept in tables of their own (`event_insights`, `people`, `faces`). No table or column 1.x reads
   is changed, and a 1.x process opening the database never looks at it.

@@ -158,6 +158,52 @@ pub fn resize_exact(image: &RgbImage, width: u32, height: u32) -> Result<RgbImag
     resample(image, None, width.max(1), height.max(1), algorithm)
 }
 
+/// A 2x3 affine map from a point in the source picture to one in the
+/// output: `[[a, b, tx], [c, d, ty]]`.
+pub type Affine = [[f64; 3]; 2];
+
+/// Redraw `image` through an affine map into a picture of the given size,
+/// blending the four nearest source pixels. What falls outside the source is
+/// black. This is what turns a face upright for recognition.
+pub fn warp_affine(image: &RgbImage, map: &Affine, width: u32, height: u32) -> RgbImage {
+    let mut out = RgbImage::new(width, height);
+    let [[a, b, tx], [c, d, ty]] = *map;
+    let det = a * d - b * c;
+    if det.abs() < 1e-12 || image.width == 0 || image.height == 0 {
+        return out;
+    }
+    // The inverse map: for each output pixel, where it comes from.
+    let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
+    let (itx, ity) = (-(ia * tx + ib * ty), -(ic * tx + id * ty));
+    let (source_w, source_h) = (i64::from(image.width), i64::from(image.height));
+    let stride = image.width as usize * 3;
+    let sample = |x: i64, y: i64, channel: usize| -> f64 {
+        if x < 0 || y < 0 || x >= source_w || y >= source_h {
+            0.0
+        } else {
+            f64::from(image.data[y as usize * stride + x as usize * 3 + channel])
+        }
+    };
+    for y in 0..height {
+        let row = out.row_mut(y);
+        for x in 0..width {
+            let sx = ia * f64::from(x) + ib * f64::from(y) + itx;
+            let sy = ic * f64::from(x) + id * f64::from(y) + ity;
+            let (x0, y0) = (sx.floor(), sy.floor());
+            let (fx, fy) = (sx - x0, sy - y0);
+            let (x0, y0) = (x0 as i64, y0 as i64);
+            for channel in 0..3 {
+                let top = sample(x0, y0, channel) * (1.0 - fx) + sample(x0 + 1, y0, channel) * fx;
+                let bottom =
+                    sample(x0, y0 + 1, channel) * (1.0 - fx) + sample(x0 + 1, y0 + 1, channel) * fx;
+                let value = top * (1.0 - fy) + bottom * fy;
+                row[x as usize * 3 + channel] = value.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,6 +254,35 @@ mod tests {
         // 5 * 2 / 4 = 2.5 rounds to even.
         assert_eq!(limited_size(4, 5, 2), (2, 2));
         assert_eq!(limited_size(4000, 1, 2), (2, 1));
+    }
+
+    #[test]
+    fn an_affine_map_moves_scales_and_turns_a_picture() {
+        // One bright pixel at (2, 1) in a 4x3 picture.
+        let mut image = RgbImage::new(4, 3);
+        image.row_mut(1)[6..9].copy_from_slice(&[200, 100, 50]);
+
+        // Unchanged, then moved right by one and down by one.
+        let same = warp_affine(&image, &[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], 4, 3);
+        assert_eq!(same, image);
+        let moved = warp_affine(&image, &[[1.0, 0.0, 1.0], [0.0, 1.0, 1.0]], 5, 4);
+        assert_eq!(moved.pixel(3, 2), [200, 100, 50]);
+        assert_eq!(moved.pixel(2, 1), [0, 0, 0]);
+
+        // Twice the size: the pixel lands at (4, 2), and halfway to its
+        // neighbour is half as bright.
+        let doubled = warp_affine(&image, &[[2.0, 0.0, 0.0], [0.0, 2.0, 0.0]], 8, 6);
+        assert_eq!(doubled.pixel(4, 2), [200, 100, 50]);
+        assert_eq!(doubled.pixel(5, 2), [100, 50, 25]);
+
+        // A quarter turn about the origin, then shifted back into view:
+        // (x, y) goes to (-y + 2, x).
+        let turned = warp_affine(&image, &[[0.0, -1.0, 2.0], [1.0, 0.0, 0.0]], 3, 4);
+        assert_eq!(turned.pixel(1, 2), [200, 100, 50]);
+
+        // A map that cannot be undone draws nothing.
+        let flat = warp_affine(&image, &[[1.0, 1.0, 0.0], [1.0, 1.0, 0.0]], 4, 3);
+        assert_eq!(flat, RgbImage::new(4, 3));
     }
 
     #[test]

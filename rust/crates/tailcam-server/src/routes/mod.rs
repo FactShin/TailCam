@@ -29,6 +29,7 @@ pub mod timelapse;
 pub mod training;
 pub mod v2;
 pub mod v2_ai;
+pub mod v2_people;
 pub mod v2_watch;
 
 fn gone(_ctx: &AppContext, _req: &Req) -> HandlerResult {
@@ -47,6 +48,16 @@ pub fn table() -> Router {
     r.patch("/api/v2/defaults", sync(v2::update_defaults));
     r.get("/api/v2/ai", sync(v2_ai::status));
     r.post("/api/v2/ai/check", sync(v2_ai::check));
+    r.get("/api/v2/people", sync(v2_people::list));
+    r.post("/api/v2/people", sync(v2_people::create));
+    r.post("/api/v2/people/{person_id}/faces", sync(v2_people::add_face));
+    r.patch("/api/v2/people/{person_id}", sync(v2_people::rename));
+    r.delete("/api/v2/people/{person_id}", sync(v2_people::forget));
+    r.get("/api/v2/faces", sync(v2_people::faces_list));
+    r.get("/api/v2/faces/{face_id}/image", sync(v2_people::face_image));
+    r.post("/api/v2/faces/{face_id}/assign", sync(v2_people::assign));
+    r.delete("/api/v2/faces/{face_id}", sync(v2_people::delete_face));
+    r.post("/api/v2/recognize", sync(v2_people::recognize));
     r.get("/api/v2/watch", sync(v2_watch::get));
     r.patch("/api/v2/watch", sync(v2_watch::update));
     r.get("/api/v2/events/insights", sync(v2_watch::insights));

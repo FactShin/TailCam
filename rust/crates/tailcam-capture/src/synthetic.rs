@@ -6,10 +6,11 @@
 //! something to find.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use tailcam_imaging::RgbImage;
+use tailcam_imaging::{jpeg, ops, RgbImage};
 
 use crate::frame::Pixels;
 use crate::source::{
@@ -26,6 +27,64 @@ pub struct SyntheticSource {
     brightness: i64,
     /// Whether the white square is drawn: motion on demand.
     moving_square: bool,
+    scene: Scene,
+}
+
+/// A photograph for the test camera to look at, instead of its gradient.
+///
+/// For tests of what happens to a picture after it is captured (finding a
+/// face in a motion event, say), which a gradient cannot exercise. Named by
+/// `TAILCAM_SYNTHETIC_IMAGE`, a JPEG file; the file is looked at again every
+/// second or so, so replacing it changes the scene. The moving square still
+/// moves, along the bottom edge, so there is still motion to detect.
+#[derive(Default)]
+struct Scene {
+    path: Option<PathBuf>,
+    stamp: Option<SystemTime>,
+    /// The photograph fitted to the frame, and the frame size it was fitted to.
+    fitted: Option<(Arc<RgbImage>, (u32, u32))>,
+}
+
+impl Scene {
+    fn from_env() -> Self {
+        let path = std::env::var_os("TAILCAM_SYNTHETIC_IMAGE")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
+        Self { path, ..Self::default() }
+    }
+
+    /// The photograph centred on a black frame of the given size, keeping
+    /// its shape.
+    fn fit(picture: &RgbImage, width: u32, height: u32) -> Option<RgbImage> {
+        let scale = (f64::from(width) / f64::from(picture.width))
+            .min(f64::from(height) / f64::from(picture.height));
+        let w = ((f64::from(picture.width) * scale) as u32).clamp(1, width);
+        let h = ((f64::from(picture.height) * scale) as u32).clamp(1, height);
+        let scaled = ops::resize_exact(picture, w, h).ok()?;
+        let mut frame = RgbImage::new(width, height);
+        let (left, top) = (((width - w) / 2) as usize, (height - h) / 2);
+        for y in 0..h {
+            frame.row_mut(top + y)[left * 3..(left + w as usize) * 3]
+                .copy_from_slice(scaled.row(y));
+        }
+        Some(frame)
+    }
+
+    /// Load the photograph, again if the file or the frame size changed.
+    fn refresh(&mut self, width: u32, height: u32) {
+        let Some(path) = &self.path else { return };
+        let stamp = std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
+        let current = self.fitted.as_ref().is_some_and(|(_, size)| *size == (width, height));
+        if stamp == self.stamp && (current || stamp.is_none()) {
+            return;
+        }
+        self.stamp = stamp;
+        self.fitted = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| jpeg::decode(&bytes).ok())
+            .and_then(|picture| Self::fit(&picture, width, height))
+            .map(|frame| (Arc::new(frame), (width, height)));
+    }
 }
 
 /// The sizes the test camera offers, so a size picker has something to show.
@@ -73,6 +132,7 @@ impl SyntheticSource {
             next_due: None,
             brightness: 0,
             moving_square: true,
+            scene: Scene::from_env(),
         }
     }
 
@@ -91,22 +151,39 @@ impl SyntheticSource {
     pub fn render(&self) -> RgbImage {
         let (w, h) = (self.props.width.max(1) as usize, self.props.height.max(1) as usize);
         let index = self.frame_index;
-        let mut image = RgbImage::new(w as u32, h as u32);
-        let shift = (index as usize * 4) % w;
-        // One row of the sideways gradient, reused for every line.
-        let blue: Vec<u8> = (0..w).map(|x| (((x + shift) % w) * 255 / w) as u8).collect();
-        for y in 0..h {
-            let green = (y * 255 / h) as u8;
-            let row = image.row_mut(y as u32);
-            for (pixel, &b) in row.chunks_exact_mut(3).zip(&blue) {
-                pixel[1] = green;
-                pixel[2] = b;
+        let photograph = self
+            .scene
+            .fitted
+            .as_ref()
+            .filter(|(_, size)| *size == (w as u32, h as u32))
+            .map(|(frame, _)| frame);
+        let mut image = match photograph {
+            Some(frame) => (**frame).clone(),
+            None => {
+                let mut image = RgbImage::new(w as u32, h as u32);
+                let shift = (index as usize * 4) % w;
+                // One row of the sideways gradient, reused for every line.
+                let blue: Vec<u8> = (0..w).map(|x| (((x + shift) % w) * 255 / w) as u8).collect();
+                for y in 0..h {
+                    let green = (y * 255 / h) as u8;
+                    let row = image.row_mut(y as u32);
+                    for (pixel, &b) in row.chunks_exact_mut(3).zip(&blue) {
+                        pixel[1] = green;
+                        pixel[2] = b;
+                    }
+                }
+                image
             }
-        }
+        };
         if self.moving_square {
             let size = (w / 12).max(20).min(w).min(h);
             let cx = ((w - size) as f64 * (0.5 + 0.5 * (index as f64 / 15.0).sin())) as usize;
-            let cy = ((h - size) as f64 * (0.5 + 0.5 * (index as f64 / 23.0).cos())) as usize;
+            let cy = if photograph.is_some() {
+                // Out of the photograph's way.
+                h - size
+            } else {
+                ((h - size) as f64 * (0.5 + 0.5 * (index as f64 / 23.0).cos())) as usize
+            };
             for y in cy..(cy + size).min(h) {
                 let row = image.row_mut(y as u32);
                 row[cx * 3..(cx + size).min(w) * 3].fill(255);
@@ -131,6 +208,9 @@ impl CameraSource for SyntheticSource {
     fn read(&mut self) -> Option<Pixels> {
         if !self.opened {
             return None;
+        }
+        if self.frame_index % 15 == 0 {
+            self.scene.refresh(self.props.width.max(1), self.props.height.max(1));
         }
         let image = self.render();
         self.frame_index += 1;
@@ -200,6 +280,46 @@ mod tests {
         assert_eq!(offered.controls[0].value, Some(40));
         assert_eq!(offered.controls[1].value, Some(1));
         assert_eq!(camera.delivering().unwrap().width, 64);
+    }
+
+    #[test]
+    fn a_photograph_is_fitted_to_the_frame_and_replaced_when_its_file_is() {
+        let dir = std::env::temp_dir().join(format!("tailcam-scene-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("scene.jpg");
+        let save = |colour: [u8; 3], width: u32, height: u32| {
+            let mut picture = RgbImage::new(width, height);
+            for pixel in picture.data.chunks_exact_mut(3) {
+                pixel.copy_from_slice(&colour);
+            }
+            std::fs::write(&file, jpeg::encode(&picture, 95).unwrap()).unwrap();
+        };
+        // A tall red picture in a wide frame: bars left and right.
+        save([200, 30, 30], 40, 80);
+        let mut camera = source(160, 80);
+        camera.scene.path = Some(file.clone());
+        camera.open();
+        camera.scene.refresh(160, 80);
+        let frame = camera.render();
+        assert_eq!((frame.width, frame.height), (160, 80));
+        assert_eq!(frame.pixel(5, 10), [0, 0, 0]);
+        let middle = frame.pixel(80, 10);
+        assert!(middle[0] > 150 && middle[1] < 80, "{middle:?}");
+        // The square keeps to the bottom edge, so the picture stays in view.
+        assert!(frame.data[..160 * 3 * 40].iter().all(|value| *value < 255));
+        assert!(frame.row(79).contains(&255));
+
+        // The file is replaced: the scene follows.
+        std::thread::sleep(Duration::from_millis(20));
+        save([30, 30, 200], 40, 80);
+        let later = SystemTime::now() + Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+        camera.scene.refresh(160, 80);
+        let middle = camera.render().pixel(80, 10);
+        assert!(middle[2] > 150 && middle[0] < 80, "{middle:?}");
+        // No file: the gradient, as always.
+        assert!(source(64, 48).scene.fitted.is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
