@@ -24,6 +24,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # Line numbers in a backtrace and nothing more. Full debug information
+  # makes the program and every test binary several times larger, and a
+  # hosted runner's disk is small: the Linux job ran out of it.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
 jobs:
@@ -50,8 +54,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: rust-${{ runner.os }}-
+          key: rust-v2-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-v2-${{ runner.os }}-
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
@@ -70,6 +74,15 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./install/ci-check.ps1
+      # The cache is for the dependencies' builds. This workspace's own are
+      # rebuilt on every run and are most of the folder; left in, each new
+      # cache carries every earlier one's along until the disk is full.
+      - name: Leave only the dependencies' builds for the cache
+        if: always()
+        shell: bash
+        run: |
+          rm -rf target/debug/incremental target/debug/examples
+          find target/debug -maxdepth 2 -name '*tailcam*' -prune -exec rm -rf {} +
 
   container:
     name: Container (native image)
@@ -106,8 +119,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: rust-conformance-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: rust-conformance-${{ runner.os }}-
+          key: rust-conformance-v2-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-conformance-v2-${{ runner.os }}-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -146,3 +159,10 @@ jobs:
           TAILCAM_BIN: ${{ github.workspace }}/rust/target/debug/tailcam
           TAILCAM_REQUIRE_REFERENCE: "1"
         run: python -m pytest conformance/test_upgrade.py conformance/test_bridge.py
+      # As in the job above: only the dependencies' builds are worth keeping.
+      - name: Leave only the dependencies' builds for the cache
+        if: always()
+        working-directory: rust
+        run: |
+          rm -rf target/debug/incremental target/debug/examples
+          find target/debug -maxdepth 2 -name '*tailcam*' -prune -exec rm -rf {} +
