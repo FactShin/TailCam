@@ -73,3 +73,26 @@ build, including deep links, redirects, offline navigation, and fresh API/media
 responses. The PWA must never satisfy API or footage requests from its cache.
 Preserve the existing browser compilation target unless a browser-support change
 is intentional and documented.
+
+## Dependency advisories
+
+CI treats an advisory by where the package's code ends up:
+
+- **Blocks** pull requests, `main` and releases: runtime dependencies (what
+  `npm audit --omit=dev` reports), any package whose code is in the built
+  dashboard, and malicious packages anywhere in the tree. The second group is
+  measured from a sourcemap build on every run, because npm labels the Workbox
+  service-worker libraries dev-only although browsers run them.
+- **Reported, not blocking**: everything else, meaning tools that only run at
+  build or test time. These show as a warning on the CI run and in one issue
+  labelled `dashboard-audit`, which the `dashboard-audit` workflow opens,
+  rewrites when the advisory set changes, and closes once the audit is clean.
+
+Run the same check locally after `npm ci`:
+
+```bash
+python3 ../.github/scripts/dashboard_audit.py audit
+```
+
+It exits 1 for a blocking advisory, and 2 when the audit or the bundle
+measurement cannot be trusted, which fails CI as well.
