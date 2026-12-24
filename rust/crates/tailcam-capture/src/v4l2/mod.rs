@@ -106,6 +106,7 @@ pub struct V4l2Source {
     controls: HashMap<String, (u32, bool)>,
     last_error: String,
     reopen: bool,
+    captured_at: Option<Instant>,
 }
 
 impl V4l2Source {
@@ -119,6 +120,7 @@ impl V4l2Source {
             controls: HashMap::new(),
             last_error: String::new(),
             reopen: false,
+            captured_at: None,
         }
     }
 
@@ -239,7 +241,18 @@ impl CameraSource for V4l2Source {
 
     fn read(&mut self) -> Option<Pixels> {
         let (device, format) = (self.device.as_ref()?, self.format?);
-        device.read_frame(READ_TIMEOUT, |data| to_pixels(&format, data)).ok().flatten().flatten()
+        // Taken before the pixels are converted, which is not instant.
+        let mut captured_at = None;
+        let pixels = device.read_frame(READ_TIMEOUT, |data| {
+            captured_at = Some(Instant::now());
+            to_pixels(&format, data)
+        });
+        self.captured_at = captured_at;
+        pixels.ok().flatten().flatten()
+    }
+
+    fn captured_at(&self) -> Option<Instant> {
+        self.captured_at
     }
 
     fn grab(&mut self) -> bool {

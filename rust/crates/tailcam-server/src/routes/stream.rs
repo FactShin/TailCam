@@ -16,7 +16,7 @@ use bytes::Bytes;
 use futures_util::stream::{self, StreamExt};
 use http::header::{HeaderValue, CONTENT_TYPE};
 use http::StatusCode;
-use tailcam_capture::{Frame, FrameBuffer};
+use tailcam_capture::{Frame, FrameBuffer, ONE_SHOT_TIMEOUT};
 use tailcam_imaging::StreamTransform;
 
 use crate::api::{bytes, ApiError, HandlerResult, Req, Response};
@@ -157,14 +157,13 @@ pub async fn mjpeg(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
     Ok(response)
 }
 
-/// `GET /stream/{camera_id}/snapshot.jpg`: one frame, with the same view
-/// parameters as the stream. Viewers that cannot hold an MJPEG stream open
-/// (WebKit) poll this instead.
+/// `GET /stream/{camera_id}/snapshot.jpg`: one frame, captured after the
+/// request, with the same view parameters as the stream. Viewers that cannot
+/// hold an MJPEG stream open (WebKit) poll this instead.
 pub async fn snapshot(ctx: Arc<AppContext>, req: Req) -> HandlerResult {
     let view = view(&ctx, &req, false)?;
     let unavailable = || ApiError::unavailable("no frame available");
-    let frame =
-        view.buffer.wait_latest(None, Duration::from_secs(3)).await.ok_or_else(unavailable)?;
+    let frame = view.buffer.wait_fresh(ONE_SHOT_TIMEOUT).await.ok_or_else(unavailable)?;
     let jpeg = render(frame, view.transform, view.quality, view.native_ok)
         .await
         .ok_or_else(unavailable)?;

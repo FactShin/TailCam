@@ -7,10 +7,11 @@
 //! state of each possible source, and for anything that is not working, the
 //! next step in plain words.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::{json, Value};
 use tailcam_ai::{DetectOptions, Detection};
+use tailcam_capture::ONE_SHOT_TIMEOUT;
 
 use crate::ai::analysis_pixels;
 use crate::api::{json as reply, ApiError, HandlerResult, Req};
@@ -357,8 +358,7 @@ pub fn check(ctx: &AppContext, req: &Req) -> HandlerResult {
     let buffer = ctx.manager.get_buffer(&camera_id).ok_or_else(not_found)?;
 
     let (boxes_source, labels_source) = sources(ctx);
-    let image =
-        buffer.await_latest(None, Duration::from_secs(3)).and_then(|frame| analysis_pixels(&frame));
+    let image = buffer.await_fresh(ONE_SHOT_TIMEOUT).and_then(|frame| analysis_pixels(&frame));
     let Some(image) = image else {
         return Ok(reply(&json!({
             "camera_id": camera_id,

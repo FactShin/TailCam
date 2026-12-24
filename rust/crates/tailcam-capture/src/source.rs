@@ -1,5 +1,7 @@
 //! The camera source abstraction: the only code that touches a device.
 
+use std::time::Instant;
+
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::frame::Pixels;
@@ -257,6 +259,12 @@ pub trait CameraSource: Send {
 
     /// The next frame, or `None` if the read failed.
     fn read(&mut self) -> Option<Pixels>;
+
+    /// When the device delivered the frame `read` last returned. `None` if
+    /// the source cannot tell it apart from the moment `read` returned.
+    fn captured_at(&self) -> Option<Instant> {
+        None
+    }
 
     /// Advance the device by one frame without handing it on. Keeps a camera
     /// streaming while nobody consumes frames.
