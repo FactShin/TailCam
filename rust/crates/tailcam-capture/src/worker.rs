@@ -206,9 +206,10 @@ impl Shared {
                 } else {
                     match source.read() {
                         Some(pixels) => {
+                            let captured_at = source.captured_at().unwrap_or_else(Instant::now);
                             let transform = self.state.lock().transform;
                             // A frame with no readable header is a failed read.
-                            self.buffer.publish(pixels, transform).is_some()
+                            self.buffer.publish_captured(pixels, transform, captured_at).is_some()
                         }
                         None => false,
                     }

@@ -20,17 +20,17 @@ use tailcam_ai::{
     BuiltinDetector, Detection, Http, NoEngine, NoLabelStudio, NoLoader, NoVisionModels,
     OllamaAnalyzer,
 };
-use tailcam_capture::{enumerate, CameraDescriptor, CameraManager};
+use tailcam_capture::{enumerate, CameraDescriptor, CameraManager, Frame};
 use tailcam_core::config::AppConfig;
 use tailcam_core::paths::Paths;
-use tailcam_imaging::{jpeg, RgbImage};
+use tailcam_imaging::{jpeg, RgbImage, StreamTransform};
 use tailcam_storage::locations::Registration;
 use tailcam_storage::models::ArtifactState;
 use tailcam_storage::{ArtifactFilter, StorageService};
-use tailcam_store::{NewAnnotation, NewSample, RunRecord, Store};
+use tailcam_store::{NewAnnotation, NewSample, RunRecord, SampleRecord, Store};
 
 use crate::backends::{list_finetune_backends, list_labeling_backends, BackendSources};
-use crate::training::{RunNotifier, BASE_MODEL_NAME};
+use crate::training::{RunNotifier, BASE_MODEL_NAME, SAMPLE_QUALITY};
 use crate::{ActiveLearningService, Roles, StudioError, TrainingService};
 
 const CAMERA: &str = "/dev/video9";
@@ -445,6 +445,68 @@ fn collection_fills_the_active_dataset_from_the_cameras() {
     assert_eq!(thumb, thumbs.join(&name));
     let small = jpeg::dimensions(&std::fs::read(&thumb).unwrap()).unwrap();
     assert_eq!(small, (240, (image.1 * 240 / image.0).max(1)));
+}
+
+/// Leave the test camera alone until capture has stopped publishing, and
+/// return the frame that leaves in its buffer. Every frame of the test
+/// pattern differs from the ones before it.
+fn left_idle(node: &Node) -> Arc<Frame> {
+    let buffer = node.manager.get_buffer(CAMERA).unwrap();
+    let mut last = buffer.latest().unwrap();
+    let mut since = Instant::now();
+    wait_for("the camera to go idle", || {
+        let now = buffer.latest().unwrap();
+        if now.seq != last.seq {
+            (last, since) = (now, Instant::now());
+        }
+        (since.elapsed() > Duration::from_millis(500)).then_some(())
+    });
+    last
+}
+
+/// Whether a sample is a picture taken after `asked`, and not the frame an
+/// idle camera left behind.
+fn assert_fresh(sample: &SampleRecord, asked: f64, left_behind: &Frame) {
+    let old = left_behind.jpeg(&StreamTransform::default(), SAMPLE_QUALITY, true).unwrap();
+    assert!(std::fs::read(&sample.path).unwrap() != old, "the sample is the old frame");
+    assert!(sample.created_ts > asked, "{} is before {asked}", sample.created_ts);
+}
+
+#[test]
+fn a_collected_sample_is_captured_after_collection_asks() {
+    let node = Node::new();
+    let training = node.training(Arc::new(NoEngine), ALL_ROLES);
+    let dataset = training.create_dataset("Yard", "", "classification").unwrap();
+    let left_behind = left_idle(&node);
+    let asked = tailcam_store::now();
+    training.start_collection().unwrap();
+    let sample = wait_for("a collected sample", || {
+        node.store.list_samples(dataset.id, None, 10, 0).unwrap().pop()
+    });
+    training.stop_collection();
+    assert_fresh(&sample, asked, &left_behind);
+}
+
+#[test]
+fn an_active_learning_sample_is_captured_after_the_session_asks() {
+    let node = Node::new();
+    let training = node.training(Arc::new(NoEngine), ALL_ROLES);
+    let vision = Arc::new(FakeVision::default());
+    let active =
+        node.active(&training, vision.clone(), Arc::new(FakeLabelStudio::default()), ALL_ROLES);
+    configure(&node, |config| {
+        config.active_learning.labeling_model = "florence2".to_string();
+    });
+    *vision.script.lock() = VecDeque::from([Some(vec![found("cat", 0.9)])]);
+    let left_behind = left_idle(&node);
+    let asked = tailcam_store::now();
+    active.start().unwrap();
+    let sample = wait_for("a labeled sample", || {
+        let dataset = node.store.list_datasets().unwrap().pop()?;
+        node.store.list_samples(dataset.id, None, 10, 0).unwrap().pop()
+    });
+    active.stop();
+    assert_fresh(&sample, asked, &left_behind);
 }
 
 #[test]

@@ -12,6 +12,10 @@ use bytes::Bytes;
 use parking_lot::{Condvar, Mutex};
 use tailcam_imaging::{jpeg, ops, CameraTransform, RgbImage, StreamTransform};
 
+/// How long a one-shot read waits for its frame. Waking an idle camera takes
+/// up to two frame intervals, and a camera may be set to run at 1 fps.
+pub const ONE_SHOT_TIMEOUT: Duration = Duration::from_secs(3);
+
 /// A frame as the camera delivered it.
 #[derive(Clone)]
 pub enum Pixels {
@@ -29,8 +33,10 @@ type EncodeCell = Arc<OnceLock<Option<Bytes>>>;
 /// first use, and dropped with the frame.
 pub struct Frame {
     pub seq: u64,
-    /// Seconds since the Unix epoch.
+    /// When it was captured, in seconds since the Unix epoch.
     pub timestamp: f64,
+    /// The same moment on the monotonic clock, which never steps.
+    pub captured_at: Instant,
     source: Pixels,
     transform: CameraTransform,
     /// Size after the camera's rotation.
@@ -41,18 +47,25 @@ pub struct Frame {
 }
 
 impl Frame {
-    fn new(seq: u64, source: Pixels, transform: CameraTransform) -> Option<Self> {
+    fn new(
+        seq: u64,
+        source: Pixels,
+        transform: CameraTransform,
+        captured_at: Instant,
+    ) -> Option<Self> {
         let (width, height) = match &source {
             Pixels::Jpeg(data) => jpeg::dimensions(data)?,
             Pixels::Rgb(image) => (image.width, image.height),
         };
         let (width, height) =
             if transform.swaps_axes() { (height, width) } else { (width, height) };
-        let timestamp =
+        let now =
             SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let timestamp = now - captured_at.elapsed().as_secs_f64();
         Some(Self {
             seq,
             timestamp,
+            captured_at,
             source,
             transform,
             width,
@@ -201,11 +214,21 @@ impl FrameBuffer {
         }
     }
 
-    /// Publish a frame. `None` if a JPEG frame has no readable header; such
-    /// a frame is dropped rather than handed to viewers.
+    /// Publish a frame captured just now. `None` if a JPEG frame has no
+    /// readable header; such a frame is dropped rather than handed to viewers.
     pub fn publish(&self, pixels: Pixels, transform: CameraTransform) -> Option<Arc<Frame>> {
+        self.publish_captured(pixels, transform, Instant::now())
+    }
+
+    /// [`publish`](Self::publish) a frame the device delivered at `captured_at`.
+    pub fn publish_captured(
+        &self,
+        pixels: Pixels,
+        transform: CameraTransform,
+        captured_at: Instant,
+    ) -> Option<Arc<Frame>> {
         let mut slot = self.slot.lock();
-        let frame = Arc::new(Frame::new(slot.next_seq, pixels, transform)?);
+        let frame = Arc::new(Frame::new(slot.next_seq, pixels, transform, captured_at)?);
         slot.next_seq += 1;
         slot.frame = Some(frame.clone());
         drop(slot);
@@ -232,13 +255,31 @@ impl FrameBuffer {
         }
     }
 
-    fn newer(&self, last_seq: Option<u64>) -> Option<Arc<Frame>> {
-        self.slot.lock().frame.clone().filter(|frame| Some(frame.seq) != last_seq)
-    }
-
     /// Block until a frame other than `last_seq` is available, the timeout
     /// passes, or the buffer closes. For capture-side threads.
+    ///
+    /// With no `last_seq` to go by, the frame can be old: capture stops
+    /// publishing while nobody waits here. To read a single frame, use
+    /// [`await_fresh`](Self::await_fresh).
     pub fn await_latest(&self, last_seq: Option<u64>, timeout: Duration) -> Option<Arc<Frame>> {
+        self.await_frame(timeout, |frame| Some(frame.seq) != last_seq)
+    }
+
+    /// Block until a frame captured after this call is available.
+    ///
+    /// For one-shot reads (a snapshot, one detection). Waiting here also
+    /// wakes an idle capture loop. `None` if the timeout passes or the buffer
+    /// closes first, never an older frame.
+    pub fn await_fresh(&self, timeout: Duration) -> Option<Arc<Frame>> {
+        let asked = Instant::now();
+        self.await_frame(timeout, |frame| frame.captured_at > asked)
+    }
+
+    fn await_frame(
+        &self,
+        timeout: Duration,
+        wanted: impl Fn(&Frame) -> bool,
+    ) -> Option<Arc<Frame>> {
         self.touch();
         let deadline = Instant::now() + timeout;
         let mut slot = self.slot.lock();
@@ -246,8 +287,8 @@ impl FrameBuffer {
             if self.is_closed() {
                 return None;
             }
-            if let Some(frame) = slot.frame.clone().filter(|frame| Some(frame.seq) != last_seq) {
-                return Some(frame);
+            if let Some(frame) = slot.frame.as_ref().filter(|frame| wanted(frame)) {
+                return Some(frame.clone());
             }
             if self.published.wait_until(&mut slot, deadline).timed_out() {
                 return None;
@@ -262,6 +303,20 @@ impl FrameBuffer {
         last_seq: Option<u64>,
         timeout: Duration,
     ) -> Option<Arc<Frame>> {
+        self.wait_frame(timeout, |frame| Some(frame.seq) != last_seq).await
+    }
+
+    /// The async form of [`await_fresh`](Self::await_fresh).
+    pub async fn wait_fresh(&self, timeout: Duration) -> Option<Arc<Frame>> {
+        let asked = Instant::now();
+        self.wait_frame(timeout, |frame| frame.captured_at > asked).await
+    }
+
+    async fn wait_frame(
+        &self,
+        timeout: Duration,
+        wanted: impl Fn(&Frame) -> bool,
+    ) -> Option<Arc<Frame>> {
         self.touch();
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
@@ -273,7 +328,7 @@ impl FrameBuffer {
             if self.is_closed() {
                 return None;
             }
-            if let Some(frame) = self.newer(last_seq) {
+            if let Some(frame) = self.latest().filter(|frame| wanted(frame)) {
                 return Some(frame);
             }
             if tokio::time::timeout_at(deadline, notified).await.is_err() {
@@ -387,6 +442,54 @@ mod tests {
         });
         assert_eq!(buffer.await_latest(Some(0), Duration::from_secs(5)).unwrap().seq, 1);
         thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_fresh_frame_is_one_captured_after_the_request() {
+        let buffer = Arc::new(FrameBuffer::new());
+        buffer.publish(image(4, 2, 1), identity());
+        // The frame a camera nobody watches left behind.
+        assert_eq!(buffer.await_latest(None, Duration::from_millis(20)).unwrap().seq, 0);
+        assert!(buffer.await_fresh(Duration::from_millis(20)).is_none());
+        // Published after the request but captured before it: still too old.
+        let captured_before = Instant::now();
+        let publisher = buffer.clone();
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            publisher.publish_captured(image(4, 2, 2), identity(), captured_before);
+            std::thread::sleep(Duration::from_millis(30));
+            publisher.publish(image(4, 2, 3), identity());
+        });
+        let asked = Instant::now();
+        let frame = buffer.await_fresh(Duration::from_secs(5)).unwrap();
+        assert_eq!(frame.seq, 2);
+        assert!(frame.captured_at > asked);
+        thread.join().unwrap();
+        buffer.close();
+        assert!(buffer.await_fresh(Duration::from_secs(5)).is_none());
+    }
+
+    #[tokio::test]
+    async fn an_async_reader_gets_a_fresh_frame_too() {
+        let buffer = Arc::new(FrameBuffer::new());
+        buffer.publish(image(4, 2, 1), identity());
+        assert!(buffer.wait_fresh(Duration::from_millis(20)).await.is_none());
+        let publisher = buffer.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            publisher.publish(image(4, 2, 2), identity());
+        });
+        assert_eq!(buffer.wait_fresh(Duration::from_secs(5)).await.unwrap().seq, 1);
+    }
+
+    #[test]
+    fn a_frame_is_dated_by_its_capture_not_its_publishing() {
+        let captured_at = Instant::now();
+        std::thread::sleep(Duration::from_millis(200));
+        let frame =
+            FrameBuffer::new().publish_captured(image(4, 2, 1), identity(), captured_at).unwrap();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
+        assert!(now - frame.timestamp >= 0.19, "{}", now - frame.timestamp);
     }
 
     #[test]
