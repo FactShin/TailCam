@@ -158,7 +158,7 @@ class TrainingService:
         buffer = self._manager.get_buffer(camera_id)
         if buffer is None:
             return
-        frame = buffer.await_latest(-1, timeout=1.0)
+        frame = buffer.await_fresh()
         if frame is None:
             return
         label: str | None = None
@@ -168,7 +168,13 @@ class TrainingService:
             if result is not None:
                 label, confidence = result.label, result.confidence
         self._save_sample(
-            dataset_id, camera_id, frame.image, "collect", label=label, confidence=confidence
+            dataset_id,
+            camera_id,
+            frame.image,
+            "collect",
+            label=label,
+            confidence=confidence,
+            captured_ts=frame.timestamp,
         )
 
     def _save_sample(
@@ -179,8 +185,10 @@ class TrainingService:
         source: str,
         label: str | None = None,
         confidence: float | None = None,
+        captured_ts: float | None = None,
     ) -> int:
         self._role_check()
+        ts = time.time() if captured_ts is None else captured_ts
         if enabled(self._storage_service):
             service = self._storage_service
             policy_snapshot = service.get_policy().model_copy(deep=True)
@@ -212,7 +220,7 @@ class TrainingService:
                     source=source,
                     camera_id=camera_id,
                     host=self._host,
-                    created_ts=time.time(),
+                    created_ts=ts,
                     confidence=confidence,
                 )
             )
@@ -226,7 +234,6 @@ class TrainingService:
                 alias(service, "sample", sample_id, "annotation", annotation)
             self.collected_this_session += 1
             return sample_id
-        ts = time.time()
         stamp = datetime.fromtimestamp(ts).strftime("%Y%m%d-%H%M%S-%f")[:-3]
         safe = safe_filename(camera_id)
         frames_dir = paths.datasets_dir() / str(dataset_id) / "frames"

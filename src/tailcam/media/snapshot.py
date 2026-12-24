@@ -1,8 +1,7 @@
-"""Capture still images from a camera's latest frame."""
+"""Capture still images from a camera."""
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -33,13 +32,15 @@ class SnapshotService:
         self._storage_service = storage_service
 
     def capture(self, camera_id: str, trigger: str = "manual") -> MediaRecord | None:
+        """Save a frame captured after this call, dated by when it was captured.
+        ``None`` if the camera is unknown or delivered no frame in time."""
         use_storage = enabled(self._storage_service)
         if self._role_check is not None and not use_storage:
             self._role_check()
         buffer = self._manager.get_buffer(camera_id)
         if buffer is None:
             return None
-        frame = buffer.await_latest(-1, timeout=3.0)
+        frame = buffer.await_fresh()
         if frame is None:
             return None
 
@@ -60,7 +61,7 @@ class SnapshotService:
                 media_type="snapshot",
                 path=local_path(service, artifact),
                 thumbnail=local_path(service, thumb) or None,
-                created_ts=time.time(),
+                created_ts=frame.timestamp,
                 trigger=trigger,
                 size_bytes=artifact.size_bytes,
             )
@@ -69,16 +70,15 @@ class SnapshotService:
             alias(service, "media", record.id, "thumbnail", thumb)
             return record
 
-        ts = time.time()
+        ts = frame.timestamp
         stamp = datetime.fromtimestamp(ts).strftime("%Y%m%d-%H%M%S-%f")[:-3]
         safe_id = safe_filename(camera_id)
-        filename = f"{safe_id}_{stamp}.jpg"
         paths.require_media_root()
-        path = paths.media_dir() / filename
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(encode_jpeg(frame.image, quality=92))
+        path = _write_new(
+            paths.media_dir(), f"{safe_id}_{stamp}", encode_jpeg(frame.image, quality=92)
+        )
 
-        thumb_path = _write_thumbnail(frame.image, filename)
+        thumb_path = _write_thumbnail(frame.image, path.name)
         record = MediaRecord(
             id=None,
             camera_id=camera_id,
@@ -91,6 +91,25 @@ class SnapshotService:
         )
         record.id = self._store.add_media(record)
         return record
+
+
+def _write_new(folder: Path, stem: str, data: bytes) -> Path:
+    """Write ``<stem>.jpg``, or ``<stem>-2.jpg`` and so on if that is taken.
+
+    Snapshots asked for at the same moment are of the same frame, so they have
+    the same time. Each still needs a file of its own: deleting one snapshot
+    must not take the other's picture with it.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    copy = 1
+    while True:
+        path = folder / (f"{stem}.jpg" if copy == 1 else f"{stem}-{copy}.jpg")
+        try:
+            with path.open("xb") as out:
+                out.write(data)
+            return path
+        except FileExistsError:
+            copy += 1
 
 
 def _write_thumbnail(image, source_filename: str) -> Path | None:

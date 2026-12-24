@@ -47,7 +47,8 @@ def storage(store, tmp_path):
 @pytest.fixture
 def camera():
     image = np.full((32, 48, 3), 120, dtype=np.uint8)
-    buffer = SimpleNamespace(await_latest=lambda *args, **kwargs: SimpleNamespace(image=image))
+    frame = SimpleNamespace(image=image, timestamp=1_790_000_000.25)
+    buffer = SimpleNamespace(await_fresh=lambda *args, **kwargs: frame)
     return SimpleNamespace(
         get_buffer=lambda _: buffer,
         get=lambda _: None,
@@ -717,9 +718,9 @@ def test_snapshot_cannot_fall_back_to_legacy_write_when_policy_disabled_mid_capt
 ):
     def frame(*args, **kwargs):
         storage.catalog.set_setting("policy_enabled", "false")
-        return SimpleNamespace(image=camera.image)
+        return camera.buffer.await_fresh()
 
-    manager = SimpleNamespace(get_buffer=lambda _: SimpleNamespace(await_latest=frame))
+    manager = SimpleNamespace(get_buffer=lambda _: SimpleNamespace(await_fresh=frame))
     record = SnapshotService(manager, store, storage_service=storage).capture("cam")
     assert storage.catalog.resolve_alias("media", str(record.id), "file") is not None
     assert not list(paths.media_dir().glob("*.jpg"))

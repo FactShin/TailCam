@@ -71,10 +71,11 @@ async def snapshot_jpg(
     q: int | None = Query(default=None, ge=1, le=100),
     ctx: AppContext = Depends(get_context),
 ) -> Response:
-    """One JPEG frame. Accepts the same view params as the MJPEG stream (zoom /
-    pan / max width / quality) so the snapshot-polling viewer used on iOS and
-    Safari honors zoom and the low-bandwidth tile size instead of pulling a
-    full-resolution frame per poll."""
+    """One JPEG frame, captured after the request. Accepts the same view params
+    as the MJPEG stream (zoom / pan / max width / quality) so the
+    snapshot-polling viewer used on iOS and Safari honors zoom and the
+    low-bandwidth tile size instead of pulling a full-resolution frame per
+    poll."""
     buffer = ctx.manager.get_buffer(camera_id)
     if buffer is None:
         raise HTTPException(status_code=404, detail="camera not found")
@@ -86,7 +87,7 @@ async def snapshot_jpg(
         eff_w = min(w, cam_w) if cam_w else w
     else:
         eff_w = cam_w
-    frame = await anyio.to_thread.run_sync(buffer.await_latest, -1, 3.0)
+    frame = await anyio.to_thread.run_sync(buffer.await_fresh)
     if frame is None:
         raise HTTPException(status_code=503, detail="no frame available")
     transform = StreamTransform(zoom=zoom, pan_x=pan_x, pan_y=pan_y, max_width=eff_w)
