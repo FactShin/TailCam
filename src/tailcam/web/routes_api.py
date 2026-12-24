@@ -348,7 +348,7 @@ async def detect_objects(
             again = ctx.cached_detection(camera_id, _DETECT_CACHE_SECONDS)
             if again is not None:
                 return again  # type: ignore[return-value]
-            frame = buffer.await_latest(-1, 2.0)
+            frame = buffer.await_fresh()
             if frame is None:
                 raise HTTPException(status_code=503, detail="no frame available")
             detections = ctx.inference.detect(frame.image)
@@ -1289,7 +1289,7 @@ async def ai_test(body: AITestRequest, ctx: AppContext = Depends(get_context)) -
         raise HTTPException(status_code=404, detail="camera not found")
 
     def _run() -> AITestResult:
-        frame = buffer.await_latest(-1, 3.0)
+        frame = buffer.await_fresh()
         if frame is None:
             return AITestResult(ok=False, error="no frame available from this camera")
         pipeline = ctx.inference.describe()
