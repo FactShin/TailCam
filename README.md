@@ -657,6 +657,9 @@ Docker build use Node 22. To change the UI or in-app docs:
 `cd web-ui && npm ci && npm run typecheck && npm run build`, then commit both the
 source and the regenerated `src/tailcam/web/spa/`. Run `npm audit` after dependency
 changes and follow the [dashboard development guide](web-ui/README.md) for browser checks.
+CI blocks on advisories in code that reaches the browser and on malicious packages; other
+build-tool advisories are tracked in one self-updating issue instead (see
+[dependency advisories](web-ui/README.md#dependency-advisories)).
 
 **Releases:** bump `__version__` in `src/tailcam/__init__.py` **and** the
 `version` in `web-ui/package.json`, `web-ui/package-lock.json`, and all four
