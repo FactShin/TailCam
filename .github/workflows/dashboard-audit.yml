@@ -1,0 +1,75 @@
+name: dashboard-audit
+
+# Full-tree audit of the dashboard's npm dependencies. The tests workflow only
+# blocks on advisories that can reach a user (runtime dependencies, packages in
+# the built bundle, malicious packages). Everything else surfaces here, in one
+# issue this workflow opens, rewrites when the advisory set changes, and closes
+# once the audit is clean. The job holding the issue token never installs or
+# runs npm packages; it only reads the audit job's findings as data.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  push:
+    branches: [main]
+    paths:
+      - web-ui/package.json
+      - web-ui/package-lock.json
+      - .github/scripts/dashboard_audit.py
+      - .github/workflows/dashboard-audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.repository == 'FactShin/TailCam'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-ui/package-lock.json
+      - run: npm ci
+        working-directory: web-ui
+      - name: Audit the full dependency tree
+        run: >-
+          python3 .github/scripts/dashboard_audit.py audit --report-only
+          --report-dir "$RUNNER_TEMP/dashboard-audit"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-audit-report
+          path: ${{ runner.temp }}/dashboard-audit/report.json
+          if-no-files-found: error
+          retention-days: 7
+
+  report:
+    name: Keep the advisory issue current
+    needs: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: dashboard-audit-report
+          path: report
+      - name: Open, update or close the advisory issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/dashboard_audit.py sync-issue --report-dir report
