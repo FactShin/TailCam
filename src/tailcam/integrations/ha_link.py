@@ -58,7 +58,7 @@ from tailcam.integrations.ha_discovery import (
     resolve,
     same_place,
 )
-from tailcam.integrations.ha_feed import USERNAME, CameraFeed, nearby
+from tailcam.integrations.ha_feed import CameraFeed, nearby
 from tailcam.integrations.ha_sensors import SensorSender, sensor_id
 from tailcam.logging_setup import get_logger
 
@@ -557,12 +557,13 @@ class HomeAssistantLink:
             )
         entries = {e["entry_id"]: e for e in api.json("GET", _ENTRIES)}
         app = self._state.setdefault("app", {})
-        if self._state.pop("fresh", False):
+        if self._state.get("fresh"):
             mine = [app.get("entry_id"), *(r.get("entry_id") for r in self._records.values())]
             if not any(entry_id in entries for entry_id in mine):
                 # Another home, or everything was deleted there: start over.
                 self._state["cameras"] = {}
                 app.clear()
+            self._state["fresh"] = False
         self._sync_cameras(api, entries, restore)
         ready = self._sync_sensors(api, entries, app, restore)
         self._sensors = bool(ready)
@@ -655,14 +656,21 @@ class HomeAssistantLink:
             self._repoint_camera(api, cam, record, unreachable)
         return record  # without an entry_id: the person added it by hand
 
-    @staticmethod
-    def _entry_for(api: HomeAssistant, url: str) -> str:
+    def _entry_for(self, api: HomeAssistant, url: str) -> str:
+        # The router can give one TailCam computer's old address to another, and camera
+        # ids are alike on both, so the entry also has to carry this computer's name.
+        name = ""
         for entry in api.json("GET", _ENTRIES):
-            if entry["domain"] == "mjpeg" and api.option(entry["entry_id"], "mjpeg_url") == url:
-                return entry["entry_id"]
+            if entry["domain"] == "mjpeg":
+                has = api.options(entry["entry_id"])
+                if has.get("mjpeg_url") == url:
+                    if has.get("username") == self._feed_user():
+                        return entry["entry_id"]
+                    name = f', "{entry["title"]}"'
         raise LinkError(
-            "Home Assistant has an old entry for this camera that TailCam cannot update. Delete "
-            "it there, under Settings, Devices & services, MJPEG IP Camera. Then try again."
+            f"Home Assistant already has a camera with this computer's address{name}. If it is an "
+            "old one, delete it there, under Settings, Devices & services, MJPEG IP Camera. "
+            "Then try again."
         )
 
     def _repoint_camera(
@@ -697,7 +705,7 @@ class HomeAssistantLink:
             result = api.submit_form(form, {
                 "mjpeg_url": mjpeg_url(route.base, cam.id),
                 "still_image_url": snapshot_url(route.base, cam.id),
-                "username": USERNAME if local else "",
+                "username": self._feed_user() if local else "",
                 "password": self._feed_password() if local else "",
                 "verify_ssl": True,
             })
@@ -775,6 +783,9 @@ class HomeAssistantLink:
             return facing
         return lan_ip()
 
+    def _feed_user(self) -> str:
+        return slugify(self._device_name())
+
     def _feed_password(self) -> str:
         if not self._state.get("feed_password"):
             self._state["feed_password"] = secrets.token_urlsafe(32)
@@ -835,9 +846,11 @@ class HomeAssistantLink:
     def _webhook(self, kind: str, data: Any) -> Any:
         """The answer, or None when Home Assistant did not take it (it answers an
         empty 200 while the part that listens is still loading)."""
-        webhook_id = (self._state.get("app") or {}).get("webhook_id")
         url = self._home.get("url")
-        if not webhook_id or not url:
+        webhook_id = (self._state.get("app") or {}).get("webhook_id")
+        # Whoever knows the id can control the home it belongs to. After an approval it
+        # waits until that home has shown to be the same one (_sync_with).
+        if not webhook_id or not url or self._state.get("fresh"):
             return None
         if self._webhook_client is None:
             self._webhook_client = new_client(5.0)
@@ -906,11 +919,14 @@ class HomeAssistantLink:
         self._sender.resend()
         return True
 
-    def _register_device(self, api: HomeAssistant, app: dict[str, Any]) -> bool:
+    def _device_name(self) -> str:
         host = (self._ctx.config.node.name or self._ctx.local_host or platform.node()).split(".")[0]
+        return f"TailCam {host}".strip()
+
+    def _register_device(self, api: HomeAssistant, app: dict[str, Any]) -> bool:
         resp = api.request("POST", "/api/mobile_app/registrations", timeout=30.0, json={
             "app_id": "tailcam", "app_name": "TailCam", "app_version": __version__,
-            "device_id": self._ctx.node_id, "device_name": f"TailCam {host}".strip(),
+            "device_id": self._ctx.node_id, "device_name": self._device_name(),
             "manufacturer": "TailCam", "model": "TailCam",
             "os_name": platform.system() or "unknown",
             # Called optional by Home Assistant, but it fails without it.

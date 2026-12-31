@@ -174,7 +174,7 @@ def test_feed_serves_pictures_and_nothing_else(context, feed):
     with httpx.Client(trust_env=False, timeout=10) as web:
         refused = web.get(picture)
         assert refused.status_code == 401 and "Basic" in refused.headers["www-authenticate"]
-        for bad in (("tailcam", "wrong"), ("admin", "right-password"), ("tailcam", "")):
+        for bad in (("tailcam", "wrong"), ("right-password", ""), ("tailcam", "")):
             assert web.get(picture, auth=bad).status_code == 401
         assert web.get(picture, auth=login).content[:2] == b"\xff\xd8"
         assert web.head(picture, auth=login).status_code == 200

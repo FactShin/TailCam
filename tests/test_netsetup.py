@@ -203,7 +203,7 @@ def test_uninstaller_without_a_password_gets_commands_that_need_no_tailcam(firew
     firewall.ufw(True)
     netsetup._linux_change([HOMEKIT], ask=False)
     firewall.root, firewall.sudo_password = False, True
-    assert not netsetup.remove(ask=False)
+    assert not netsetup._linux_change([], ask=False)
     assert netsetup.hand_over() == [
         f"sudo ufw delete allow proto tcp from {net} to any port 51826"
         for net in netsetup.LOCAL_NETWORKS

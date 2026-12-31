@@ -1,5 +1,6 @@
 """The link to Home Assistant, against the small stand-in in helpers/fake_ha.py."""
 
+import contextlib
 import json
 import logging
 import os
@@ -299,7 +300,7 @@ def test_other_computer_gets_the_feed(context, link, ha, cam, monkeypatch):
     status = connect(link, ha)
     assert status["route"] == "local_network" and link._feed.running
     offered = ha.offered[-1]
-    assert offered["username"] == "tailcam" and len(offered["password"]) >= 32
+    assert offered["username"].startswith("tailcam_") and len(offered["password"]) >= 32
 
     # The router hands out another address: same entries, new address in them.
     entries = {e["entry_id"] for e in ha.of("mjpeg")}
@@ -354,7 +355,25 @@ def test_old_entry_that_cannot_be_updated(context, link, ha, cam, monkeypatch):
     ha.options["hidden"] = {"mjpeg_url": ha_link.mjpeg_url(f"http://127.0.0.1:{port}", cam)}
     status = connect(link, ha)
     assert status["cameras"][0]["state"] == "failed"
-    assert "Delete it there" in status["cameras"][0]["problem"] and ha.forms == {}
+    assert "delete it there" in status["cameras"][0]["problem"] and ha.forms == {}
+
+
+def test_entry_of_another_tailcam_is_left_alone(context, link, ha, cam, monkeypatch):
+    """The router gave this computer the address another TailCam had."""
+    monkeypatch.setattr(ha_link, "_own_address", lambda ip: False)
+    monkeypatch.setattr(link, "_feed_ip", lambda: "127.0.0.1")
+    port = context.config.homeassistant.feed_port = _free_port()
+    ha.entries["theirs"] = {"entry_id": "theirs", "domain": "mjpeg", "title": "Nursery"}
+    theirs = {
+        "mjpeg_url": ha_link.mjpeg_url(f"http://127.0.0.1:{port}", cam),
+        "username": "tailcam_nursery", "password": "theirs",
+    }
+    ha.options["theirs"] = dict(theirs)
+    status = connect(link, ha)
+    assert status["cameras"][0]["state"] == "failed"
+    assert '"Nursery". If it is an old one' in status["cameras"][0]["problem"]
+    link.disconnect(remove=True)
+    assert ha.options["theirs"] == theirs and "theirs" in ha.entries
 
 
 def test_feed_port_taken_for_a_while(context, link, ha, monkeypatch, caplog):
@@ -381,7 +400,7 @@ def test_next_way_when_the_first_does_not_work(context, link, ha, monkeypatch):
     context.config.homeassistant.feed_port = _free_port()
     status = connect(link, ha)
     assert status["route"] == "local_network" and status["cameras"][0]["state"] == "added"
-    assert [o["username"] for o in ha.offered[:2]] == ["", "tailcam"]
+    assert [bool(o["username"]) for o in ha.offered[:2]] == [False, True]
 
 
 def _free_port():
@@ -509,6 +528,53 @@ def test_new_address_of_home_assistant(link, ha, monkeypatch):
     link._state["home"]["url"] = "https://home.example"  # no plain address in its place
     link._follow()
     assert not link._moved
+
+
+def test_another_home_never_learns_the_webhook(link, ha):
+    """Approved by mistake: it only said that it is the same home."""
+    connect(link, ha)
+    webhook = saved()["app"]["webhook_id"]
+    impostor = FakeHA()
+    try:
+        impostor._ids = ha._ids  # so that its own ids differ
+        assert approve(link, impostor)
+        assert not link._post_states([{"unique_id": "x", "state": True}])
+        link.sync_now()
+        assert link.status()["state"] == "connected"
+        link._post_states([{"unique_id": "x", "state": True}])
+        assert impostor.webhooks_called and webhook not in impostor.webhooks_called
+    finally:
+        impostor.stop()
+
+
+def test_the_socket_is_not_sent_elsewhere(monkeypatch):
+    """Newer versions of websockets follow a redirect to another address."""
+    import socket
+    import threading
+
+    arrived = []
+
+    def answer(server, reply):
+        with contextlib.suppress(OSError):
+            sock = server.accept()[0]
+            arrived.append(server)
+            sock.recv(4096)
+            sock.sendall(reply)
+            sock.close()
+
+    with socket.create_server(("127.0.0.1", 0)) as home, \
+            socket.create_server(("127.0.0.1", 0)) as other:
+        there = f"ws://127.0.0.1:{other.getsockname()[1]}/api/websocket"
+        moved = f"HTTP/1.1 302 Found\r\nLocation: {there}\r\nContent-Length: 0\r\n\r\n"
+        threading.Thread(target=answer, args=(home, moved.encode()), daemon=True).start()
+        threading.Thread(target=answer, args=(other, b""), daemon=True).start()
+        url = f"http://127.0.0.1:{home.getsockname()[1]}"
+        api = ha_client.HomeAssistant(url, f"{HERE}/", "refresh")
+        monkeypatch.setattr(api, "_token", lambda: "access")
+        with pytest.raises(LinkError):
+            api.command("auth/current_user")
+        time.sleep(0.2)
+        assert arrived == [home]
 
 
 def test_new_token_after_the_computer_slept(link, ha, monkeypatch):

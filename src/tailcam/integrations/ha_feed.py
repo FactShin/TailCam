@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
-USERNAME = "tailcam"
 _TAILNET = ipaddress.ip_network("100.64.0.0/10")
 
 
@@ -43,13 +42,21 @@ def nearby(ip: str) -> bool:
     )
 
 
+def _password(authorization: bytes) -> bytes:
+    """The user name only says which computer an entry in Home Assistant is for."""
+    scheme, _, login = authorization.partition(b" ")
+    try:
+        return base64.b64decode(login).partition(b":")[2] if scheme.lower() == b"basic" else b""
+    except ValueError:
+        return b""
+
+
 class _Guard:
     """Lets a request through only from nearby, read-only, and with the password."""
 
     def __init__(self, app: ASGIApp, password: str) -> None:
         self._app = app
-        login = base64.b64encode(f"{USERNAME}:{password}".encode())
-        self._expected = b"Basic " + login
+        self._expected = password.encode()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -59,7 +66,7 @@ class _Guard:
         refused: Response | None = None
         if client is None or not nearby(client[0]):
             refused = Response(status_code=403)
-        elif not hmac.compare_digest(given, self._expected):
+        elif not hmac.compare_digest(_password(given), self._expected):
             refused = Response(
                 status_code=401, headers={"WWW-Authenticate": 'Basic realm="TailCam"'}
             )

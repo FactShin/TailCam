@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
+import socket
 import ssl
 import time
 from functools import lru_cache
 from inspect import signature
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -198,12 +199,14 @@ class HomeAssistant:
         body = self.json("POST", base, json={"handler": handler}, timeout=_FORM_TIMEOUT)
         return f"{base}/{body['flow_id']}", body
 
-    def option(self, entry_id: str, name: str) -> Any:
-        """What an entry's settings form is filled in with at ``name``."""
+    def options(self, entry_id: str) -> dict[str, Any]:
+        """What an entry's settings form is filled in with."""
         form, body = self._open_form(entry_id, options=True)
         self.drop_form(form)
-        fields = body.get("data_schema") or []
-        return next((f.get("default") for f in fields if f.get("name") == name), None)
+        return {
+            f["name"]: f.get("default", (f.get("description") or {}).get("suggested_value"))
+            for f in body.get("data_schema") or []
+        }
 
     def submit_form(self, form: str, data: dict[str, Any]) -> dict[str, Any]:
         return self.json("POST", form, json=data, timeout=_FORM_TIMEOUT)
@@ -250,9 +253,16 @@ class HomeAssistant:
         direct: dict[str, Any] = (
             {"proxy": None} if "proxy" in signature(connect).parameters else {}
         )
+        # On a socket of our own it cannot be redirected to another address, which
+        # would then get the token.
+        parts = urlsplit(self.url)
+        sock = socket.create_connection(
+            (parts.hostname or "", parts.port or (443 if secure else 80)), timeout=10
+        )
+        sock.settimeout(None)
         ws = connect(
             "ws" + self.url.removeprefix("http") + "/api/websocket",
-            ssl=tls_context() if secure else None, open_timeout=10,
+            ssl=tls_context() if secure else None, open_timeout=10, sock=sock,
             max_size=None, logger=_QUIET, **direct,
         ).__enter__()  # newer versions only connect here; close_socket() is the other end
         self._ws, self._ws_id = ws, 0

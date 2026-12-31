@@ -37,6 +37,7 @@ class FakeHA:
         self.entities: dict[str, dict[str, Any]] = {}
         self.options: dict[str, dict[str, Any]] = {}  # entry id -> what the form was given
         self.webhooks: dict[str, str] = {}  # webhook id -> entry id ("" once deleted)
+        self.webhooks_called: set[str] = set()
         self.sensors: dict[str, dict[str, Any]] = {}  # unique id -> state
         self.persons = [{"id": "me", "name": "Me", "device_trackers": ["device_tracker.phone"]}]
         self.forms: dict[str, str] = {}  # open form -> entry id, "" for a new one
@@ -161,9 +162,12 @@ class FakeHA:
             self.forms[flow_id] = entry_id = (
                 body["handler"] if "options" in request.url.path else ""
             )
-            url = self.options.get(entry_id, {}).get("mjpeg_url")
+            now = self.options.get(entry_id, {})
             return {"flow_id": flow_id, "type": "form", "data_schema": [
-                {"name": "mjpeg_url", "required": True, "type": "string", "default": url},
+                {"name": "mjpeg_url", "required": True, "type": "string",
+                 "default": now.get("mjpeg_url")},
+                {"name": "username", "optional": True, "type": "string",
+                 "description": {"suggested_value": now.get("username")}},
             ]}
 
         @app.delete("/api/config/config_entries/flow/{flow_id}")
@@ -209,6 +213,7 @@ class FakeHA:
 
         @app.post("/api/webhook/{webhook_id}")
         def webhook(webhook_id: str, body: dict) -> Response:
+            self.webhooks_called.add(webhook_id)
             entry_id = self.webhooks.get(webhook_id)
             if not self.mobile_app or entry_id is None:
                 return Response(status_code=200)
