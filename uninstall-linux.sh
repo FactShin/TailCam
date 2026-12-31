@@ -39,9 +39,14 @@ ask() {
 }
 
 log "Removing TailCam"
+RULES_LEFT=""
 if [ -n "$BIN" ]; then
-    # Take back the firewall rules while TailCam still knows which it added.
-    "$BIN" network-setup --remove 2>/dev/null || true
+    # Take back the firewall rules while TailCam still knows which it added. If
+    # that fails, the end of this script says how to do it without TailCam.
+    if ! "$BIN" network-setup --remove >/dev/null 2>&1; then
+        RULES_LEFT="$("$(dirname "$(readlink -f "$BIN")")/python" -c \
+            'from tailcam import netsetup; print(*netsetup.hand_over(), sep="\n")' 2>/dev/null || true)"
+    fi
     "$BIN" uninstall-service || true
     "$BIN" tailscale serve-off >/dev/null 2>&1 || true
 fi
@@ -83,3 +88,7 @@ for d in ${DATA_DIRS[@]+"${DATA_DIRS[@]}"}; do
     case "$reply" in [yY]*) rm -rf "$d"; log "Deleted ${d}" ;; *) log "Kept ${d}" ;; esac
 done
 log "TailCam uninstalled."
+if [ -n "$RULES_LEFT" ]; then
+    log "Its firewall rules are still there. To remove them, run:"
+    printf '%s\n' "$RULES_LEFT"
+fi

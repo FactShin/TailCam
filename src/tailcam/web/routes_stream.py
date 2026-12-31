@@ -75,9 +75,10 @@ async def snapshot_jpg(
     pan / max width / quality) so the snapshot-polling viewer used on iOS and
     Safari honors zoom and the low-bandwidth tile size instead of pulling a
     full-resolution frame per poll."""
+    # No words in the refusals: Home Assistant would save them as the picture.
     buffer = ctx.manager.get_buffer(camera_id)
     if buffer is None:
-        raise HTTPException(status_code=404, detail="camera not found")
+        return Response(status_code=404)
     settings = ctx.manager.effective_stream_for(camera_id) or {}
     cam_q = int(settings.get("quality", 85))
     cam_w = int(settings.get("max_width", 0))
@@ -86,9 +87,9 @@ async def snapshot_jpg(
         eff_w = min(w, cam_w) if cam_w else w
     else:
         eff_w = cam_w
-    frame = await anyio.to_thread.run_sync(buffer.await_latest, -1, 3.0)
+    frame = await anyio.to_thread.run_sync(buffer.await_current)
     if frame is None:
-        raise HTTPException(status_code=503, detail="no frame available")
+        return Response(status_code=503)
     transform = StreamTransform(zoom=zoom, pan_x=pan_x, pan_y=pan_y, max_width=eff_w)
 
     def _render() -> bytes:

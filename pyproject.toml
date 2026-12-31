@@ -55,7 +55,9 @@ dependencies = [
     # (with the pairing QR), finding Home Assistant on the network, and MQTT.
     # They are core dependencies, not extras, because `tailcam update` in every
     # released version runs a plain `pip install --upgrade` without extras.
-    "HAP-python[QRCode]>=4.9,<6",
+    # Before 5.2 HAP-python let anyone on the network pair without the setup code,
+    # and an update keeps an older version for as long as it is allowed here.
+    "HAP-python[QRCode]>=5.2,<6",
     "zeroconf>=0.131",
     "paho-mqtt~=2.1",
     # Intel Macs: these projects stopped publishing Intel wheels, so pip would

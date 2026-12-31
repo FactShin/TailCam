@@ -154,7 +154,7 @@ test.beforeEach(async ({ page }) => {
     base_url: APP, yaml: "camera:\n",
     cameras: CAMERAS.map((c) => ({ ...c, mjpeg_url: `${APP}/stream${c.camera_id}.mjpg`, still_image_url: `${APP}/stream${c.camera_id}/snapshot.jpg` })),
     link: {
-      state: "not_found", found: [], home: null, problem: "", route: "", feed_port: 8089,
+      state: "not_found", auto_search: true, found: [], home: null, problem: "", route: "", feed_port: 8089,
       sensors: false, last_sync: null, cameras: [],
     },
   };
@@ -226,7 +226,7 @@ test("nothing found: search harder, then type the address", async ({ page }, tes
   let finish = () => {};
   finishFind = new Promise((resolve) => { finish = resolve; });
   await page.goto("/settings");
-  await expect(card(page).getByRole("status")).toContainText("No Home Assistant found on your network yet");
+  await expect(card(page).getByRole("status")).toContainText("No Home Assistant found on your network yet. TailCam keeps looking.");
   const address = card(page).getByLabel("Home Assistant address");
   await expect(card(page).getByRole("button", { name: "Check", exact: true })).toBeDisabled();
   await address.fill("10.0.0.9");
@@ -251,6 +251,17 @@ test("nothing found: search harder, then type the address", async ({ page }, tes
   await expect(card(page).getByRole("button", { name: "Connect", exact: true })).toHaveCount(2);
   await expect(card(page).getByRole("alert")).toHaveCount(0);
   await shoot(page, testInfo, "found-two");
+});
+
+test("with the automatic search off the card asks you to search", async ({ page }, testInfo) => {
+  setLink({ auto_search: false });
+  await page.goto("/settings");
+  const intro = card(page).getByRole("status");
+  await expect(intro).toContainText("does not look for Home Assistant by itself");
+  await expect(intro).not.toContainText("keeps looking");
+  await shoot(page, testInfo, "search-off");
+  await card(page).getByRole("button", { name: "Search harder", exact: true }).click();
+  await expect(card(page).getByRole("alert")).toContainText("Still nothing");
 });
 
 test("searching and connecting update by themselves", async ({ page }) => {

@@ -178,8 +178,10 @@ class HomeAssistantLink:
         self._next_sync = 0.0
         self._next_alive = 0.0
         self._failures = 0  # in a row, talking to Home Assistant
+        self._moved = ""  # where it seems to be now, while it does not answer
         self._last_sync: str | None = None
         self._problem = ""
+        self._feed_problem = ""
         self._sensors = False
         self._waits = 0  # syncs in a row that found the sensor part not loaded
         self._cameras_state: dict[str, tuple[str, str]] = {}  # id -> (state, problem)
@@ -343,22 +345,19 @@ class HomeAssistantLink:
         return [p.dns_name for p in self._ctx.tailscale.peers() if p.online]
 
     def _follow(self) -> None:
-        """Home Assistant got another address from the router: use that one.
+        """Home Assistant may have got another address from the router: offer it.
 
-        Only between plain local addresses. The announcement proves nothing, but
-        on such an address nothing did before either; an https address or a name
-        is never given up for one.
+        Any device on the network can announce itself as this home, so the
+        approval is never sent there. The person has to approve again.
         """
         home = self._home
         if not home.get("id") or not _plain_local(home["url"]):
             return
+        self._moved = ""
         for found in find_homes():
             if found.id == home["id"] and found.url != home["url"] and _plain_local(found.url):
-                log.info("Home Assistant moved to %s", found.url)
-                self._state["home"] = {**home, "url": found.url}
-                self._save()
-                self._drop_api()
-                self._next_sync = 0.0
+                self._found = [found, *(f for f in self._found if f.url != found.url)]
+                self._moved = found.url
 
     # -- approval ----------------------------------------------------------
     def begin_connect(self, url: str, origin: str, host: str) -> str:
@@ -426,7 +425,7 @@ class HomeAssistantLink:
             self._save()
             self._find_problem = self._problem = ""
             self._last_sync, self._synced, self._cameras_state = None, None, {}
-            self._failures, self._next_sync = 0, 0.0
+            self._failures, self._moved, self._next_sync = 0, "", 0.0
         log.info("Home Assistant approved TailCam")
         self._ensure_thread()
         self._wake.set()
@@ -512,7 +511,7 @@ class HomeAssistantLink:
             try:
                 with self._signed_in() as api:
                     ready = self._sync_with(api, restore)
-                self._failures, self._problem = 0, ""
+                self._failures, self._moved, self._problem = 0, "", ""
                 self._waits = self._waits + 1 if ready is None else 0
                 if 0 < self._waits <= 12:
                     wait = 10.0
@@ -642,12 +641,29 @@ class HomeAssistantLink:
         finally:
             if not done:
                 api.drop_form(form)
-        if result["type"] == "abort":
-            # The person already added this very address by hand.
-            return {"entry_id": "", "route": route.name, "base": route.base, "name": cam.name}
-        return {
-            "entry_id": result["result"]["entry_id"], "route": route.name, "base": route.base,
-        }
+        record: dict[str, Any] = {"entry_id": "", "route": route.name, "base": route.base}
+        if result["type"] != "abort":
+            record["entry_id"] = result["result"]["entry_id"]
+            return record
+        # Home Assistant already has an entry with this very address.
+        record["name"] = cam.name
+        if route.name == "local_network":
+            # Only TailCam knows the feed's password, so an earlier install made that
+            # entry, and it still has the password from back then.
+            record["entry_id"] = self._entry_for(api, mjpeg_url(route.base, cam.id))
+            record["entity_named"] = True
+            self._repoint_camera(api, cam, record, unreachable)
+        return record  # without an entry_id: the person added it by hand
+
+    @staticmethod
+    def _entry_for(api: HomeAssistant, url: str) -> str:
+        for entry in api.json("GET", _ENTRIES):
+            if entry["domain"] == "mjpeg" and api.option(entry["entry_id"], "mjpeg_url") == url:
+                return entry["entry_id"]
+        raise LinkError(
+            "Home Assistant has an old entry for this camera that TailCam cannot update. Delete "
+            "it there, under Settings, Devices & services, MJPEG IP Camera. Then try again."
+        )
 
     def _repoint_camera(
         self, api: HomeAssistant, cam: CameraRef, record: dict[str, Any], unreachable: set[str]
@@ -785,17 +801,24 @@ class HomeAssistantLink:
             r.get("route") == "local_network" and not r.get("removed")
             for r in self._records.values()
         )
+        moved, problem = False, ""
         if used:
             if not self._feed_ip():
                 return False  # no network right now; look again on the next tick
             try:
-                return self._start_feed()
+                moved = self._start_feed()
             except LinkError as exc:
-                self._problem = str(exc)
+                problem = str(exc)
         elif self._feed is not None:
             self._feed.stop()
             self._feed = None
-        return False
+        if problem != self._feed_problem:
+            self._feed_problem = problem
+            if problem:
+                log.warning("%s", problem)
+            else:
+                self._next_sync = 0.0  # it works again: check the cameras now
+        return moved
 
     # -- sensors -----------------------------------------------------------
     def _sensor_sources(self) -> dict[str, tuple[bool, bool, bool]]:
@@ -953,11 +976,16 @@ class HomeAssistantLink:
                 "the cameras are plugged into."
             )
         elif self._linked:
-            problem = self._problem or problem
             if self._failures:
-                state = "unreachable"
+                state, problem = "unreachable", self._problem
+                if self._moved:
+                    problem = (
+                        f"Home Assistant seems to have a new address: {self._moved}. If that is "
+                        "right, press Connect next to it and approve TailCam again."
+                    )
             else:
                 state = "connected" if self._last_sync else "connecting"
+                problem = self._feed_problem or self._problem or problem
         elif lost:
             state, problem = "needs_approval", problem or lost
         elif self._found:
@@ -977,6 +1005,7 @@ class HomeAssistantLink:
         home = self._home if shown else {}
         return {
             "state": state,
+            "auto_search": self._search_by_itself(),
             "found": [f.__dict__ for f in self._found],
             "home": {k: home.get(k, "") for k in ("name", "url", "version")} if home else None,
             "problem": problem,

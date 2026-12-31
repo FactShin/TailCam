@@ -39,7 +39,7 @@ class SnapshotService:
         buffer = self._manager.get_buffer(camera_id)
         if buffer is None:
             return None
-        frame = buffer.await_latest(-1, timeout=3.0)
+        frame = buffer.await_current()
         if frame is None:
             return None
 

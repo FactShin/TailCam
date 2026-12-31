@@ -344,8 +344,9 @@ function LinkView({ link, mqtt }: { link: HomeAssistantLink; mqtt: boolean }) {
       return (
         <>
           <p className="ais-intro" role="status">
-            No Home Assistant found on your network yet. TailCam keeps looking. If you know its
-            address, type it here.
+            {link.auto_search === false
+              ? "TailCam does not look for Home Assistant by itself, because that is switched off. Press Search harder, or type its address."
+              : "No Home Assistant found on your network yet. TailCam keeps looking. If you know its address, type it here."}
           </p>
           {problem && <p className="ha-problem"><Say text={problem} /></p>}
           {tools}
@@ -421,7 +422,7 @@ function LinkView({ link, mqtt }: { link: HomeAssistantLink; mqtt: boolean }) {
             </Button>
             <Disconnect home={link.home} />
           </div>
-          <details className="ha-more">
+          <details className="ha-more" open={others.length > 0}>
             <summary>Did its address change?</summary>
             {tools}
             {others.length > 0 && list}

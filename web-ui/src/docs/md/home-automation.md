@@ -158,6 +158,7 @@ for each camera, under one **TailCam** device.
 | Home Assistant isn't found | Press **Search harder**, or type its address. |
 | "Sign in with an administrator account" | Press **Connect** again and use an administrator account. |
 | A camera says "Not added yet" | Home Assistant could not open the video. Run `tailcam network-setup`, then press **Try now**. |
+| "Home Assistant seems to have a new address" | If you or your router changed it, press **Connect** next to the new address and approve TailCam again. Your cameras stay as they are. |
 | "Needs approval" | The approval was removed in Home Assistant. Press **Connect again**. |
 | TailCam isn't under More options on the iPhone | Use the same Wi-Fi, and run `tailcam network-setup`. |
 | "ffmpeg missing" | Install `ffmpeg` on the TailCam computer. Snapshots work without it. |

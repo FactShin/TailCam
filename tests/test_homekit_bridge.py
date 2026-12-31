@@ -249,6 +249,45 @@ def test_first_start_needs_no_settings(bridge, home, context, capfd):
     assert status["pin"] not in out.out + out.err
 
 
+def test_first_start_saves_only_its_own_settings(bridge, context, tmp_path):
+    file = AppConfig()  # changed since TailCam started, for the next start
+    file.server.port, file.storage.media_dir = 9000, str(tmp_path / "later")
+    file.save()
+    context.config.server.port = 9111  # tailcam run --port 9111, for this run
+    bridge.sync()
+    saved = AppConfig.load()
+    assert saved.server.port == 9000
+    assert saved.homekit.pin == bridge.status()["pin"] != ""
+    assert saved.homekit.bridge_name == "TailCam attic-pi"
+
+
+def test_first_start_leaves_the_running_media_folder_alone(bridge, tmp_path):
+    before = paths.media_dir()
+    file = AppConfig()
+    file.storage.media_dir = str(tmp_path / "later")
+    file.save()
+    bridge.sync()
+    assert bridge.running and paths.media_dir() == before
+
+
+@pytest.mark.parametrize("damaged", ["", '{"mac":'])
+def test_a_damaged_pairing_file_starts_again(bridge, damaged):
+    bridge.sync()
+    pretend_paired(bridge)
+    file = paths.config_dir() / "homekit.state"
+    file.write_text(damaged)
+    bridge.sync()
+    status = bridge.status()
+    assert status["running"] and not status["paired"] and not status["error"]
+    assert until(lambda: file.exists() and json.loads(file.read_text())["mac"])
+
+
+def test_a_hub_says_where_to_use_homekit(bridge, context, monkeypatch):
+    monkeypatch.setattr(context, "has_role", lambda role: role != "capture")
+    bridge.start()
+    assert not bridge.running and "no cameras of its own" in bridge.status()["error"]
+
+
 def test_first_start_avoids_a_port_in_use(bridge, context):
     wanted = context.config.homekit.port
     with socket.create_server(("127.0.0.1", wanted)):

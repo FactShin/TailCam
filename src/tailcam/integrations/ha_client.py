@@ -98,7 +98,8 @@ class HomeAssistant:
         self._client_id = client_id
         self._refresh_token = refresh_token
         self._access_token = ""
-        self._expires = 0.0
+        self._expires = 0.0  # time.monotonic()
+        self._expires_at = 0.0  # time.time()
         self._http = new_client()
         self._ws: Any = None
         self._ws_id = 0
@@ -123,7 +124,11 @@ class HomeAssistant:
 
     # -- sign-in -----------------------------------------------------------
     def _token(self) -> str:
-        if self._access_token and time.monotonic() < self._expires:
+        # Both clocks: the first stands still while a laptop sleeps, and Home
+        # Assistant warns its owner about every expired token it is sent.
+        if self._access_token and (
+            time.monotonic() < self._expires and time.time() < self._expires_at
+        ):
             return self._access_token
         resp = self._send("POST", "/auth/token", data={
             "grant_type": "refresh_token", "refresh_token": self._refresh_token,
@@ -135,7 +140,8 @@ class HomeAssistant:
             body = {}
         if resp.status_code == 200 and body.get("access_token"):
             self._access_token = body["access_token"]
-            self._expires = time.monotonic() + max(30, int(body.get("expires_in", 1800)) - 60)
+            lasts = max(30, int(body.get("expires_in", 1800)) - 60)
+            self._expires, self._expires_at = time.monotonic() + lasts, time.time() + lasts
             return self._access_token
         if resp.status_code in (400, 403) and "error" in body:
             raise NeedsApproval("Home Assistant no longer accepts TailCam. Press Connect again.")
@@ -185,9 +191,19 @@ class HomeAssistant:
     def open_form(self, handler: str, *, options: bool = False) -> str:
         """Start an "add integration" form, or with ``options`` the settings form
         of the entry ``handler``. Returns the form's path."""
+        return self._open_form(handler, options)[0]
+
+    def _open_form(self, handler: str, options: bool) -> tuple[str, dict[str, Any]]:
         base = "/api/config/config_entries" + ("/options/flow" if options else "/flow")
         body = self.json("POST", base, json={"handler": handler}, timeout=_FORM_TIMEOUT)
-        return f"{base}/{body['flow_id']}"
+        return f"{base}/{body['flow_id']}", body
+
+    def option(self, entry_id: str, name: str) -> Any:
+        """What an entry's settings form is filled in with at ``name``."""
+        form, body = self._open_form(entry_id, options=True)
+        self.drop_form(form)
+        fields = body.get("data_schema") or []
+        return next((f.get("default") for f in fields if f.get("name") == name), None)
 
     def submit_form(self, form: str, data: dict[str, Any]) -> dict[str, Any]:
         return self.json("POST", form, json=data, timeout=_FORM_TIMEOUT)

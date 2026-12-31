@@ -16,6 +16,7 @@ import base64
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -425,6 +426,16 @@ def remove(*, ask: bool) -> bool:
     return _linux_change([], ask)
 
 
+def hand_over() -> list[str]:
+    """For the uninstaller, when remove() was not allowed to: the commands that take
+    the rules back without TailCam. Forgets them, so a later install adds its own."""
+    before = _opened()
+    keys = before.get("ports", [])
+    commands = _linux_commands(before.get("firewall", ""), before.get("zone", ""), keys, add=False)
+    _remember("", [])
+    return ["sudo " + shlex.join(cmd) for cmd in commands]
+
+
 def listed(ports: list[Port]) -> str:
     names = [str(p) for p in ports]
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
@@ -492,7 +503,10 @@ def home_lines(config: AppConfig, *, wait: float = 20.0) -> list[str]:
     if "capture" not in config.node.roles:
         return ["This computer shows no cameras of its own, so there is nothing to add."]
     if not needed_ports(config):
-        return ["Both are switched off. You can switch them on in Settings, Integrations."]
+        return [
+            "Both are switched off. To use them, open Settings, Integrations. Switch HomeKit on "
+            "there, or press Search harder to find Home Assistant."
+        ]
 
     deadline = time.monotonic() + wait
     info: dict[str, Any] = {}

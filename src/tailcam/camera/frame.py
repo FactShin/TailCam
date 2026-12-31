@@ -79,6 +79,17 @@ class FrameBuffer:
                 self._cond.wait(remaining)
             return None
 
+    def await_current(self, timeout: float = 3.0) -> Frame | None:
+        """The picture as it is now, for a single look at the camera.
+
+        Nothing is decoded while nobody watches, so the latest frame can be from
+        long ago. Then this waits for a new one, or returns ``None``.
+        """
+        frame = self.latest()
+        if frame is not None and time.time() - frame.timestamp > 1.0:
+            return self.await_latest(frame.seq, timeout)
+        return self.await_latest(-1, timeout)
+
     def close(self) -> None:
         with self._cond:
             self._closed = True

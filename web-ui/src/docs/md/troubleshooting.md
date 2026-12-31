@@ -115,6 +115,8 @@ Assistant, press **Add again**.
 
 - Put the iPhone on the same Wi-Fi as TailCam. A guest network won't work.
 - Run `tailcam network-setup` on the TailCam computer.
+- Windows or macOS may ask whether Python may use your network. That is TailCam.
+  Choose **Allow**.
 - In the Home app, tap **+**, **Add Accessory**, then **More options**.
 - `tailcam homekit` says if the bridge is running, and why not if it isn't.
 - HomeKit pairs with one home at a time. If it is paired already, press **Reset

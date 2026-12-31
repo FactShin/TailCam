@@ -384,6 +384,8 @@ export interface HomeAssistantLinkCamera {
 /** The one-click connection to a Home Assistant on the network. */
 export interface HomeAssistantLink {
   state: HomeAssistantLinkState;
+  /** TailCam looks for one without being asked. */
+  auto_search: boolean;
   found: (HomeAssistantServer & { id: string })[];
   home: HomeAssistantServer | null;
   problem: string;

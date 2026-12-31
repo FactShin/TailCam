@@ -3,6 +3,7 @@ sensor sender, and the command line."""
 
 import json
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -103,6 +104,17 @@ def test_search(web, monkeypatch):
     monkeypatch.setattr(disco, "PORT", port)
     monkeypatch.setattr(disco, "lan_ip", lambda: "")
     assert [f.url for f in disco.find_homes(lambda: ["127.0.0.1"])] == [url]
+
+
+def test_search_without_a_working_zeroconf(web, monkeypatch, caplog):
+    url = web()
+    monkeypatch.setitem(sys.modules, "zeroconf", None)  # importing it fails
+    monkeypatch.setattr(disco, "PORT", int(url.rsplit(":", 1)[1]))
+    monkeypatch.setattr(disco, "lan_ip", lambda: "")
+    disco._cannot_listen.cache_clear()
+    for _ in range(2):
+        assert [f.url for f in disco.find_homes()] == [url]
+    assert sum("zeroconf" in r.getMessage() for r in caplog.records) == 1
 
 
 def test_searching_harder(monkeypatch):

@@ -114,7 +114,9 @@ To finish, open **Settings → Integrations**. See [Home automation](home-automa
 
 Installed with pip or pipx? Run `tailcam network-setup` once to open the firewall.
 To leave them out, pass `--no-homekit` or `--no-homeassistant` to the installer
-(Windows `-NoHomeKit`, `-NoHomeAssistant`).
+(Windows `-NoHomeKit`, `-NoHomeAssistant`). To use them later, open **Settings →
+Integrations**: switch HomeKit on there, or press **Search harder** to find Home
+Assistant.
 
 ## Optional features: use TailCam's environment
 

@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 import httpx
@@ -141,9 +142,19 @@ def _read_announcement(info: object) -> _Heard:
     )
 
 
+@lru_cache(maxsize=1)
+def _cannot_listen(reason: str) -> None:
+    """Logs it once, not at every search."""
+    log.warning("Cannot listen for Home Assistant, zeroconf does not load: %s", reason)
+
+
 def listen(seconds: float) -> list[_Heard]:
     """Ask over mDNS who is Home Assistant and collect the answers."""
-    from zeroconf import InterfaceChoice, ServiceBrowser, Zeroconf
+    try:
+        from zeroconf import InterfaceChoice, ServiceBrowser, Zeroconf
+    except Exception as exc:  # damaged, or Windows blocks its compiled parts
+        _cannot_listen(str(exc))
+        return []
 
     heard: dict[str, _Heard] = {}
     lock = threading.Lock()

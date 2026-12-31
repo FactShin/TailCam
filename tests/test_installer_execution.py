@@ -218,6 +218,29 @@ def test_linux_uninstaller_shows_its_question_and_uses_the_answer(tmp_path, answ
     assert calls[:2] == ["network-setup --remove", "uninstall-service"]
 
 
+def test_linux_uninstaller_leaves_a_way_to_remove_the_firewall_rules(tmp_path):
+    venv = tmp_path / ".local/share/tailcam/venv/bin"
+    venv.mkdir(parents=True)
+    executable(venv / "tailcam", '#!/bin/sh\n[ "$1" != network-setup ] || '
+                                 '{ echo "Run tailcam network-setup"; exit 1; }\n')
+    executable(venv / "python", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    (tmp_path / "firewall.json").write_text('{"firewall": "ufw", "ports": ["tcp/51826"]}')
+    env = dict(os.environ, HOME=str(tmp_path), TAILCAM_CONFIG_DIR=str(tmp_path))
+    env.pop("TAILCAM_DATA_DIR", None)
+    script = (ROOT / "uninstall-linux.sh").read_text()
+    result = subprocess.run(
+        ["bash", "-c", "systemctl() { :; }\n" + script], env=env, stdin=subprocess.DEVNULL,
+        text=True, capture_output=True, timeout=60, start_new_session=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not venv.exists() and "network-setup" not in result.stdout
+    assert result.stdout.endswith("""To remove them, run:
+sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 51826
+sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 51826
+sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 51826
+""")
+
+
 def docker_calls(tmp_path):
     return [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()]
 

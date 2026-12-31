@@ -198,6 +198,27 @@ def test_firewalld_zone_that_is_already_open_is_left_alone(firewall):
 
 
 # -- Windows: the exact commands, checked without Windows ----------------------
+def test_uninstaller_without_a_password_gets_commands_that_need_no_tailcam(firewall):
+    assert netsetup.hand_over() == []
+    firewall.ufw(True)
+    netsetup._linux_change([HOMEKIT], ask=False)
+    firewall.root, firewall.sudo_password = False, True
+    assert not netsetup.remove(ask=False)
+    assert netsetup.hand_over() == [
+        f"sudo ufw delete allow proto tcp from {net} to any port 51826"
+        for net in netsetup.LOCAL_NETWORKS
+    ]
+    # A later install must not take them for open.
+    assert netsetup._linux_check([HOMEKIT]).closed == [HOMEKIT]
+
+    firewall.ufw(False)
+    firewall.firewalld, firewall.root = {"--get-default-zone": "home"}, True
+    netsetup._linux_change([HOMEKIT], ask=False)
+    now, permanent = netsetup.hand_over()
+    assert now.startswith("sudo firewall-cmd --zone=home '--remove-rich-rule=rule family=")
+    assert " --permanent " in permanent
+
+
 def decode(script: str) -> str:
     encoded = re.search(r"'-EncodedCommand', '([^']+)'", script)
     assert encoded
@@ -461,7 +482,8 @@ def test_summary_in_every_other_state(server):
 def test_summary_when_there_is_nothing_to_add(server):
     config, _ = server
     config.homekit.enabled = config.homeassistant.discover = False
-    assert "switched off" in netsetup.home_lines(config)[0]
+    [line] = netsetup.home_lines(config)
+    assert "switched off" in line and "press Search harder" in line
     config.node.roles = []
     assert "no cameras of its own" in netsetup.home_lines(config)[0]
 

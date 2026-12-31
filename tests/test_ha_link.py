@@ -11,7 +11,7 @@ import pytest
 from helpers.fake_ha import FakeHA
 
 from tailcam import paths
-from tailcam.integrations import ha_link
+from tailcam.integrations import ha_client, ha_link
 from tailcam.integrations.ha_client import LinkError
 
 HERE = "http://localhost:8088"
@@ -185,6 +185,17 @@ def test_no_search_and_no_thread_when_switched_off(context):
     assert context.ha_link.status()["state"] == "not_found"
 
 
+def test_says_whether_it_looks_by_itself(context, monkeypatch):
+    def looks() -> bool:
+        return context.ha_link.status()["auto_search"]
+
+    assert not looks()  # conftest sets TAILCAM_HOMEASSISTANT=0
+    monkeypatch.delenv("TAILCAM_HOMEASSISTANT")
+    assert looks()
+    context.config.homeassistant.discover = False
+    assert not looks()
+
+
 def test_rename_keeps_the_entity(context, link, ha, cam):
     connect(link, ha)
     entities = set(ha.entities)
@@ -307,6 +318,62 @@ def test_other_computer_gets_the_feed(context, link, ha, cam, monkeypatch):
     assert link._feed is None
 
 
+def test_installed_again(context, link, ha, monkeypatch):
+    """TailCam lost its notes. Home Assistant still has the camera, with a password
+    that no longer works."""
+    monkeypatch.setattr(ha_link, "_own_address", lambda ip: False)
+    monkeypatch.setattr(ha_link.HomeAssistantLink, "_feed_ip", lambda self: "127.0.0.1")
+    monkeypatch.setattr(ha_link.HomeAssistantLink, "_ensure_thread", lambda self: None)
+    context.config.homeassistant.feed_port = _free_port()
+    connect(link, ha)
+    ha.entries["other"] = {"entry_id": "other", "domain": "mjpeg", "title": "Not ours"}
+    ha.options["other"] = {"mjpeg_url": "http://192.168.1.7/video"}
+    entries, entities = set(ha.entries), {e for e in ha.entities if e.startswith("camera.")}
+    old_password = saved()["feed_password"]
+    link.stop()
+    (paths.config_dir() / "homeassistant.json").unlink()
+
+    context.ha_link = again = ha_link.HomeAssistantLink(context)
+    status = connect(again, ha)
+    assert {c["state"] for c in status["cameras"]} == {"added"}
+    assert {e["entry_id"] for e in ha.of("mjpeg")} <= entries  # nothing doubled
+    assert {e for e in ha.entities if e.startswith("camera.")} == entities
+    now = saved()
+    assert now["feed_password"] != old_password
+    for record in now["cameras"].values():
+        assert ha.options[record["entry_id"]]["password"] == now["feed_password"]
+    assert ha.options["other"] == {"mjpeg_url": "http://192.168.1.7/video"}
+    again.disconnect(remove=True)
+    assert [e["entry_id"] for e in ha.of("mjpeg")] == ["other"]
+
+
+def test_old_entry_that_cannot_be_updated(context, link, ha, cam, monkeypatch):
+    monkeypatch.setattr(ha_link, "_own_address", lambda ip: False)
+    monkeypatch.setattr(link, "_feed_ip", lambda: "127.0.0.1")
+    port = context.config.homeassistant.feed_port = _free_port()
+    ha.options["hidden"] = {"mjpeg_url": ha_link.mjpeg_url(f"http://127.0.0.1:{port}", cam)}
+    status = connect(link, ha)
+    assert status["cameras"][0]["state"] == "failed"
+    assert "Delete it there" in status["cameras"][0]["problem"] and ha.forms == {}
+
+
+def test_feed_port_taken_for_a_while(context, link, ha, monkeypatch, caplog):
+    import socket
+
+    monkeypatch.setattr(ha_link, "_own_address", lambda ip: False)
+    monkeypatch.setattr(link, "_feed_ip", lambda: "127.0.0.1")
+    port = context.config.homeassistant.feed_port = _free_port()
+    connect(link, ha)
+    link._feed.stop()
+    with socket.create_server(("127.0.0.1", port)):
+        for _ in range(3):
+            link._tick()
+        assert f"Port {port}" in link.status()["problem"]
+    assert sum("in use" in r.getMessage() for r in caplog.records) == 1
+    link._tick()
+    assert link._feed.running and not link.status()["problem"]
+
+
 def test_next_way_when_the_first_does_not_work(context, link, ha, monkeypatch):
     """Home Assistant in a container on this computer: 127.0.0.1 is itself there."""
     ha.check = lambda data: {} if data["username"] else {"mjpeg_url": "cannot_connect"}
@@ -422,18 +489,34 @@ def test_mqtt_already_brings_the_sensors(context, link, ha):
 
 
 def test_new_address_of_home_assistant(link, ha, monkeypatch):
+    """It is offered, but the approval never goes there by itself: anything on the
+    network can announce itself with the same id."""
     connect(link, ha)
     home = ha_link.FoundHome("home-id", "My Home", "http://192.168.1.99:8123")
-    liar = ha_link.FoundHome("home-id", "My Home", "http://evil.example:8123")
-    monkeypatch.setattr(ha_link, "find_homes", lambda *a, **k: [liar])
+    outside = ha_link.FoundHome("home-id", "My Home", "http://evil.example:8123")
+    monkeypatch.setattr(ha_link, "find_homes", lambda *a, **k: [home, outside])
+    ha.state = "STARTING"
+    for _ in range(6):
+        link.sync_now()
+    status = link.status()
+    assert status["state"] == "unreachable" and home.url in status["problem"]
+    assert [f["url"] for f in status["found"]] == [home.url]
+    assert status["home"]["url"] == saved()["home"]["url"] == link._signed_in().url == ha.url
+    ha.state = "RUNNING"
+    link.sync_now()
+    assert link.status()["state"] == "connected" and not link.status()["problem"]
+
+    link._state["home"]["url"] = "https://home.example"  # no plain address in its place
     link._follow()
-    assert link._home["url"] == ha.url
-    monkeypatch.setattr(ha_link, "find_homes", lambda *a, **k: [home])
-    link._follow()
-    assert link._home["url"] == home.url
-    link._state["home"]["url"] = "https://home.example"  # never given up for a plain one
-    link._follow()
-    assert link._home["url"] == "https://home.example"
+    assert not link._moved
+
+
+def test_new_token_after_the_computer_slept(link, ha, monkeypatch):
+    connect(link, ha)
+    api, now = link._signed_in(), time.time()
+    api._access_token = "from-last-night"  # time.monotonic() stood still since then
+    monkeypatch.setattr(ha_client.time, "time", lambda: now + 8 * 3600)
+    assert api._token() == f"access-{saved()['refresh_token']}"
 
 
 # -- disconnecting ----------------------------------------------------------

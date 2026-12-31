@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from packaging.specifiers import SpecifierSet
 
 ROOT = Path(__file__).resolve().parent.parent
 POWERSHELL = shutil.which("powershell") or shutil.which("pwsh")
@@ -121,6 +122,33 @@ def test_pyproject_arm64_markers():
     assert "uvicorn~=0.34; platform_machine == 'ARM64'" in pyproject
     assert "websockets>=13; platform_machine == 'ARM64'" in pyproject
     assert "imageio-ffmpeg~=0.5; platform_machine != 'ARM64'" in pyproject
+
+
+def test_an_update_replaces_a_homekit_library_with_the_pairing_hole():
+    # pip keeps an installed version that still fits. The fix came in 5.2.0.
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    [allowed] = re.findall(r'"HAP-python\[QRCode\](.*?)"', pyproject)
+    assert "5.1.0" not in SpecifierSet(allowed) and "5.2.0" in SpecifierSet(allowed)
+
+
+@pytest.mark.skipif(not POWERSHELL, reason="PowerShell is not installed")
+@pytest.mark.parametrize("left", [False, True])
+def test_windows_uninstaller_leaves_a_way_to_remove_the_firewall_rules(tmp_path, left):
+    harness = tmp_path / "harness.ps1"
+    harness.write_text(
+        f"$env:LOCALAPPDATA = $env:APPDATA = '{tmp_path}'\n"
+        "function Remove-ItemProperty {}\nfunction Stop-ScheduledTask {}\n"
+        "function Unregister-ScheduledTask {}\nfunction tailscale {}\n"
+        f"function Get-NetFirewallRule {{ if (${left}) {{ 'rule' }} }}\n"
+        f"& '{ROOT / 'uninstall.ps1'}' -KeepData\n"
+    )
+    result = subprocess.run(
+        [POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(harness)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = result.stdout.split("TailCam uninstalled.")[1]
+    assert ("Remove-NetFirewallRule -Group TailCam" in after) is left
 
 
 def test_native_probes_survive_ps51_stop_preference():

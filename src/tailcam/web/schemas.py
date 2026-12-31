@@ -319,6 +319,7 @@ class HomeAssistantLinkInfo(BaseModel):
         "searching", "not_found", "found", "connecting", "connected",
         "needs_approval", "unreachable",
     ] = "not_found"
+    auto_search: bool = True  # looks for one without being asked
     found: list[FoundHome] = Field(default_factory=list)
     home: HomeInfo | None = None
     problem: str = ""  # plain sentence, "" when all is well

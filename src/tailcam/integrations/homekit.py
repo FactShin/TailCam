@@ -42,7 +42,7 @@ from re import compile as _re_compile
 from typing import TYPE_CHECKING, Any
 
 from tailcam import __version__, paths
-from tailcam.config import HomeKitConfig
+from tailcam.config import AppConfig, HomeKitConfig
 from tailcam.integrations.base import (
     isolated_container,
     lan_ip,
@@ -218,8 +218,6 @@ def _make_camera(
             return self._online
 
         async def run(self) -> None:
-            # Older HAP-python has no run() of its own on Camera, only the empty
-            # one on Accessory.
             await super().run()
             if state is None:
                 return
@@ -549,13 +547,35 @@ class HomeKitBridge:
         """HomeKit never ran here: pick a setup code, a name that says which
         computer this is, and a port that no other program (Homebridge likes the
         same one) is using."""
+        # Saved into the file as it is now. This run's own settings can be older than
+        # it, or come from options that were meant for this run only.
+        saved = AppConfig.load()
+        paths.set_media_override(self._ctx.config.storage.media_dir)  # load() moved it
         cfg = self._cfg
         cfg.pin = generate_pin()
         if cfg.bridge_name == HomeKitConfig.bridge_name and not self.paired:
             cfg.bridge_name = homekit_name(f"TailCam {_computer_name(self._ctx)}")
         ports = range(cfg.port, min(cfg.port + 20, 65536))
         cfg.port = next((p for p in ports if not _port_taken(address, p)), cfg.port)
-        self._ctx.config.save()
+        saved.homekit.pin = cfg.pin
+        saved.homekit.bridge_name = cfg.bridge_name
+        saved.homekit.port = cfg.port
+        saved.save()
+
+    def _set_damaged_state_aside(self) -> None:
+        """A power cut can leave the pairing file empty or cut off. The pairing in it
+        is lost either way, so start without one instead of never again."""
+        path = self._state_file()
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            pass
+        except ValueError:
+            path.replace(path.with_name("homekit.state.damaged"))
+            log.warning(
+                "The HomeKit pairing was damaged and is lost. Remove TailCam in the Home app, "
+                "then add it again."
+            )
 
     def setup_uri(self) -> str | None:
         try:
@@ -659,6 +679,7 @@ class HomeKitBridge:
         address = lan_ip()
         persist = self._state_file()
         persist.parent.mkdir(parents=True, exist_ok=True)
+        self._set_damaged_state_aside()
         driver = _make_driver(
             port=self._cfg.port,
             persist_file=str(persist),
@@ -749,6 +770,12 @@ class HomeKitBridge:
     # -- status ------------------------------------------------------------
     def status(self) -> dict[str, Any]:
         uri = self.setup_uri()
+        error = self._last_error or ""
+        if not self._ctx.has_role("capture"):
+            error = (
+                "This TailCam has no cameras of its own. Use HomeKit on the computer the cameras "
+                "are plugged into."
+            )
         return {
             "enabled": self._cfg.enabled,
             "available": self.available(),
@@ -760,7 +787,7 @@ class HomeKitBridge:
             "setup_qr": qr_svg(uri) if uri else None,
             "bridge_name": self._cfg.bridge_name,
             "port": self._cfg.port,
-            "error": self._last_error or "",
+            "error": error,
             "selected": list(self._cfg.cameras),
             "cameras": [
                 {"id": c.id, "name": c.name} for c in selected_cameras(self._ctx, [])

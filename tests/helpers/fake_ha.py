@@ -158,8 +158,13 @@ class FakeHA:
         @app.post("/api/config/config_entries/options/flow")
         def open_form(body: dict, request: Request) -> dict:
             flow_id = f"flow{next(self._ids)}"
-            self.forms[flow_id] = body["handler"] if "options" in request.url.path else ""
-            return {"flow_id": flow_id, "type": "form"}
+            self.forms[flow_id] = entry_id = (
+                body["handler"] if "options" in request.url.path else ""
+            )
+            url = self.options.get(entry_id, {}).get("mjpeg_url")
+            return {"flow_id": flow_id, "type": "form", "data_schema": [
+                {"name": "mjpeg_url", "required": True, "type": "string", "default": url},
+            ]}
 
         @app.delete("/api/config/config_entries/flow/{flow_id}")
         @app.delete("/api/config/config_entries/options/flow/{flow_id}")

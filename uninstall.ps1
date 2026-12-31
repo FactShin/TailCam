@@ -15,7 +15,8 @@ Info "Removing TailCam"
 if (Test-Path $TailcamBin) {
   & $TailcamBin app uninstall 2>$null
   # Windows asks for permission once, and only if TailCam opened its firewall.
-  & $TailcamBin network-setup --remove
+  # If the answer is No, the end of this script says how to do it without TailCam.
+  & $TailcamBin network-setup --remove *> $null
   & $TailcamBin uninstall-service
 }
 elseif (Test-Path $LegacyBin) { & $LegacyBin uninstall-service }
@@ -71,3 +72,7 @@ if (-not $KeepData) {
 }
 
 Info "TailCam uninstalled."
+if (Get-NetFirewallRule -Group "TailCam" -ErrorAction SilentlyContinue) {
+  Info "Its firewall rules are still there. To remove them, right-click Start, open Terminal (Admin) or PowerShell (Admin), and run:"
+  Write-Host "Remove-NetFirewallRule -Group TailCam"
+}

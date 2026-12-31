@@ -192,8 +192,9 @@ installation), `--non-interactive`, `--no-color`, `--no-service`, `--no-tailscal
 The version override requires a release with the shared `setup` command (1.9.1+).
 
 `--no-homekit` and `--no-homeassistant` (Windows: `-NoHomeKit`, `-NoHomeAssistant`)
-leave Apple Home or Home Assistant off. You can switch them on later in Settings →
-Integrations. If the firewall could not be opened, for example in an unattended
+leave Apple Home or Home Assistant off. To use them later, open Settings →
+Integrations: switch HomeKit on there, or press **Search harder** to find Home
+Assistant. If the firewall could not be opened, for example in an unattended
 install, run `tailcam network-setup` later.
 
 For manual installation, use `tailcam setup --preset hub` before `tailcam run`.

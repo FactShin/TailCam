@@ -106,7 +106,7 @@ class CameraFeed:
             sock.bind((ip, port))
         except OSError as exc:
             sock.close()
-            log.warning("camera feed for Home Assistant: %s:%s: %s", ip, port, exc)
+            log.debug("camera feed for Home Assistant: %s:%s: %s", ip, port, exc)
             raise LinkError(
                 f"Port {port} on this computer is in use, so the cameras cannot be shared with "
                 "Home Assistant. Set another feed_port under [homeassistant] in config.toml."
