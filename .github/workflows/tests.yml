@@ -29,9 +29,12 @@ jobs:
           cache-dependency-path: web-ui/package-lock.json
       - run: npm ci
         working-directory: web-ui
-      - name: Audit dashboard dependencies
-        run: npm audit
-        working-directory: web-ui
+      # Blocks on advisories that can reach a user: runtime dependencies, packages
+      # whose code is in the built bundle, and malicious packages anywhere in the
+      # tree. Build-tool advisories are annotated here and tracked in one issue by
+      # dashboard-audit.yml, so a new one cannot turn unrelated work red.
+      - name: Audit dependencies that ship in the dashboard
+        run: python3 .github/scripts/dashboard_audit.py audit
       - run: npm run typecheck && npm run build
         working-directory: web-ui
       - name: Check committed dashboard matches source
