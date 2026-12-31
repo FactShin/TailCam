@@ -20,7 +20,7 @@
 param(
   [ValidateRange(0, 65535)][int]$Port = 0,
   [string]$Ref = $env:TAILCAM_REF,
-  [string]$Version = "1.10.0",
+  [string]$Version = "1.11.0",
   [ValidateSet("", "hub", "camera", "storage", "compute", "all-in-one")]
   [string]$Preset = $env:TAILCAM_PRESET,
   [string]$NodeName = $env:TAILCAM_NODE_NAME,
@@ -28,6 +28,8 @@ param(
   [switch]$NoService,
   [switch]$NoTailscale,
   [switch]$NoTailscaleInstall,
+  [switch]$NoHomeKit,
+  [switch]$NoHomeAssistant,
   [switch]$NonInteractive
 )
 
@@ -262,12 +264,25 @@ function Install-TailCam {
   if ($Preset) { $SetupArgs += @("--preset", $Preset) }
   if ($NodeName) { $SetupArgs += @("--node-name", $NodeName) }
   if ($Port) { $SetupArgs += @("--port", "$Port") }
+  if ($NoHomeKit) { $SetupArgs += "--no-homekit" }
+  if ($NoHomeAssistant) { $SetupArgs += "--no-homeassistant" }
   $SetupText = & $VenvPy -m tailcam setup @SetupArgs
   if ($LASTEXITCODE -ne 0) { Restore-Previous "Setup failed." }
   try { $NodeSetup = $SetupText | ConvertFrom-Json }
   catch { Restore-Previous "Setup returned an invalid result." }
   Info ("Workloads: " + ($NodeSetup.roles -join ", "))
   Info ("Dashboard when running: " + $NodeSetup.url)
+
+  # Apple Home and Home Assistant connect to this PC, so its firewall has to let
+  # the home network in. Do it before TailCam first listens, or Windows shows its
+  # own firewall question for Python. Nothing here may fail the install.
+  $HomeNetwork = -not ($NoHomeKit -and $NoHomeAssistant)
+  if ($HomeNetwork) {
+    Info "Apple Home and Home Assistant"
+    $NetArgs = @()
+    if ($NonInteractive) { $NetArgs += "--non-interactive" }
+    try { & $VenvPy -m tailcam network-setup @NetArgs } catch { Warn "Firewall not checked: $_" }
+  }
 
   # New install verified only after registration AND local startup succeed.
   if (-not $NoService) {
@@ -459,7 +474,14 @@ function Install-TailCam {
   & $VenvPy -m tailcam status
   Write-Host ""
   if ($NoService) { Warn "Service not started. Start it when ready with: tailcam install-service" }
-  else { Info "Open the web UI at one of the URLs above." }
+  else {
+    Info "Open the web UI at one of the URLs above."
+    if ($HomeNetwork) {
+      Write-Host ""
+      Info "Apple Home and Home Assistant (looking around your network...)"
+      try { & $VenvPy -m tailcam network-setup --summary } catch { Warn "$_" }
+    }
+  }
   Info "Manage it with: $TailcamBin <command>   (status, tailscale serve, uninstall-service, ...)"
   Info "Install log: $LogPath"
 }

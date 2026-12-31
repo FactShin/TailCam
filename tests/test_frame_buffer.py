@@ -61,3 +61,18 @@ def test_concurrent_producer_and_consumers_no_deadlock():
         t.join(timeout=2.0)
     buf.close()
     assert seen  # consumers observed frames without hanging
+
+
+def test_a_hung_camera_makes_everyone_wait_only_once():
+    """Phones ask three times a second. If each had to wait, the waiting requests
+    would use up the browser's connections and freeze the other cameras too."""
+    buf = FrameBuffer()
+    buf.publish(np.zeros((4, 4, 3), np.uint8)).timestamp -= 60
+    start = time.monotonic()
+    assert buf.await_current(0.3) is None
+    for _ in range(20):
+        assert buf.await_current(0.3) is None
+    assert time.monotonic() - start < 0.6
+
+    fresh = buf.publish(np.zeros((4, 4, 3), np.uint8))
+    assert buf.await_current(0.3) is fresh

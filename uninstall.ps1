@@ -12,7 +12,13 @@ $LegacyBin = Join-Path $LegacyVenvDir "Scripts\anycam.exe"
 function Info($m) { Write-Host "==> $m" -ForegroundColor Cyan }
 
 Info "Removing TailCam"
-if (Test-Path $TailcamBin) { & $TailcamBin app uninstall 2>$null; & $TailcamBin uninstall-service }
+if (Test-Path $TailcamBin) {
+  & $TailcamBin app uninstall 2>$null
+  # Windows asks for permission once, and only if TailCam opened its firewall.
+  # If the answer is No, the end of this script says how to do it without TailCam.
+  & $TailcamBin network-setup --remove *> $null
+  & $TailcamBin uninstall-service
+}
 elseif (Test-Path $LegacyBin) { & $LegacyBin uninstall-service }
 # Cover the desktop shortcut even if the venv is already gone.
 Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\TailCam.lnk" -ErrorAction SilentlyContinue
@@ -66,3 +72,7 @@ if (-not $KeepData) {
 }
 
 Info "TailCam uninstalled."
+if (Get-NetFirewallRule -Group "TailCam" -ErrorAction SilentlyContinue) {
+  Info "Its firewall rules are still there. To remove them, right-click Start, open Terminal (Admin) or PowerShell (Admin), and run:"
+  Write-Host "Remove-NetFirewallRule -Group TailCam"
+}

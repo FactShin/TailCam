@@ -9,9 +9,15 @@ edit away from coming back.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
+from packaging.specifiers import SpecifierSet
+
 ROOT = Path(__file__).resolve().parent.parent
+POWERSHELL = shutil.which("powershell") or shutil.which("pwsh")
 SCRIPT = (ROOT / "install.ps1").read_text(encoding="utf-8")
 
 
@@ -118,6 +124,33 @@ def test_pyproject_arm64_markers():
     assert "imageio-ffmpeg~=0.5; platform_machine != 'ARM64'" in pyproject
 
 
+def test_an_update_replaces_a_homekit_library_with_the_pairing_hole():
+    # pip keeps an installed version that still fits. The fix came in 5.2.0.
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    [allowed] = re.findall(r'"HAP-python\[QRCode\](.*?)"', pyproject)
+    assert "5.1.0" not in SpecifierSet(allowed) and "5.2.0" in SpecifierSet(allowed)
+
+
+@pytest.mark.skipif(not POWERSHELL, reason="PowerShell is not installed")
+@pytest.mark.parametrize("left", [False, True])
+def test_windows_uninstaller_leaves_a_way_to_remove_the_firewall_rules(tmp_path, left):
+    harness = tmp_path / "harness.ps1"
+    harness.write_text(
+        f"$env:LOCALAPPDATA = $env:APPDATA = '{tmp_path}'\n"
+        "function Remove-ItemProperty {}\nfunction Stop-ScheduledTask {}\n"
+        "function Unregister-ScheduledTask {}\nfunction tailscale {}\n"
+        f"function Get-NetFirewallRule {{ if (${left}) {{ 'rule' }} }}\n"
+        f"& '{ROOT / 'uninstall.ps1'}' -KeepData\n"
+    )
+    result = subprocess.run(
+        [POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(harness)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    after = result.stdout.split("TailCam uninstalled.")[1]
+    assert ("Remove-NetFirewallRule -Group TailCam" in after) is left
+
+
 def test_native_probes_survive_ps51_stop_preference():
     # Windows PowerShell 5.1 + $ErrorActionPreference="Stop" turns redirected
     # native stderr (`2>$null`) into a terminating error. Every such probe
@@ -148,19 +181,52 @@ def test_tray_relaunched_after_install():
     assert "'-m','tailcam','app','--no-window'" in tail
 
 
+def test_firewall_is_opened_before_tailcam_first_listens():
+    # Otherwise Windows shows its own firewall question for Python, and Cancel
+    # there adds rules that block it.
+    opened = SCRIPT.index("-m tailcam network-setup @NetArgs")
+    assert SCRIPT.index("-m tailcam setup @SetupArgs") < opened
+    assert opened < SCRIPT.index("-m tailcam install-service")
+    assert SCRIPT.index("-m tailcam network-setup --summary") > SCRIPT.index("-m tailcam status")
+
+
+@pytest.mark.skipif(not POWERSHELL, reason="PowerShell is not installed")
+@pytest.mark.parametrize("off", [False, True])
+@pytest.mark.parametrize("unattended", [False, True])
+def test_firewall_problem_never_fails_the_windows_install(tmp_path, unattended, off):
+    start = SCRIPT.index("  # Apple Home and Home Assistant connect to this PC")
+    block = SCRIPT[start:SCRIPT.index("  # New install verified", start)]
+    (tmp_path / "python.ps1").write_text(
+        "Write-Output ('ran ' + ($args -join ' ')); $global:LASTEXITCODE = 1; throw 'broken'\n"
+    )
+    harness = tmp_path / "network.ps1"
+    harness.write_text(
+        '$ErrorActionPreference = "Stop"\n'
+        f"$VenvPy = '{tmp_path / 'python.ps1'}'\n"
+        f"$NonInteractive = ${unattended}; $NoHomeKit = ${off}; $NoHomeAssistant = ${off}\n"
+        "function Info($text) { Write-Output $text }\nfunction Warn($text) { Write-Output $text }\n"
+        + block + 'Write-Output "install goes on"\n'
+    )
+    result = subprocess.run(
+        [POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(harness)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "install goes on" in result.stdout
+    assert ("ran -m tailcam network-setup" in result.stdout) is not off
+    assert ("--non-interactive" in result.stdout) is (unattended and not off)
+
+
 def test_windows_setup_executes_before_services(isolated_env):
     import os
-    import subprocess
     import sys
-
-    import pytest
 
     if sys.platform != "win32":
         pytest.skip("Windows PowerShell runtime check")
     from tailcam import paths
 
     start = SCRIPT.index("  # Configure before registration")
-    end = SCRIPT.index("  # New install verified", start)
+    end = SCRIPT.index("  # Apple Home and Home Assistant connect to this PC", start)
     block = SCRIPT[start:end]
     harness = isolated_env / "setup.ps1"
     harness.write_text(

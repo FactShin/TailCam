@@ -89,7 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/factshin/tailcam/main/install-macos
 irm https://raw.githubusercontent.com/factshin/tailcam/main/install.ps1 | iex
 ```
 
-These scripts install the pinned **PyPI 1.10.0** package. Download the script and
+These scripts install the pinned **PyPI 1.11.0** package. Download the script and
 pass `--version X.Y.Z` (Windows `-Version`) for another setup-capable release, or
 `--ref REF` (`-Ref`) to explicitly install source. `--node-name` (`-NodeName`)
 sets the label. `--non-interactive` (`-NonInteractive`) skips role/login prompts;
@@ -105,23 +105,35 @@ verification uses the local API and checks the installed version, node identity,
 and active roles; it does not test cameras or models. With `--no-service`, the
 installer retains the backup and leaves startup to you.
 
+## Home Assistant and HomeKit
+
+Both are part of every install and update, and on from the start. The OS
+installers also open the firewall for them, from your local network only, and
+finish by showing the HomeKit setup code and whether Home Assistant was found.
+To finish, open **Settings → Integrations**. See [Home automation](home-automation).
+
+Installed with pip or pipx? Run `tailcam network-setup` once to open the firewall.
+To leave them out, pass `--no-homekit` or `--no-homeassistant` to the installer
+(Windows `-NoHomeKit`, `-NoHomeAssistant`). To use them later, open **Settings →
+Integrations**: switch HomeKit on there, or press **Search harder** to find Home
+Assistant.
+
 ## Optional features: use TailCam's environment
 
 Install extras into the environment running TailCam, then restart the server.
 A bare `pip` outside that environment will not add features to an existing
 pipx or installer-managed server.
 
-For **pipx**, install extras initially with `pipx install 'tailcam[homekit,mqtt]'`,
+For **pipx**, install extras initially with `pipx install 'tailcam[desktop]'`,
 or add them to an existing install:
 
 ```bash
-pipx inject tailcam 'tailcam[homekit,mqtt]'
+pipx inject tailcam 'tailcam[desktop]'
 ```
 
 For an **activated virtual environment**, use its Python:
 
 ```bash
-python -m pip install 'tailcam[homekit,mqtt]'  # Apple HomeKit + MQTT discovery
 python -m pip install 'tailcam[desktop]'      # desktop shell; OS GUI libraries also needed
 python -m pip install 'tailcam[training]'     # Ultralytics/PyTorch
 python -m pip install 'tailcam[activelearning]' # Label Studio SDK
@@ -136,18 +148,16 @@ For an **OS installer-managed server**, use its interpreter:
 
 ```bash
 # Linux / macOS
-~/.local/share/tailcam/venv/bin/python -m pip install 'tailcam[homekit,mqtt]'
+~/.local/share/tailcam/venv/bin/python -m pip install 'tailcam[training]'
 ~/.local/share/tailcam/venv/bin/tailcam restart
 ```
 
 ```powershell
 # Windows
-& "$env:LOCALAPPDATA\TailCam\venv\Scripts\python.exe" -m pip install 'tailcam[homekit,mqtt]'
+& "$env:LOCALAPPDATA\TailCam\venv\Scripts\python.exe" -m pip install 'tailcam[training]'
 & "$env:LOCALAPPDATA\TailCam\venv\Scripts\tailcam.exe" restart
 ```
 
-- **HomeKit live video** needs system `ffmpeg`; pairing/snapshots work without it.
-  See [Home automation](home-automation).
 - **Ollama analysis** needs a separate running [Ollama](ai-analysis) instance.
   Built-in object detection does not require Ollama.
 - **Training / VLM extras** can download large, platform-specific ML dependencies.
@@ -169,7 +179,7 @@ pipx upgrade tailcam
 python -m pip install --upgrade tailcam
 ```
 
-Include the same extras (for example `'tailcam[homekit,mqtt]'`) when you want
+Include the same extras (for example `'tailcam[training]'`) when you want
 pip to upgrade their dependencies too. Restart the server afterward; use
 `tailcam restart` if it is registered as a service, then `tailcam version`.
 

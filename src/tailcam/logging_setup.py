@@ -8,6 +8,18 @@ import os
 _CONFIGURED = False
 
 
+class _HideApprovalCode(logging.Filter):
+    """Keep the one-time code Home Assistant sends back out of the web log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                arg.partition("?")[0] if isinstance(arg, str) and "/callback?" in arg else arg
+                for arg in record.args
+            )
+        return True
+
+
 def setup_logging(level: str | None = None) -> None:
     """Configure root logging once. Level may come from ``TAILCAM_LOG_LEVEL``."""
     global _CONFIGURED
@@ -19,6 +31,7 @@ def setup_logging(level: str | None = None) -> None:
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
+    logging.getLogger("uvicorn.access").addFilter(_HideApprovalCode())
     _CONFIGURED = True
 
 

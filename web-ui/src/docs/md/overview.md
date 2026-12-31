@@ -24,6 +24,9 @@ never have to leave the app.
   classification or object-detection models. See [Training](training).
 - **Fleet.** Auto-discover other TailCam nodes on your tailnet and see every
   camera across every device in one grid. See [Fleet](fleet).
+- **Home Assistant and HomeKit.** TailCam finds Home Assistant by itself and adds
+  your cameras after one approval. The iPhone's Home app adds them by scanning a
+  code. See [Home automation](home-automation).
 - **Agent control (MCP).** Drive TailCam from Codex, Claude, Hermes, or
   OpenClaw through the built-in Model Context Protocol server. See [MCP overview](mcp-overview).
 

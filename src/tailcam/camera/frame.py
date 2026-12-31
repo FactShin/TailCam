@@ -43,6 +43,7 @@ class FrameBuffer:
         # When a consumer last waited on this buffer (monotonic; 0 = never).
         # Lets a pulled remote feed notice nobody is reading and shut down.
         self.last_wait_at = 0.0
+        self._stale = (-1, 0.0, 0.0)  # see await_current
 
     def publish(self, image: np.ndarray) -> Frame:
         with self._cond:
@@ -78,6 +79,27 @@ class FrameBuffer:
                     return None
                 self._cond.wait(remaining)
             return None
+
+    def await_current(self, timeout: float = 3.0) -> Frame | None:
+        """The picture as it is now, for a single look at the camera.
+
+        Nothing is decoded while nobody watches, so the latest frame can be from
+        long ago. Then this waits for a new one, or returns ``None``.
+        """
+        frame = self.latest()
+        if frame is None or time.time() - frame.timestamp <= 1.0:
+            return self.await_latest(-1, timeout)
+        # A camera that hangs must not hold up everyone who keeps asking: they share
+        # one wait, counted from the first who found this frame too old.
+        seq, since, asked = self._stale
+        now = time.monotonic()
+        if seq != frame.seq or now - asked > timeout:
+            since = now
+        self._stale = (frame.seq, since, now)
+        fresh = self.await_latest(frame.seq, since + timeout - now)
+        if fresh is None:
+            self._stale = (frame.seq, since, time.monotonic())
+        return fresh
 
     def close(self) -> None:
         with self._cond:

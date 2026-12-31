@@ -9,6 +9,8 @@ import type {
   CameraInfo,
   CameraSettingsUpdate,
   CollectionUpdate,
+  HomeAssistantStatus,
+  IntegrationsInfo,
   TimelapseSmoothParams,
   TimelapseStartParams,
 } from "../types";
@@ -529,8 +531,21 @@ export function useUpdateStorage() {
   });
 }
 
-export function useIntegrations() {
-  return useQuery({ queryKey: ["integrations"], queryFn: api.getIntegrations, refetchInterval: 15000 });
+export function useIntegrations({ enabled = true, idleMs = 15000 } = {}) {
+  return useQuery({
+    queryKey: ["integrations"],
+    queryFn: api.getIntegrations,
+    enabled,
+    // Follow along closely while something is happening, then ease off.
+    refetchInterval: (query) => {
+      const link = query.state.data?.homeassistant.link;
+      const busy =
+        link?.state === "searching" ||
+        link?.state === "connecting" ||
+        (link?.state === "connected" && link.cameras.some((c) => c.state === "pending" && !c.problem));
+      return busy ? 2000 : idleMs;
+    },
+  });
 }
 
 export function useUpdateHomeKit() {
@@ -554,6 +569,31 @@ export function useUpdateHomeAssistant() {
   return useMutation({
     mutationFn: (body: import("../types").HomeAssistantUpdate) => api.updateHomeAssistant(body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["integrations"] }),
+  });
+}
+
+/** Actions that answer with the new Home Assistant status: show it right away. */
+function useHomeAssistantAction<V>(mutationFn: (v: V) => Promise<HomeAssistantStatus>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: async (homeassistant) => {
+      // A poll that started earlier must not bring the old state back.
+      await qc.cancelQueries({ queryKey: ["integrations"] });
+      qc.setQueryData<IntegrationsInfo>(["integrations"], (old) => old && { ...old, homeassistant });
+    },
+  });
+}
+
+export const useFindHomeAssistant = () => useHomeAssistantAction(api.findHomeAssistant);
+export const useSyncHomeAssistant = () => useHomeAssistantAction(api.syncHomeAssistant);
+export const useDisconnectHomeAssistant = () => useHomeAssistantAction(api.disconnectHomeAssistant);
+
+/** Ask Home Assistant for approval: leaves the dashboard for its own page. */
+export function useConnectHomeAssistant() {
+  return useMutation({
+    mutationFn: (url: string) => api.connectHomeAssistant(url),
+    onSuccess: ({ authorize_url }) => window.location.assign(authorize_url),
   });
 }
 

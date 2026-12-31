@@ -14,6 +14,12 @@ Only for remote access. TailCam works fully on `localhost` without it. Add
 Tailscale when you want to view cameras from other devices. See
 [Tailscale setup](tailscale).
 
+## Does it work with Home Assistant and Apple Home?
+
+Yes, both from the start. TailCam looks for Home Assistant by itself, and shows a
+code to scan for the Home app. Open **Settings → Integrations**. See
+[Home automation](home-automation).
+
 ## Is the AI required?
 
 No. [AI analysis](ai-analysis) is optional and off by default. Cameras,

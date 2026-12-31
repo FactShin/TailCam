@@ -23,6 +23,10 @@ services:
     restart: unless-stopped
     ports:
       - "8088:8088"            # local/LAN access; tailnet access goes via Tailscale
+    # Apple Home and Home Assistant can't find TailCam in this default setup. On a
+    # Linux host, remove the `ports:` block above and use this instead. With
+    # TS_AUTHKEY, also remove NET_ADMIN and the c 10:200 rule below.
+    # network_mode: host
     environment:
       TS_AUTHKEY: "${TS_AUTHKEY:-}"   # Tailscale auth key (omit for local-only)
       TS_HOSTNAME: "tailcam"          # tailnet node name

@@ -51,17 +51,29 @@ dependencies = [
     # Windows only: friendly DirectShow camera names (import is guarded, so
     # TailCam still works if it's unavailable).
     "pygrabber~=0.2; sys_platform == 'win32'",
+    # Apple HomeKit and Home Assistant work out of the box: the HomeKit bridge
+    # (with the pairing QR), finding Home Assistant on the network, and MQTT.
+    # They are core dependencies, not extras, because `tailcam update` in every
+    # released version runs a plain `pip install --upgrade` without extras.
+    # Before 5.2 HAP-python let anyone on the network pair without the setup code,
+    # and an update keeps an older version for as long as it is allowed here.
+    "HAP-python[QRCode]>=5.2,<6",
+    "zeroconf>=0.131",
+    "paho-mqtt~=2.1",
+    # Intel Macs: these projects stopped publishing Intel wheels, so pip would
+    # try to compile OpenCV and Rust code. Stay on the last versions with wheels.
+    "opencv-python-headless<4.12; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "zeroconf<0.149; sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]
 
 [project.optional-dependencies]
 webrtc = ["aiortc~=1.9"]
 turbojpeg = ["PyTurboJPEG~=1.7"]
-# Apple HomeKit bridge (HAP). The [QRCode] extra pulls base36 + pyqrcode for the
-# pairing QR. Live video also needs `ffmpeg` on the host.
-homekit = ["HAP-python[QRCode]>=4.9,<6"]
-# Home Assistant MQTT discovery (cameras themselves need no extra — they use
-# HA's built-in MJPEG IP Camera integration).
-mqtt = ["paho-mqtt~=2.1"]
+# Part of the core install since 1.11.0. The names stay so that existing
+# commands like `pip install 'tailcam[homekit,mqtt]'` keep working.
+homekit = []
+mqtt = []
 # Desktop app (`tailcam app`): menu-bar/tray + embedded dashboard window.
 # Without it the CLI prints an install hint; with only pystray the dashboard
 # opens in the browser instead of an embedded window.

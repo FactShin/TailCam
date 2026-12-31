@@ -23,8 +23,15 @@ BOUNDARY = "frame"
 # Each open viewer parks a worker thread in await_latest almost continuously.
 # Starlette's default thread limiter (40) is shared with every sync API route,
 # so a video wall plus Home Assistant/HomeKit pulls could starve /api entirely.
-# Streams get their own pool.
-_STREAM_LIMITER = anyio.CapacityLimiter(96)
+# Streams get their own pool. A limiter belongs to one event loop, and the camera
+# feed for Home Assistant (integrations/ha_feed.py) runs a loop in its own thread.
+_LOCAL = threading.local()
+
+
+def _stream_limiter() -> anyio.CapacityLimiter:
+    if not hasattr(_LOCAL, "limiter"):
+        _LOCAL.limiter = anyio.CapacityLimiter(96)
+    return _LOCAL.limiter
 
 
 class _EncodeCache:
@@ -91,10 +98,11 @@ class MJPEGBackend(StreamBackend):
         last_seq = -1
         min_interval = 1.0 / max(1, target_fps)
         next_due = 0.0
+        limiter = _stream_limiter()
 
         while not buffer.closed:
             frame = await anyio.to_thread.run_sync(
-                buffer.await_latest, last_seq, 1.0, limiter=_STREAM_LIMITER
+                buffer.await_latest, last_seq, 1.0, limiter=limiter
             )
             if frame is None:
                 continue  # timeout: loop again (lets disconnects break out)
@@ -107,7 +115,7 @@ class MJPEGBackend(StreamBackend):
 
             jpeg = await anyio.to_thread.run_sync(
                 self._encode, buffer, frame.seq, frame.image, transform, quality,
-                limiter=_STREAM_LIMITER,
+                limiter=limiter,
             )
 
             yield (

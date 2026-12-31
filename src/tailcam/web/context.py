@@ -19,6 +19,7 @@ from tailcam.camera.source import use_synthetic
 from tailcam.cluster.remote_feed import RemoteFeedRegistry
 from tailcam.cluster.service import ClusterService, resolve_local_host
 from tailcam.config import AIConfig, AppConfig
+from tailcam.integrations.ha_link import HomeAssistantLink
 from tailcam.integrations.homeassistant import MqttPublisher
 from tailcam.integrations.homekit import HomeKitBridge
 from tailcam.logging_setup import get_logger
@@ -107,6 +108,11 @@ class _MotionFanout:
                 label=kw.get("label"),  # type: ignore[arg-type]
                 confidence=kw.get("confidence"),  # type: ignore[arg-type]
             )
+        self._ctx.ha_link.motion(
+            str(kw.get("camera_id") or ""),
+            cast("str | None", kw.get("label")),
+            cast("float | None", kw.get("confidence")),
+        )
         # Plugin event hooks see every motion event (automation), independent of
         # the user's notification filters. A broken hook never breaks detection.
         hooks = self._ctx.plugins.event_hooks()
@@ -199,13 +205,14 @@ class AppContext:
         )
         # Home-automation integrations (Apple HomeKit via HAP, Home Assistant via
         # MJPEG cameras + optional MQTT discovery). Constructed always; started in
-        # startup() only when enabled.
+        # startup() only when enabled (HomeKit is on by default).
         self.homekit = HomeKitBridge(self)
         self.ha_mqtt: MqttPublisher | None = (
             MqttPublisher(self)
             if self.has_role("capture") and config.homeassistant.enabled else None
         )
         self._ha_mqtt_lock = threading.Lock()
+        self.ha_link = HomeAssistantLink(self)
         self._motion_fanout = _MotionFanout(self.notifications, self)
         self.training = TrainingService(
             self.manager, self.store, config.training, self.analyzer, self.local_host,
@@ -262,6 +269,7 @@ class AppContext:
         self._peer_online: dict[str, bool] = {}
         self._last_prune = 0.0
         self._last_rediscover = 0.0
+        self._video_nodes: set[str] = set()
         self.readiness = NodeReadinessService(self)
 
     def has_role(self, role: str) -> bool:
@@ -337,6 +345,7 @@ class AppContext:
                     https_port,
                     self.config.server.port,
                 )
+        self.ha_link.start()  # after serve: it may hand out the Tailscale address
 
     def shutdown(self) -> None:
         self._stop_notify_monitor()
@@ -344,6 +353,7 @@ class AppContext:
         self.homekit.stop()
         if self.ha_mqtt is not None:
             self.ha_mqtt.stop()
+        self.ha_link.stop()
         for worker in list(self._motion_workers.values()):
             worker.stop()
         self._motion_workers.clear()
@@ -443,25 +453,29 @@ class AppContext:
 
     def _rediscover_if_offline(self) -> None:
         """Linux: a replugged webcam often comes back on a new /dev/video node;
-        re-run the (cheap, ioctl-based) discovery while any camera is offline
-        so it shows up without a manual re-scan."""
+        re-run the (cheap, ioctl-based) discovery while any camera is offline, or
+        when those nodes changed, so it shows up without a manual re-scan. The
+        service can also start before the USB cameras are there."""
         import sys
+        from glob import glob
 
         if not self.has_role("capture") or not sys.platform.startswith("linux") or use_synthetic():
             return
         now = time.monotonic()
         if now - self._last_rediscover < self._REDISCOVER_EVERY:
             return
-        if not any(self.manager.status(c.descriptor.id).value == "offline"
-                   for c in self.manager.list()):
+        nodes = set(glob("/dev/video*"))
+        if nodes == self._video_nodes and not any(
+            self.manager.status(c.descriptor.id).value == "offline" for c in self.manager.list()
+        ):
             return
-        self._last_rediscover = now
+        self._last_rediscover, self._video_nodes = now, nodes
         before = {c.descriptor.id for c in self.manager.list()}
         self.manager.discover()
         self.manager.start_all()
         new = {c.descriptor.id for c in self.manager.list()} - before
         if new:
-            log.info("Discovered camera(s) after replug: %s", ", ".join(sorted(new)))
+            log.info("Discovered new camera(s): %s", ", ".join(sorted(new)))
 
     def _prune_media(self) -> None:
         """Delete media beyond the retention budget (size + age). Opt-in: never
@@ -598,6 +612,11 @@ class AppContext:
             worker = self._motion_workers.pop(camera_id, None)
         if worker:
             worker.stop()
+
+    def motion_active(self, camera_id: str) -> bool:
+        """Whether a motion event is going on right now."""
+        worker = self._motion_workers.get(camera_id)
+        return bool(worker and worker.active)
 
     def motion_boxes(self, camera_id: str) -> list[tuple[int, int, int, int]]:
         worker = self._motion_workers.get(camera_id)

@@ -30,7 +30,10 @@ def test_pin_validation_and_generation():
 
 def test_build_stream_cmd_keeps_pyhap_placeholders():
     cmd = hk.build_stream_cmd("http://127.0.0.1:8088/stream/cam0.mjpg?fps=15", "/usr/bin/ffmpeg")
-    assert cmd.startswith("/usr/bin/ffmpeg -f mjpeg -i http://127.0.0.1:8088/stream/cam0.mjpg?fps=15")
+    assert cmd.startswith("/usr/bin/ffmpeg ")
+    assert " -f mpjpeg -i http://127.0.0.1:8088/stream/cam0.mjpg?fps=15 " in cmd
+    # Real arrival times, or a camera slower than 25 fps plays in slow motion.
+    assert "setpts=(RTCTIME-RTCSTART)/1000,fps={fps}," in cmd
     assert "{ffmpeg}" not in cmd and "{source}" not in cmd
     for ph in ("{fps}", "{width}", "{height}", "{v_srtp_key}", "{address}", "{v_port}"):
         assert ph in cmd  # filled by HAP-python per negotiated stream

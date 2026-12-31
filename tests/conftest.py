@@ -8,6 +8,11 @@ os.environ["TAILCAM_SYNTHETIC"] = "1"
 # small CI runner or a Pi must not flip them (tests that cover the low-power
 # profile set TAILCAM_LOW_POWER themselves).
 os.environ.setdefault("TAILCAM_LOW_POWER", "0")
+# HomeKit is on by default. The suite must never announce a bridge on the
+# network of whoever runs it (test_homekit_bridge.py runs one without announcing).
+os.environ["TAILCAM_HOMEKIT"] = "0"
+# Nor may it look for a Home Assistant there.
+os.environ["TAILCAM_HOMEASSISTANT"] = "0"
 
 
 @pytest.fixture(autouse=True)

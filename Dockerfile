@@ -51,6 +51,8 @@ RUN chmod +x /usr/local/bin/tailcam-entrypoint
 VOLUME ["/data", "/config", "/var/lib/tailscale"]
 
 # Local/LAN HTTP port. Tailnet access goes over tailscaled, not a published port.
+# Apple Home (TCP 51826), Home Assistant video (TCP 8089) and being found (mDNS)
+# only work with `--network host`: publishing ports can't carry the announcements.
 EXPOSE 8088
 
 ENTRYPOINT ["/usr/local/bin/tailcam-entrypoint"]

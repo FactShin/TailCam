@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse
 
 from tailcam import __version__
 from tailcam.camera.manager import ManagedCamera
+from tailcam.integrations.ha_client import LinkError
 from tailcam.timelapse.presets import printer_presets
 from tailcam.web.context import AppContext
 from tailcam.web.deps import get_context
@@ -34,7 +36,13 @@ from tailcam.web.schemas import (
     FsBrowseInfo,
     FsEntry,
     HACameraEntry,
+    HomeAssistantConnect,
+    HomeAssistantConnectInfo,
+    HomeAssistantDisconnect,
+    HomeAssistantFind,
+    HomeAssistantLinkInfo,
     HomeAssistantStatus,
+    HomeAssistantSync,
     HomeAssistantUpdate,
     HomeKitStatus,
     HomeKitUpdate,
@@ -1610,6 +1618,7 @@ def _homeassistant_status(ctx: AppContext) -> HomeAssistantStatus:
         base_url=public_base_url(ctx),
         cameras=[HACameraEntry(**e) for e in entries],
         yaml=camera_yaml(ctx, entries),
+        link=HomeAssistantLinkInfo(**ctx.ha_link.status()),
     )
 
 
@@ -1682,6 +1691,64 @@ def update_homeassistant(
     ctx.config.save()
     # Restart MQTT to apply (no-ops when disabled / no broker / no paho).
     ctx.apply_homeassistant_config()
+    return _homeassistant_status(ctx)
+
+
+@router.post("/integrations/homeassistant/find", response_model=HomeAssistantStatus)
+def find_homeassistant(
+    body: HomeAssistantFind, ctx: AppContext = Depends(get_context)
+) -> HomeAssistantStatus:
+    """Look for Home Assistant now, or check one address typed by hand."""
+    ctx.ha_link.find(deep=body.deep, url=body.url)
+    return _homeassistant_status(ctx)
+
+
+@router.post("/integrations/homeassistant/connect", response_model=HomeAssistantConnectInfo)
+def connect_homeassistant(
+    body: HomeAssistantConnect, request: Request, ctx: AppContext = Depends(get_context)
+) -> HomeAssistantConnectInfo:
+    """Start the approval. The dashboard sends the browser to ``authorize_url``;
+    Home Assistant sends it back to the callback below."""
+    ctx.require_role("capture")
+    try:
+        url = ctx.ha_link.begin_connect(body.url, body.origin, request.headers.get("host", ""))
+    except LinkError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return HomeAssistantConnectInfo(authorize_url=url)
+
+
+@router.get("/integrations/homeassistant/callback", include_in_schema=False)
+def homeassistant_callback(
+    state: str = Query(default="", max_length=200),
+    code: str = Query(default="", max_length=500),
+    error: str = Query(default="", max_length=200),
+    ctx: AppContext = Depends(get_context),
+) -> RedirectResponse:
+    """Where Home Assistant sends the browser after the person approved."""
+    ok = ctx.ha_link.finish_connect(state=state, code=code, error=error)
+    return RedirectResponse(
+        f"/settings?homeassistant={'connected' if ok else 'failed'}#integrations", status_code=303
+    )
+
+
+@router.post("/integrations/homeassistant/sync", response_model=HomeAssistantStatus)
+def sync_homeassistant(
+    body: HomeAssistantSync, ctx: AppContext = Depends(get_context)
+) -> HomeAssistantStatus:
+    """Bring Home Assistant up to date with this node's cameras now."""
+    ctx.ha_link.sync_now(restore=body.restore)
+    return _homeassistant_status(ctx)
+
+
+@router.post("/integrations/homeassistant/disconnect", response_model=HomeAssistantStatus)
+def disconnect_homeassistant(
+    body: HomeAssistantDisconnect, ctx: AppContext = Depends(get_context)
+) -> HomeAssistantStatus:
+    """End the approval; with ``remove``, also delete what TailCam added."""
+    try:
+        ctx.ha_link.disconnect(remove=body.remove)
+    except LinkError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     return _homeassistant_status(ctx)
 
 

@@ -20,6 +20,8 @@ def configure(
     port: int | None = None,
     if_missing: bool = False,
     dry_run: bool = False,
+    homekit: bool | None = None,
+    homeassistant: bool | None = None,
 ) -> dict:
     if preset is not None and roles is not None:
         raise NodeConfigError("Use either a preset or roles, not both")
@@ -58,6 +60,12 @@ def configure(
         )
         changed = node != cfg.node or (port is not None and port != cfg.server.port)
         cfg.node = node
+        if homekit is not None and homekit != cfg.homekit.enabled:
+            cfg.homekit.enabled = homekit
+            changed = True
+        if homeassistant is not None and homeassistant != cfg.homeassistant.discover:
+            cfg.homeassistant.discover = homeassistant
+            changed = True
         if port is not None:
             cfg.server.port = port
     # Validate the effective value even when preserving an existing config.

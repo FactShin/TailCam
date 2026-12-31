@@ -81,6 +81,19 @@ def run_pip_upgrade() -> bool:
     return proc.returncode == 0
 
 
+def home_setup() -> None:
+    """Let the new version open the firewall for Apple Home and Home Assistant and
+    say how to add TailCam to them. The update has worked by now, so nothing
+    here may fail it."""
+    for step in ([], ["--summary"]):
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "tailcam", "network-setup", *step], timeout=300
+            )
+        except (OSError, subprocess.SubprocessError):
+            return
+
+
 def installed_version() -> str | None:
     """The version now on disk, read by a fresh interpreter (this process still
     has the old module loaded). None if it can't be determined."""

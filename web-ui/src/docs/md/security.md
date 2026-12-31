@@ -11,6 +11,23 @@ encrypts traffic and ensures only your devices can reach a node. TailCam does no
 enable Funnel, and the [MCP](mcp-security) HTTP endpoint is off by default and
 restricted to Tailscale-served access.
 
+### Two small doors for your home
+
+The dashboard itself listens only on this computer. Apple's Home app and Home
+Assistant connect over your local network, so each has a door of its own:
+
+| Door | Open when | Who gets in |
+| --- | --- | --- |
+| HomeKit, TCP 51826 | HomeKit is on, which it is from the start | The one home it is paired with. Encrypted. |
+| Home Assistant video, TCP 8089 | Home Assistant is connected and can't use this computer itself or Tailscale | Devices on your own network that have its long password. Live pictures only. |
+
+The video on port 8089 is **not encrypted** on its way through your local network.
+Put Home Assistant on your tailnet if you want it to be. You can close either door
+in **Settings → Integrations**. See [Home automation](home-automation).
+
+The approval TailCam gets from Home Assistant is kept in `homeassistant.json` in the
+config folder, readable only by you. Treat it like a password, also in backups.
+
 ## Principals and roles
 
 When a request arrives, TailCam derives a **principal**: who is calling, from

@@ -96,6 +96,21 @@ Use the recording's prefix, not the event's prefix, when requesting clip media.
 `/api/samples...`, `/api/models...`, `/api/training/runs...`. See
 [Training](training).
 
+## Home Assistant & HomeKit
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/integrations` | Both at once. `homeassistant.link` is the approved connection: state, found homes, cameras. |
+| POST | `/api/integrations/homekit` | Set `enabled`, `bridge_name`, `port`, `cameras`, `regenerate_pin`. |
+| POST | `/api/integrations/homekit/reset` | Forget the paired home. |
+| POST | `/api/integrations/homeassistant` | MQTT settings. |
+| POST | `/api/integrations/homeassistant/find` | Look now. `deep` tries the whole local network, `url` one address. |
+| POST | `/api/integrations/homeassistant/connect` | `url` and the dashboard's `origin`. Returns `authorize_url`, the page to approve on. |
+| POST | `/api/integrations/homeassistant/sync` | Bring Home Assistant up to date. `restore` adds deleted cameras again. |
+| POST | `/api/integrations/homeassistant/disconnect` | End the connection. `remove` also deletes what TailCam added. |
+
+See [Home automation](home-automation). Tokens and passwords are never in an answer.
+
 ## Versioned management (`/api/v1`)
 
 Node and fleet management with [role](security) enforcement and audit:

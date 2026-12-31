@@ -196,7 +196,7 @@ This sequence began from the reviewed 1.8.4 baseline. The 1.8.5 fixes and 1.8.6 
 | **1.8.6** | Patch dashboard dependencies and verify navigation/PWA compatibility | Compatible security fixes | 1.8.5 |
 | **1.9.0** | Device roles, capability discovery, role-aware setup and branded installer | New compatible functionality | 1.8.6 |
 | **1.10.0** | Unified storage destinations, transfer recovery, artifact catalog | New storage APIs and controls | Role/identity foundation |
-| **1.11.0** | Independent workload placement, durable jobs, and initial MCP Training Supervisor | New routing functionality | Identity + artifact transfer |
+| **1.11.0** | Apple Home and Home Assistant built into every install and update (requested ahead of the plan; the workload placement described as 1.11 below moves to a later release) | New compatible functionality | None |
 | **1.12.0** | Advanced timelapse and printer monitoring | New capture/workflow features | Storage + compute routing |
 | **1.13.0** | Granular settings, profiles, camera capabilities, complete UI control pass | New compatible controls | Shared settings/routing contracts |
 | **1.14.0** | Expanded MCP operations, training supervision controls, and agent troubleshooting | Additive tools and scoped action policies | Shared action/auth layer |
@@ -580,7 +580,8 @@ The original 1.8.4 review below remains historical evidence.
 | 1.9.0 / 1.9.1 | Roles and installer | Foundation merged in [PR #87](https://github.com/FactShin/TailCam/pull/87) and [PR #88](https://github.com/FactShin/TailCam/pull/88) | 1.9.0 public release verified. The HTTP-only correction in [PR #89](https://github.com/FactShin/TailCam/pull/89) is merged; [PyPI 1.9.1](https://pypi.org/project/tailcam/1.9.1/) and a fresh public install are verified against all 157 package files from merged main. Shared setup, role-aware installers, hub container and publishing gates implemented. See [1.9.1 notes](releases/1.9.1.md) |
 | 1.9.2 | Runtime readiness | Released; [PR #90](https://github.com/FactShin/TailCam/pull/90) merged and PyPI verified | Six conservative task checks, CPU/RAM/media observations, explicit bounded Ollama inventory, passive Settings and safe fleet/health errors, and protection against older polling responses replacing explicit probe results. 919 Python tests and 17 browser tests passed; hardware, preview and lean-package gates remain open. See [1.9.2 notes](releases/1.9.2.md) |
 | 1.10.0 | Unified storage | Locally validated; [PR #91](https://github.com/FactShin/TailCam/pull/91) | Real HTTP between isolated processes verifies capture-only remote snapshots, zero source JPEGs, offline catalog and receiver crash/resume. Migration, policy, security, producer and browser tests are implemented. See [release notes](releases/1.10.0.md) |
-| 1.11.0 | Workload routing + Training Supervisor | Planned | Durable jobs, enforced budgets, no model activation |
+| 1.11.0 | Apple Home + Home Assistant out of the box | Implemented | Tested with a real Home Assistant; an iPhone, real Windows and a Mac are still untested. See [release notes](releases/1.11.0.md) |
+| Not numbered yet | Workload routing + Training Supervisor (was 1.11.0) | Planned | Durable jobs, enforced budgets, no model activation |
 | 1.12.0 | Timelapse projects | Planned | Long capture/re-render recovery |
 | 1.13.0 | Granular UI/settings/privacy | Planned | Effective settings, scope, source masks |
 | 1.14.0 | MCP and agent controls | Planned | Shared authorization and verified host workflow |

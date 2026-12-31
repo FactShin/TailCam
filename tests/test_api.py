@@ -1,4 +1,11 @@
+import threading
 import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from tailcam.camera.frame import FrameBuffer
 
 
 def test_list_cameras_returns_synthetic(client):
@@ -84,6 +91,24 @@ def test_recording_lifecycle(client):
     stop = client.post(f"/api/cameras/{cam_id}/recording/stop")
     assert stop.status_code == 200
     assert stop.json()["media_id"] is not None
+
+
+def test_snapshots_are_of_now(client, context, monkeypatch):
+    """Nothing is decoded while nobody watches, so the last frame can be an hour old."""
+    cam = client.get("/api/cameras").json()[0]["id"]
+    picture = f"/stream/{cam}/snapshot.jpg"
+    buffer = FrameBuffer()
+    monkeypatch.setattr(context.manager, "get_buffer", lambda camera_id: buffer)
+    for take in (lambda: client.get(picture).content,
+                 lambda: Path(context.snapshots.capture(cam).path).read_bytes()):
+        buffer.publish(np.zeros((48, 64, 3), np.uint8)).timestamp -= 3600
+        white = np.full((48, 64, 3), 255, np.uint8)
+        threading.Timer(0.3, buffer.publish, [white]).start()
+        assert cv2.imdecode(np.frombuffer(take(), np.uint8), 0).mean() > 200
+
+    buffer.latest().timestamp -= 3600  # and now it is unplugged
+    gone = client.get(picture)
+    assert gone.status_code == 503 and gone.content == b""
 
 
 def test_snapshot_jpg_endpoint(client):

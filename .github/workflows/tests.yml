@@ -75,8 +75,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      # The integration tests exercise the HomeKit (HAP-python) and MQTT extras.
-      - run: pip install -e ".[dev,homekit,mqtt]"
+      - run: pip install -e ".[dev]"
       - run: pytest -q
 
   # Independent VMs prevent one stuck phase from hiding all remaining Windows
@@ -93,7 +92,11 @@ jobs:
           - id: platform
             label: platform and installer tests
             tests: >-
-              tests/test_windows.py tests/test_installer_script.py tests/test_service_control.py tests/test_update.py tests/test_hostinfo.py tests/test_version.py tests/test_setup.py tests/test_release_workflow.py tests/test_native_install_readiness.py tests/test_service_readiness.py tests/test_pytest_watchdog.py
+              tests/test_windows.py tests/test_installer_script.py tests/test_service_control.py tests/test_update.py tests/test_hostinfo.py tests/test_version.py tests/test_setup.py tests/test_release_workflow.py tests/test_native_install_readiness.py tests/test_service_readiness.py tests/test_pytest_watchdog.py tests/test_netsetup.py
+          - id: home
+            label: HomeKit and Home Assistant tests
+            tests: >-
+              tests/test_integrations.py tests/test_homekit_bridge.py tests/test_homekit_status.py tests/test_ha_link.py tests/test_ha_parts.py
           - id: api
             label: API and node lifecycle tests
             tests: >-

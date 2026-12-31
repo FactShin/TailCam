@@ -295,6 +295,64 @@ class HACameraEntry(BaseModel):
     still_image_url: str
 
 
+class HomeInfo(BaseModel):
+    name: str
+    url: str
+    version: str = ""
+
+
+class FoundHome(HomeInfo):
+    id: str
+
+
+class HALinkCamera(BaseModel):
+    camera_id: str
+    name: str
+    state: Literal["added", "pending", "failed", "removed"] = "pending"
+    problem: str = ""
+
+
+class HomeAssistantLinkInfo(BaseModel):
+    """The approved connection to Home Assistant (integrations/ha_link.py)."""
+
+    state: Literal[
+        "searching", "not_found", "found", "connecting", "connected",
+        "needs_approval", "unreachable",
+    ] = "not_found"
+    auto_search: bool = True  # looks for one without being asked
+    found: list[FoundHome] = Field(default_factory=list)
+    home: HomeInfo | None = None
+    problem: str = ""  # plain sentence, "" when all is well
+    # How Home Assistant fetches the pictures.
+    route: Literal["", "this_computer", "tailscale", "local_network"] = ""
+    feed_port: int = 8089
+    sensors: bool = False  # motion + online sensors are in Home Assistant
+    last_sync: str | None = None  # ISO time
+    cameras: list[HALinkCamera] = Field(default_factory=list)
+
+
+class HomeAssistantFind(BaseModel):
+    deep: bool = False  # also try port 8123 on every address of the local network
+    url: str | None = Field(default=None, max_length=300)  # an address typed by hand
+
+
+class HomeAssistantConnect(BaseModel):
+    url: str = Field(max_length=300)
+    origin: str = Field(max_length=300)  # the dashboard's own window.location.origin
+
+
+class HomeAssistantConnectInfo(BaseModel):
+    authorize_url: str
+
+
+class HomeAssistantSync(BaseModel):
+    restore: bool = False  # also add back cameras someone deleted in Home Assistant
+
+
+class HomeAssistantDisconnect(BaseModel):
+    remove: bool = False  # also delete what TailCam added to Home Assistant
+
+
 class HomeAssistantStatus(BaseModel):
     enabled: bool
     mqtt_available: bool  # paho-mqtt installed
@@ -311,6 +369,7 @@ class HomeAssistantStatus(BaseModel):
     base_url: str = ""
     cameras: list[HACameraEntry] = Field(default_factory=list)
     yaml: str = ""
+    link: HomeAssistantLinkInfo = Field(default_factory=HomeAssistantLinkInfo)
 
 
 class HomeAssistantUpdate(BaseModel):

@@ -19,6 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/factshin/tailcam/main/install-docke
 
 Flags: `--authkey KEY`, `--hostname NAME`, `--port N`, `--device /dev/videoN`
 (repeatable), `--no-hotplug`, `--image REF`, `--name NAME`, `--no-tailscale`,
+`--host-network`, `--no-homekit`, `--no-homeassistant`,
 `--preset hub|camera|storage|compute|all-in-one`, and `--node-name NAME`. On
 Linux, when the saved node roles include capture, the script binds the host's `/dev` into the container and allows every
 video4linux device, so webcams can be plugged in later and a missing
@@ -137,6 +138,28 @@ device is missing, so only do this on a fixed setup:
 > camera. You can always test with the synthetic camera: set
 > `TAILCAM_SYNTHETIC=1`.
 
+## Home Assistant and HomeKit
+
+A container normally sits on a private network of its own. Apple's Home app and
+Home Assistant can't find TailCam there. On a **Linux** host, let it share the
+host's network instead:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/factshin/tailcam/main/install-docker.sh | bash -s -- --host-network
+```
+
+With Compose, use `network_mode: host` in place of the `ports:` block. The comment
+in `docker-compose.yml` says which other lines to remove.
+
+If the host has a firewall, allow TCP 51826 (HomeKit), TCP 8089 (Home Assistant
+video) and UDP 5353 (being found) from your local network. TailCam can't do that
+from inside the container.
+
+Docker Desktop on macOS and Windows can't put a container on your home network.
+[Install TailCam](installation) without Docker there.
+
+See [Home automation](home-automation) for how to connect them.
+
 ## Tailscale networking modes
 
 - **Kernel networking (preferred):** run with `--device=/dev/net/tun` and
@@ -193,6 +216,8 @@ Your volumes persist, so config, media, and Tailscale identity carry over.
   hot-plug flags (`-v /dev:/dev --device-cgroup-rule 'c 81:* rmw'`) or a
   `--device` are passed. Check `docker logs tailcam` and the [Troubleshooting](troubleshooting)
   page. Test with `TAILCAM_SYNTHETIC=1`.
+- **Home Assistant or the Home app can't find TailCam.** Use `--host-network` on a
+  Linux host. See [Home Assistant and HomeKit](#home-assistant-and-homekit).
 - **Tailscale won't connect.** Make sure `TS_AUTHKEY` is valid and unexpired.
   Without `/dev/net/tun` + `NET_ADMIN` it uses userspace networking — check
   `docker logs tailcam` for the mode and any `tailscale up` errors.

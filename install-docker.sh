@@ -13,9 +13,15 @@
 # --device to pin specific devices instead (the container then won't start if
 # one is missing), or --no-hotplug to skip the /dev bind without pinning any.
 #
+# Apple Home and Home Assistant: a container normally sits on a network of its
+# own, where neither can find it. On a Linux host, --host-network puts it on your
+# home network directly. Docker Desktop (macOS, Windows) can't do that; install
+# TailCam without Docker there.
+#
 # Examples:
 #   ... | bash -s -- --authkey tskey-auth-xxxx
 #   ... | bash -s -- --port 9000 --device /dev/video1
+#   ... | bash -s -- --host-network
 set -eu
 
 IMAGE="${TAILCAM_IMAGE:-ghcr.io/factshin/tailcam:latest}"
@@ -26,6 +32,9 @@ AUTHKEY="${TS_AUTHKEY:-}"
 DO_TAILSCALE=1
 DEVICES=""
 HOTPLUG=1
+HOST_NETWORK=0
+HOMEKIT=""
+HOMEASSISTANT=""
 PRESET="${TAILCAM_PRESET:-}"
 NODE_NAME="${TAILCAM_NODE_NAME:-}"
 
@@ -46,6 +55,9 @@ while [ $# -gt 0 ]; do
         --node-name) NODE_NAME="$2"; shift ;;
         --no-tailscale) DO_TAILSCALE=0 ;;
         --no-hotplug) HOTPLUG=0 ;;
+        --host-network) HOST_NETWORK=1 ;;
+        --no-homekit) HOMEKIT=0 ;;
+        --no-homeassistant) HOMEASSISTANT=0 ;;
         -h|--help)
             echo "Setup: --preset hub|camera|storage|compute|all-in-one --node-name NAME"
             echo "Usage: install-docker.sh [--authkey KEY] [--hostname NAME] [--port N]"
@@ -54,6 +66,9 @@ while [ $# -gt 0 ]; do
             echo "  --device PATH   pass exactly this device (repeatable). Disables the hot-plug"
             echo "                  default; the container won't start if the device is missing."
             echo "  --no-hotplug    don't bind the host /dev (no cameras unless --device is given)"
+            echo "  --host-network  Linux: share this computer's network, so Apple Home and"
+            echo "                  Home Assistant can find TailCam"
+            echo "  --no-homekit / --no-homeassistant   leave that part off"
             echo "  Default on Linux: bind /dev + allow all video4linux devices (hot-plug)."
             exit 0 ;;
         *) err "Unknown option: $1"; exit 2 ;;
@@ -76,6 +91,15 @@ docker info >/dev/null 2>&1 || { err "Cannot reach the Docker daemon. Is it runn
 # (bind /dev + cgroup rule for video4linux) so cameras can come and go.
 [ -n "${DEVICES// /}" ] && HOTPLUG=0
 [ "$(uname -s)" = "Linux" ] || HOTPLUG=0
+if [ "$HOST_NETWORK" = 1 ] && { [ "$(uname -s)" != "Linux" ] \
+    || docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -qi 'docker desktop'; }; then
+    err "--host-network needs Docker Engine on Linux. Docker Desktop can't put a container on your"
+    err "home network. Install TailCam without Docker, or leave the option out."
+    exit 2
+fi
+# On the host's network TailCam listens on the chosen port itself.
+INNER_PORT=8088
+[ "$HOST_NETWORK" = 0 ] || INNER_PORT="$PORT"
 
 log "Pulling ${IMAGE}"
 if ! docker pull "$IMAGE"; then
@@ -97,11 +121,17 @@ configure_node() {
         -v tailcam-data:/data -v tailcam-config:/config \
         -e "TAILCAM_PRESET=$PRESET" -e "TAILCAM_NODE_NAME=$NODE_NAME" \
         -e "TAILCAM_DEVICES=$DEVICES" -e "TAILCAM_SETUP_DRY_RUN=$1" \
+        -e "TAILCAM_INNER_PORT=$INNER_PORT" -e "TAILCAM_SETUP_HOMEKIT=$HOMEKIT" \
+        -e "TAILCAM_SETUP_HOMEASSISTANT=$HOMEASSISTANT" \
         "$IMAGE" -c '
 import os
 from tailcam.setup import configure
 options = dict(preset=os.environ.get("TAILCAM_PRESET") or None,
-               node_name=os.environ.get("TAILCAM_NODE_NAME") or None, port=8088)
+               node_name=os.environ.get("TAILCAM_NODE_NAME") or None,
+               port=int(os.environ["TAILCAM_INNER_PORT"]))
+for name in ("homekit", "homeassistant"):
+    if os.environ.get("TAILCAM_SETUP_" + name.upper()) == "0":
+        options[name] = False
 r = configure(dry_run=True, **options)
 if "capture" not in r["roles"] and os.environ["TAILCAM_DEVICES"]:
     raise SystemExit("Camera devices require the capture role")
@@ -141,8 +171,10 @@ SETUP="$(configure_node 0)" || {
 }
 # The final saved result controls device access, including changes made to the
 # old process between preflight and shutdown when no explicit preset was given.
+HAS_CAMERAS=1
 if ! printf '%s\n' "$SETUP" | grep -qx 'capture=1'; then
     HOTPLUG=0
+    HAS_CAMERAS=0
     if [ -n "$DEVICES" ]; then
         restore_previous
         err "Camera devices require the capture role"; exit 2
@@ -150,15 +182,18 @@ if ! printf '%s\n' "$SETUP" | grep -qx 'capture=1'; then
 fi
 
 # Assemble the run arguments.
-set -- -d --name "$NAME" --restart unless-stopped \
-       -p "${PORT}:8088" \
+if [ "$HOST_NETWORK" = 1 ]; then set -- --network host; else set -- -p "${PORT}:8088"; fi
+set -- -d --name "$NAME" --restart unless-stopped "$@" \
        -v tailcam-data:/data \
        -v tailcam-config:/config \
        -v tailcam-tsstate:/var/lib/tailscale
 
 if [ "$DO_TAILSCALE" = 1 ] && [ -n "$AUTHKEY" ]; then
     set -- "$@" -e "TS_AUTHKEY=${AUTHKEY}" -e "TS_HOSTNAME=${TS_NAME}"
-    if [ "$HOTPLUG" = 1 ]; then
+    if [ "$HOST_NETWORK" = 1 ]; then
+        # Kernel networking here would fight with Tailscale on the host itself.
+        log "Tailscale in the container uses its own (userspace) networking."
+    elif [ "$HOTPLUG" = 1 ]; then
         # /dev is bound below; allow the tun char device through the cgroup.
         set -- "$@" --device-cgroup-rule 'c 10:200 rwm' --cap-add NET_ADMIN
     elif [ -e /dev/net/tun ]; then
@@ -202,6 +237,18 @@ else
     log "TailCam is running locally."
     echo "    Open:     http://localhost:${PORT}/"
     echo "    To serve over Tailscale, re-run with:  --authkey tskey-auth-xxxx"
+fi
+if [ "$HAS_CAMERAS" = 1 ] && { [ "$HOMEKIT" != 0 ] || [ "$HOMEASSISTANT" != 0 ]; }; then
+    if [ "$HOST_NETWORK" = 1 ]; then
+        docker exec "$NAME" tailcam network-setup --summary || true
+    else
+        echo "    Apple Home and Home Assistant can't find TailCam inside Docker's own network."
+        if [ "$(uname -s)" = "Linux" ]; then
+            echo "    To let them, run this again with:  --host-network"
+        else
+            echo "    To let them, install TailCam without Docker."
+        fi
+    fi
 fi
 echo "    Logs:     docker logs -f ${NAME}"
 echo "    Stop:     docker rm -f ${NAME}   (data is kept in the tailcam-* volumes)"

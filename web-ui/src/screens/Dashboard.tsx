@@ -4,6 +4,7 @@ import { useCameras, useEvents, useHosts, useRefreshCameras, useRestoreHidden, u
 import { openVideoWall } from "../app/AppShell";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { CameraTile } from "../components/CameraTile";
+import { HomeAssistantBanner } from "../components/HomeAssistantBanner";
 import { Button } from "../components/ui";
 import { useToast } from "../components/toast";
 import { IconCamera, IconFps, IconRefresh, IconServer, IconWall } from "../icons";
@@ -171,6 +172,7 @@ export function Dashboard() {
         </div>
       </div>
 
+      <HomeAssistantBanner />
       <StatStrip />
 
       {cameras.length === 0 ? (

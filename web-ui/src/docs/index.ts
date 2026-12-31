@@ -69,7 +69,7 @@ export const DOCS: DocPage[] = [
     summary: "Discord / Telegram / webhook alerts for motion, offline, and training." },
 
   { slug: "home-automation", title: "Home automation", group: "Network & fleet", body: homeAutomation,
-    summary: "Apple HomeKit cameras + Home Assistant (MJPEG cameras and MQTT)." },
+    summary: "Your cameras in Home Assistant and in Apple's Home app." },
 
   { slug: "tailscale", title: "Tailscale setup", group: "Network & fleet", body: tailscale,
     summary: "Serving over the tailnet, ports, and identity." },

@@ -103,6 +103,7 @@ export const IconSun = (p: IconProps) => (
 export const IconContrast = (p: IconProps) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none" /></Icon>;
 export const IconResolution = (p: IconProps) => <Icon {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 9v6M7 9h3M7 15h3M14 9h3v6h-3" /></Icon>;
 export const IconGlobe = (p: IconProps) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.5 2.5 15 0 18M12 3c-2.5 2.5-2.5 15 0 18" /></Icon>;
+export const IconHome = (p: IconProps) => <Icon {...p}><path d="M4 11.2 12 4.5l8 6.7V19a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 19z" /><circle cx="12" cy="14" r="2.7" /></Icon>;
 export const IconPhone = (p: IconProps) => <Icon {...p}><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></Icon>;
 export const IconFps = (p: IconProps) => <Icon {...p}><path d="M3 12a9 9 0 1 1 9 9" /><path d="M12 7v5l3 2" /><path d="M3 12H1.5M5 18l-1 1" /></Icon>;
 export const IconWifi = (p: IconProps) => <Icon {...p}><path d="M5 12.5a10 10 0 0 1 14 0M8 15.5a6 6 0 0 1 8 0" /><circle cx="12" cy="19" r="1.1" fill="currentColor" stroke="none" /></Icon>;
