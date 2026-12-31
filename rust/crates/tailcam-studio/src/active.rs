@@ -29,7 +29,7 @@ use tailcam_ai::annotations::{
     to_florence_od_string, to_label_studio_task, to_qwen_json, AnnotatedFrame, FrameAnnotation,
 };
 use tailcam_ai::Detection;
-use tailcam_capture::CameraManager;
+use tailcam_capture::{CameraManager, ONE_SHOT_TIMEOUT};
 use tailcam_core::config::{ActiveLearningConfig, AppConfig};
 use tailcam_core::pyjson;
 use tailcam_imaging::{jpeg, RgbImage};
@@ -382,7 +382,7 @@ impl ActiveLearningService {
                 return Ok(());
             }
             let Some(buffer) = self.manager.get_buffer(&camera_id) else { continue };
-            let Some(frame) = buffer.await_latest(None, Duration::from_secs(1)) else { continue };
+            let Some(frame) = buffer.await_fresh(ONE_SHOT_TIMEOUT) else { continue };
             let Some(image) = labeling_pixels(&frame) else { continue };
             self.handle_frame(backend, &image, &Picture::Frame(&frame), &camera_id, None)?;
         }
@@ -621,7 +621,7 @@ impl ActiveLearningService {
                 source: source.to_string(),
                 camera_id: camera_id.to_string(),
                 host: self.host.clone(),
-                created_ts: tailcam_store::now(),
+                created_ts: picture.taken_ts(),
                 confidence,
             };
             let sample_id = self.store.add_sample(&record)?;
@@ -635,7 +635,7 @@ impl ActiveLearningService {
                 "al_",
                 camera_name,
                 picture,
-                tailcam_store::now(),
+                picture.taken_ts(),
             ) {
                 Ok(written) => written,
                 Err(StudioError::Io(error)) => {

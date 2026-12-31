@@ -164,6 +164,7 @@ pub struct NativeSource {
     camera: Option<Camera>,
     last_error: String,
     reopen: bool,
+    captured_at: Option<Instant>,
 }
 
 impl NativeSource {
@@ -180,6 +181,7 @@ impl NativeSource {
             camera: None,
             last_error: String::new(),
             reopen: false,
+            captured_at: None,
         }
     }
 
@@ -335,7 +337,12 @@ impl CameraSource for NativeSource {
 
     fn read(&mut self) -> Option<Pixels> {
         let buffer = self.camera.as_mut()?.frame().ok()?;
+        self.captured_at = Some(Instant::now()); // before the pixels are converted
         to_pixels(&buffer)
+    }
+
+    fn captured_at(&self) -> Option<Instant> {
+        self.captured_at
     }
 
     fn grab(&mut self) -> bool {

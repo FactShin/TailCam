@@ -27,7 +27,7 @@ use serde_json::{json, Map, Value};
 use tailcam_ai::addon::{TrainJob, TrainingEngine, ENGINE_NOT_INSTALLED};
 use tailcam_ai::annotations::clamp01;
 use tailcam_ai::OllamaAnalyzer;
-use tailcam_capture::{CameraManager, Frame};
+use tailcam_capture::{CameraManager, Frame, ONE_SHOT_TIMEOUT};
 use tailcam_core::config::AppConfig;
 use tailcam_core::node::RoleDisabledError;
 use tailcam_core::paths::{expand_user, Paths};
@@ -105,6 +105,15 @@ pub(crate) enum Picture<'a> {
 }
 
 impl Picture<'_> {
+    /// When it was taken: a camera's frame knows, a file's pixels do not, so
+    /// those are dated now.
+    pub(crate) fn taken_ts(&self) -> f64 {
+        match self {
+            Picture::Frame(frame) => frame.timestamp,
+            Picture::Image(_) => tailcam_store::now(),
+        }
+    }
+
     pub(crate) fn size(&self) -> (u32, u32) {
         match self {
             Picture::Frame(frame) => (frame.width, frame.height),
@@ -347,9 +356,7 @@ impl TrainingService {
 
     fn capture_sample(&self, dataset_id: i64, camera_id: &str) -> Result<()> {
         let Some(buffer) = self.manager.get_buffer(camera_id) else { return Ok(()) };
-        let Some(frame) = buffer.await_latest(None, Duration::from_secs(1)) else {
-            return Ok(());
-        };
+        let Some(frame) = buffer.await_fresh(ONE_SHOT_TIMEOUT) else { return Ok(()) };
         let mut label = None;
         let mut confidence = None;
         if self.config.read().training.auto_label && self.analyzer_enabled() {
@@ -452,7 +459,7 @@ impl TrainingService {
                 source: source.to_string(),
                 camera_id: camera_id.to_string(),
                 host: self.host.clone(),
-                created_ts: tailcam_store::now(),
+                created_ts: picture.taken_ts(),
                 confidence,
             })?;
             managed::alias(service, "sample", sample_id, "file", &artifact)?;
@@ -469,7 +476,7 @@ impl TrainingService {
             return Ok(sample_id);
         }
         let written =
-            self.write_sample_files(dataset_id, "", camera_id, picture, tailcam_store::now())?;
+            self.write_sample_files(dataset_id, "", camera_id, picture, picture.taken_ts())?;
         let sample_id = self.store.add_sample(&NewSample {
             dataset_id,
             path: written.path.display().to_string(),

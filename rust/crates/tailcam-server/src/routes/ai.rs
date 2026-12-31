@@ -9,6 +9,7 @@ use std::time::Duration;
 use http::StatusCode;
 use serde_json::{json, Value};
 use tailcam_ai::{DetectOptions, Detection, Pipeline, PullState};
+use tailcam_capture::ONE_SHOT_TIMEOUT;
 use tailcam_imaging::{jpeg, RgbImage};
 
 use crate::ai::analysis_pixels;
@@ -89,7 +90,7 @@ pub fn camera_detect(ctx: &AppContext, req: &Req) -> HandlerResult {
         return Ok(reply(&cached));
     }
     let image = buffer
-        .await_latest(None, Duration::from_secs(2))
+        .await_fresh(ONE_SHOT_TIMEOUT)
         .and_then(|frame| analysis_pixels(&frame))
         .ok_or_else(|| ApiError::unavailable("no frame available"))?;
     // The camera's own confidence and class filter, where it has them.
@@ -315,8 +316,7 @@ pub fn test(ctx: &AppContext, req: &Req) -> HandlerResult {
             "description": null, "error": error,
         })
     };
-    let image =
-        buffer.await_latest(None, Duration::from_secs(3)).and_then(|frame| analysis_pixels(&frame));
+    let image = buffer.await_fresh(ONE_SHOT_TIMEOUT).and_then(|frame| analysis_pixels(&frame));
     let Some(image) = image else {
         return Ok(reply(&result(false, "", "no frame available from this camera")));
     };

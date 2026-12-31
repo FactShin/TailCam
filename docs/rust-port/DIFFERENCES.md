@@ -24,6 +24,7 @@ a bug.
 | A settings change on the synthetic camera | Capture thread died | Keeps running |
 | Request body size | Unlimited | 64 MiB |
 | A camera read that stalls | Could hold a stop for as long as the driver blocked | Reads wait at most one second at a time |
+| One picture from a camera nobody is watching (snapshot, `snapshot.jpg`, on-demand detection, a training sample) | The last frame anyone had watched, however old; a snapshot or sample was dated as if just taken | Captured after the request and dated by its capture. An error, or no sample, if the camera delivers nothing within 3 seconds |
 | A peer list item that does not fit its schema | The whole list answered 500 | That item is dropped |
 | `DELETE /api/cameras/{id}` for an unknown id | 404, and the id was added to the hidden list anyway | 404, nothing hidden |
 | Security headers on a 403 from the host or origin check | Absent | Present |

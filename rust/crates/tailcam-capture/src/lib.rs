@@ -21,7 +21,7 @@ pub mod synthetic;
 pub mod v4l2;
 pub mod worker;
 
-pub use frame::{Frame, FrameBuffer, FrameConsumer, Pixels};
+pub use frame::{Frame, FrameBuffer, FrameConsumer, Pixels, ONE_SHOT_TIMEOUT};
 pub use manager::{
     CameraManager, CameraSnapshot, DetectionOverrides, MotionOverrides, StreamDefaults,
     StreamOverrides, StreamSettings, WatchOverrides,
