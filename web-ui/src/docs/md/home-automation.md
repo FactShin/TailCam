@@ -1,51 +1,138 @@
-# Home automation
+# Home Assistant and HomeKit
 
-TailCam plugs into the two big home-automation ecosystems: **Apple HomeKit**
-(the Home app on iPhone / iPad / Mac) and **Home Assistant**. Set both up under
-**Settings → Integrations**.
+TailCam works with **Home Assistant** and with Apple's **Home** app. Both are part
+of TailCam and on from the start. There is nothing extra to install.
 
-## Apple HomeKit
+| You want | Use |
+| --- | --- |
+| Your cameras in Home Assistant | **Connect**, in Settings → Integrations |
+| Your cameras on an iPhone, iPad or Mac | **HomeKit**, by scanning a code |
+| Both | Both. Use Connect for Home Assistant and HomeKit for the Home app. |
 
-Your cameras appear in Apple's **Home** app as HomeKit cameras — live view,
-snapshots, and remote access through a Home Hub (HomePod / Apple TV).
-
-> TailCam implements **HAP** (the HomeKit Accessory Protocol) using HAP-python.
-> Pair it as a HomeKit accessory; TailCam does not implement a Matter bridge.
-
-### Requirements
-- Install `tailcam[homekit]` into the running server's environment; see
-  [Installation → Optional features](installation)
-  for pipx, venv, and OS-installer commands. Restart TailCam afterward.
-- **ffmpeg** on the TailCam host (for live video). Without it, snapshots and
-  pairing still work, but live view won't. Install via your package manager
-  (`apt install ffmpeg`, `brew install ffmpeg`, …).
-- Your iPhone/iPad and the TailCam host on the **same local network** for
-  pairing (HomeKit discovers accessories over Bonjour/mDNS). Once paired, a Home
-  Hub gives you remote access from anywhere.
-
-### Pair
-1. **Settings → Integrations → Apple HomeKit → Enable.**
-2. Pick which cameras to expose (all by default).
-3. In the **Home** app: **+ → Add Accessory → More options…**, choose your
-   TailCam bridge, and **scan the QR** shown in Settings — or tap *Enter Code
-   Manually* and type the **setup code**.
-4. The cameras show up as a bridge of camera accessories.
-
-Use **New setup code** to rotate the code, or **Reset pairing** to forget all
-controllers and start over. The HomeKit bridge listens on port **51826** by
-default — allow it through any host firewall.
+HomeKit pairs with **one home at a time**. That is why Home Assistant gets its own
+connection, which also gives it live video.
 
 ## Home Assistant
 
-Two complementary paths — cameras for viewing, MQTT for automations.
+TailCam looks for Home Assistant on your network by itself. When it finds one, the
+Cameras page and **Settings → Integrations** say so.
 
-### Cameras (no extra dependency)
-TailCam already serves stream + snapshot URLs, so add each camera with HA's
-built-in **MJPEG IP Camera** integration:
+### Connect
 
-1. **Settings → Integrations → Home Assistant → Enable.**
-2. Copy the per-camera **stream** / **snapshot** URLs (or **Copy
-   configuration.yaml** for all of them) and add to HA, e.g.:
+1. Open **Settings → Integrations** and press **Connect**.
+2. Home Assistant opens. Sign in with an **administrator** account and approve
+   TailCam.
+3. You come back to TailCam, and your cameras are added.
+
+Do this on the same network as Home Assistant. Its page shows a yellow notice with
+the address of your TailCam. That is expected. Home Assistant only lets TailCam add
+something after you approve it, so this one step can't be skipped.
+
+### What you get
+
+For each camera on this computer:
+
+- a **camera** with live video
+- a **motion** sensor, with what was seen and how sure TailCam is
+- an **online** sensor
+
+The motion sensor says "Unknown" until you switch on
+[motion detection](motion-detection) for that camera.
+
+Cameras you plug in later are added by themselves. If you delete one of these
+cameras in Home Assistant, TailCam leaves it out until you press **Add again**.
+
+If you have several TailCam computers, connect each one from its own dashboard.
+
+### How the video gets there
+
+TailCam tries three ways and lets Home Assistant pick the first one it can open:
+
+1. straight from this computer, when Home Assistant runs on it too
+2. over [Tailscale](tailscale), when Home Assistant is on your tailnet
+3. over your local network, on port **8089**
+
+The third way is a small extra door that opens only when it is needed. It shows
+the live picture and nothing else. It needs a long password, which TailCam gives to
+Home Assistant for you, and it only answers devices on your own network. The video
+is not encrypted on that way. Over Tailscale it is.
+
+### When it isn't found
+
+- Press **Search harder**. TailCam then tries every address on your local network.
+- Or type the address yourself, for example `homeassistant.local:8123`.
+
+From the terminal:
+
+```bash
+tailcam homeassistant              # how it is doing
+tailcam homeassistant find --deep  # search harder
+tailcam homeassistant connect      # approve it
+```
+
+### Disconnect
+
+**Disconnect** gives the approval back. You choose whether the cameras and sensors
+TailCam added are removed too. If you leave them, the cameras keep showing live
+video in Home Assistant. Nothing else in Home Assistant is touched.
+
+## Apple HomeKit
+
+### Add your cameras
+
+1. On your iPhone, open **Home**, tap **+**, then **Add Accessory**.
+2. Scan the code in **Settings → Integrations**.
+
+Can't scan it? Tap **More options**, pick your TailCam, and type the setup code
+shown next to it.
+
+The iPhone must be on the **same local network** as TailCam while you do this.
+After that, a HomePod or Apple TV lets you watch from anywhere.
+
+### In the Home app
+
+Each camera shows live video and a snapshot, and has a motion sensor, so the Home
+app can notify you. The sensor works once you switch on
+[motion detection](motion-detection) for that camera.
+
+### Change it
+
+Open **Name, cameras and pairing** on the HomeKit card to rename the bridge or
+choose which cameras it shows. **Reset pairing** forgets the home it is paired
+with. Remove the bridge in the Home app too, then add it again.
+
+Don't want HomeKit? Switch it off on the card. It stays off, also after updates.
+
+### HomeKit in Home Assistant
+
+A HomeKit bridge that isn't paired yet also shows up in Home Assistant under
+**Discovered**. That gives you snapshots and sensors, but no live video, and the
+Home app can't pair with it anymore. Use **Connect** instead, and only fall back on
+this if Connect doesn't work for you.
+
+## The firewall
+
+HomeKit and the local video port only work if this computer's firewall lets your
+own network in. The installers take care of it. To do it again:
+
+```bash
+tailcam network-setup           # open what is needed
+tailcam network-setup --check   # only look
+tailcam network-setup --remove  # close it again
+```
+
+It opens the HomeKit port (51826), the video port (8089), and UDP 5353, which is how
+devices find each other.
+
+## Advanced
+
+You need none of this if you use **Connect**. Doing both adds things twice. Open
+**Advanced** on the Home Assistant card for these.
+
+### Add cameras by hand
+
+Each camera has a stream and a snapshot address for Home Assistant's **MJPEG IP
+Camera**. **Copy configuration.yaml** gives you all of them at once:
 
 ```yaml
 camera:
@@ -55,35 +142,26 @@ camera:
     still_image_url: https://<host>.<tailnet>.ts.net:8443/stream/<camera-id>/snapshot.jpg
 ```
 
-Replace `<camera-id>` with the actual camera ID, or use the URLs generated
-by Settings. With Tailscale Serve enabled, these use the HTTPS tailnet address
-(default port 8443). The default loopback HTTP listener on 8088 is not directly
-reachable from another machine. Home Assistant must be able to reach your tailnet.
+Home Assistant must be able to open these addresses, so it usually has to be on
+your tailnet.
 
-### Automations via MQTT (optional)
-Publish each camera's **motion** and **connectivity** to HA as auto-discovered
-`binary_sensor` entities, so automations can react to TailCam events.
+### Your own MQTT broker
 
-1. Install `tailcam[mqtt]` into TailCam's environment using the
-   [installation guide](installation), then restart TailCam.
-2. Under **Home Assistant → MQTT discovery**, set your broker **host/port** (the
-   same broker HA uses) and credentials, then **Save MQTT**.
-3. HA auto-creates, per camera:
-   - **`<name> Motion`** — a `motion` binary sensor (on when TailCam detects
-     motion; carries the AI label/confidence as attributes; auto-clears after a
-     short window).
-   - **`<name> Online`** — a `connectivity` binary sensor (camera up/down).
-
-All entities are grouped under one **TailCam** device in HA.
+Switch on **Your own MQTT broker**, fill in the broker that Home Assistant uses, and
+press **Save MQTT**. Home Assistant then shows a **Motion** and an **Online** sensor
+for each camera, under one **TailCam** device.
 
 ## Troubleshooting
 
-| Symptom | Fix |
+| What you see | What to do |
 | --- | --- |
-| HomeKit toggle disabled | Install the HomeKit extra in the [correct environment](installation), then restart. |
-| "ffmpeg missing — snapshots only" | Install `ffmpeg` on the TailCam host. |
-| Accessory not found in Home app | Pair from the **same Wi-Fi/LAN**; check the host firewall allows port 51826 + mDNS. |
-| HA can't load the camera | Confirm the host can reach the stream URL (Tailscale up); try the snapshot URL in a browser. |
-| MQTT sensors don't appear | Install `tailcam[mqtt]`; verify broker host/credentials and that HA's MQTT integration uses the same broker. |
+| Home Assistant isn't found | Press **Search harder**, or type its address. |
+| "Sign in with an administrator account" | Press **Connect** again and use an administrator account. |
+| A camera says "Not added yet" | Home Assistant could not open the video. Run `tailcam network-setup`, then press **Try now**. |
+| "Needs approval" | The approval was removed in Home Assistant. Press **Connect again**. |
+| TailCam isn't under More options on the iPhone | Use the same Wi-Fi, and run `tailcam network-setup`. |
+| "ffmpeg missing" | Install `ffmpeg` on the TailCam computer. Snapshots work without it. |
+| The Home app says the accessory is already added | It is paired with another home. Press **Reset pairing**. |
+| TailCam runs in Docker | Other devices can't see it there. See [Running in Docker](docker). |
 
-Check readiness any time from the CLI: `tailcam homekit`.
+`tailcam doctor` checks all of this from the terminal.

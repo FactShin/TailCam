@@ -323,12 +323,14 @@ class HomeKitConfig:
     # Expose cameras to Apple Home via HAP (HomeKit Accessory Protocol) — the
     # native, working path for live camera video in the Home app on iPhone/iPad/
     # Mac. (Matter does not yet carry camera streams to Apple Home, so HomeKit
-    # cameras use HAP directly — no Matter bridge required.) Requires the
-    # ``homekit`` extra (HAP-python) and ``ffmpeg`` on the host for live video.
-    enabled: bool = False
+    # cameras use HAP directly — no Matter bridge required.) On by default;
+    # TAILCAM_HOMEKIT=0 keeps it off whatever this says.
+    enabled: bool = True
+    # The first start adds this computer's name, so two TailCams in one home can
+    # be told apart.
     bridge_name: str = "TailCam"
-    # HomeKit setup code shown for pairing, format ``XXX-XX-XXX``. A random valid
-    # code is generated on first enable if left at the placeholder.
+    # HomeKit setup code shown for pairing, format ``XXX-XX-XXX``. The first
+    # start picks a random one, so an empty code means HomeKit never ran here.
     pin: str = ""
     port: int = 51826
     # Camera ids to expose; empty = all cameras.
@@ -339,12 +341,16 @@ class HomeKitConfig:
 
 @dataclass
 class HomeAssistantConfig:
-    # Home Assistant integration. Cameras are added to HA natively via the
-    # built-in MJPEG IP Camera integration (TailCam already serves the stream +
-    # snapshot URLs) — see the Integrations panel for ready-to-paste config.
-    # Optionally, MQTT discovery publishes motion + connectivity as binary
-    # sensors so HA automations can react to TailCam events (needs the ``mqtt``
-    # extra, paho-mqtt, and a broker HA also listens to).
+    # Home Assistant integration. TailCam looks for Home Assistant on the network
+    # and, once approved there, adds every camera plus a motion and an online
+    # sensor by itself (integrations/ha_link.py). The approval is kept in
+    # homeassistant.json next to this file, not here.
+    discover: bool = True  # look for it without being asked; also TAILCAM_HOMEASSISTANT=0
+    # Local network port of the camera feed. It only listens while Home Assistant
+    # fetches pictures through it, and every request needs a password.
+    feed_port: int = 8089
+    # The rest is the optional MQTT way: publish motion + connectivity to a
+    # broker Home Assistant also listens to.
     enabled: bool = False
     mqtt_host: str = ""  # broker host; empty disables MQTT discovery
     mqtt_port: int = 1883
@@ -364,7 +370,8 @@ class HomeAssistantConfig:
 # Bumped when older config files need a one-time value migration on load (see
 # ``AppConfig.load``). Version 2: motion.auto_record flipped to default-on.
 # Version 3: low-power hosts (Raspberry Pi / <2 GB) get lighter defaults.
-_CONFIG_VERSION = 3
+# Version 4: homekit.enabled flipped to default-on.
+_CONFIG_VERSION = 4
 
 # Serializes AppConfig.save() so concurrent settings-writing requests can't
 # interleave writes to config.toml (see save()).
@@ -506,6 +513,15 @@ class AppConfig:
                     logging.getLogger("tailcam.config").info(
                         "Low-power host: applied lighter defaults (%s)", ", ".join(changed)
                     )
+        if version < 4:
+            # v4 (1.11.0): HomeKit became part of TailCam and on by default.
+            # Older versions wrote enabled=false and an empty pin for everyone
+            # who never touched it. A saved pin means it was on once and then
+            # turned off, and a hand-written file has no pin line at all; both
+            # are choices, so they stay off.
+            homekit = raw.get("homekit")
+            if isinstance(homekit, dict) and homekit.get("pin") == "":
+                config.homekit.enabled = True
         return config
 
     def to_dict(self) -> dict[str, Any]:

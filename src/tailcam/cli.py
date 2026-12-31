@@ -24,6 +24,14 @@ tailscale_app = typer.Typer(help="Tailscale integration commands.", no_args_is_h
 app.add_typer(tailscale_app, name="tailscale")
 mcp_app = typer.Typer(help="Model Context Protocol server for agents.", no_args_is_help=True)
 app.add_typer(mcp_app, name="mcp")
+ha_app = typer.Typer(
+    help="Home Assistant: find it, connect it, see its status.", invoke_without_command=True
+)
+app.add_typer(ha_app, name="homeassistant")
+homekit_app = typer.Typer(
+    help="Apple HomeKit: setup code, state, on and off.", invoke_without_command=True
+)
+app.add_typer(homekit_app, name="homekit")
 desktop_app = typer.Typer(
     help="Desktop app: menu-bar/tray icon + dashboard window (pip install 'tailcam[desktop]').",
     invoke_without_command=True,
@@ -85,6 +93,12 @@ def setup(
     interactive: bool = typer.Option(False, "--interactive", help="Choose this node's purpose."),
     if_missing: bool = typer.Option(False, "--if-missing", help="Preserve existing setup."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Validate without saving."),
+    homekit: bool | None = typer.Option(
+        None, "--homekit/--no-homekit", help="Show the cameras in Apple Home."
+    ),
+    homeassistant: bool | None = typer.Option(
+        None, "--homeassistant/--no-homeassistant", help="Look for Home Assistant."
+    ),
     json_output: bool = typer.Option(False, "--json", help="Print a machine-readable summary."),
     quiet: bool = typer.Option(False, "--quiet", help="Only print errors."),
 ) -> None:
@@ -109,13 +123,13 @@ def setup(
         # moving any files. The preview reads legacy config without changing it.
         result = configure(
             preset=preset, roles=roles, node_name=node_name, port=port,
-            if_missing=if_missing, dry_run=True,
+            if_missing=if_missing, dry_run=True, homekit=homekit, homeassistant=homeassistant,
         )
         if not dry_run:
             _migrate_legacy(quiet=quiet)
             result = configure(
                 preset=preset, roles=roles, node_name=node_name, port=port,
-                if_missing=if_missing,
+                if_missing=if_missing, homekit=homekit, homeassistant=homeassistant,
             )
     except (NodeConfigError, OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -388,6 +402,36 @@ def doctor() -> None:
     except Exception:
         bad("Server running", f"nothing on :{port} (start it: `tailcam install-service`)")
 
+    from tailcam import netsetup
+
+    net = netsetup.check(config)
+    if net.closed:
+        bad("Home network access", netsetup.closed_sentence(net))
+    elif netsetup.needed_ports(config):
+        ok("Home network access", net.firewall or "no firewall in the way")
+    for note in net.notes:
+        console.print(f"[dim]·[/dim] {note}", highlight=False)
+
+    # HomeKit and Home Assistant: only the running service knows.
+    try:
+        r = httpx.get(f"http://127.0.0.1:{port}/api/integrations", timeout=10.0, trust_env=False)
+        homekit, link = r.json()["homekit"], r.json()["homeassistant"]["link"]
+    except Exception:
+        pass  # said above: nothing is running
+    else:
+        if "capture" in config.node.roles:
+            good, line, hint = _homekit_summary(homekit)
+            (ok if good else bad)("HomeKit", line)
+            if hint:
+                console.print(f"  [dim]{hint}[/dim]", highlight=False)
+            good, line, hint = _ha_summary(link)
+            if good or link["state"] not in ("found", "not_found"):
+                (ok if good else bad)("Home Assistant", line)
+            else:  # nobody has to have one
+                console.print(f"[dim]·[/dim] Home Assistant  [dim]{line}[/dim]", highlight=False)
+            if hint:
+                console.print(f"  [dim]{hint}[/dim]", highlight=False)
+
     from tailcam.tailscale.client import TailscaleClient
 
     st = TailscaleClient().status()
@@ -407,6 +451,63 @@ def doctor() -> None:
         ok("Tailnet peers", f"{len(reachable)}/{len(peers)} reachable")
     else:
         console.print("[dim]·[/dim] No peer nodes discovered (single-host).")
+
+
+@app.command(name="network-setup")
+def network_setup(
+    check: bool = typer.Option(False, "--check", help="Only say what is closed; change nothing."),
+    remove: bool = typer.Option(False, "--remove", help="Take back the rules TailCam added."),
+    summary: bool = typer.Option(
+        False, "--summary", help="Say how to add TailCam to Apple Home and Home Assistant."
+    ),
+    non_interactive: bool = typer.Option(
+        False, "--non-interactive", help="Never ask for a password or permission."
+    ),
+) -> None:
+    """Let Apple Home and Home Assistant on your home network reach TailCam."""
+    setup_logging("ERROR")
+    from tailcam import netsetup
+
+    if check + remove + summary > 1:
+        raise typer.BadParameter("Choose one of --check, --remove and --summary")
+    ask = not (non_interactive or netsetup.unattended())
+    if remove:
+        if not netsetup.remove(ask=ask):
+            typer.echo(f"TailCam's firewall rules are still there. Run `{netsetup.COMMAND} "
+                       "--remove` in a terminal on this computer.")
+            raise typer.Exit(code=1)
+        typer.echo("No firewall rules from TailCam are left.")
+        return
+    config = AppConfig.load()
+    status = netsetup.check(config)
+    if summary:
+        lines = netsetup.home_lines(config)
+        if status.closed:
+            lines.append(netsetup.closed_sentence(status))
+        for line in lines + status.notes:
+            typer.echo(line)
+        return
+    ports = netsetup.needed_ports(config)
+    if status.closed and ask and not check:
+        typer.echo(f"Opening {status.firewall} for {netsetup.listed(status.closed)}, "
+                   "from your local network only. This needs permission once.")
+    if not check:  # also closes what is no longer needed
+        was_closed = bool(status.closed)
+        status = netsetup.open_ports(config, ask=ask and was_closed)
+        if was_closed and not status.closed:
+            netsetup.try_again(config)
+    if status.closed:
+        typer.echo(netsetup.closed_sentence(status))
+    elif not ports:
+        typer.echo("Nothing here needs your home network.")
+    elif status.firewall:
+        typer.echo(f"{status.firewall} lets your home network in: {netsetup.listed(ports)}.")
+    elif not status.notes:
+        typer.echo("No firewall is in the way.")
+    for note in status.notes:
+        typer.echo(note)
+    if status.closed:
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -695,6 +796,7 @@ def update(
     now = upd.installed_version()
     if now == latest:
         typer.echo(f"Updated to {latest}.")
+        upd.home_setup()
     elif now is None:
         typer.echo(
             f"pip finished, but the installed version couldn't be read back; "
@@ -818,33 +920,219 @@ def plugin_remove(plugin_id: str) -> None:
     console.print(f"[green]removed[/green] {plugin_id}")
 
 
-@app.command()
-def homekit() -> None:
-    """Show the Apple HomeKit bridge configuration and readiness."""
-    import shutil
+def _homekit_status() -> dict | None:
+    """What the running service says about HomeKit, or None when nothing runs."""
+    import httpx
 
-    from tailcam.integrations.homekit import HomeKitBridge, valid_pin
+    url = f"http://127.0.0.1:{AppConfig.load().server.port}/api/integrations"
+    try:
+        return httpx.get(url, timeout=10.0, trust_env=False).raise_for_status().json()["homekit"]
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None
+
+
+def _homekit_summary(hk: dict) -> tuple[bool, str, str]:
+    """(all is well, one line, what to do next)"""
+    if not hk["enabled"]:
+        return True, "off", "Turn it on with: tailcam homekit on"
+    if not hk["running"]:
+        return False, "not running", hk["error"] or "It is still starting. Try again in a moment."
+    name = f'"{hk["bridge_name"]}"'
+    line = f"{name} is added to a home" if hk["paired"] else (
+        f"{name} is ready to add, setup code {hk['pin']}"
+    )
+    if not hk["ffmpeg_present"]:
+        return False, line, "Live video needs ffmpeg, and this computer has none."
+    return True, line, ""
+
+
+def _homekit_show(hk: dict) -> None:
+    _, line, hint = _homekit_summary(hk)
+    typer.echo(f"HomeKit: {line}")
+    if hint:
+        typer.echo(hint)
+    if hk["running"] and not hk["paired"]:
+        typer.echo("On your iPhone open Home, tap +, then Add Accessory, and scan the code.")
+        typer.echo("Or tap More options, pick this TailCam and type the setup code.")
+        if hk["setup_uri"] and sys.stdout.isatty():
+            import pyqrcode
+
+            code = pyqrcode.create(hk["setup_uri"])
+            typer.echo(code.terminal(module_color="black", background="white", quiet_zone=2))
+
+
+@homekit_app.callback()
+def homekit(ctx: typer.Context) -> None:
+    """Show the HomeKit setup code and whether it is running."""
+    if ctx.invoked_subcommand is not None:
+        return
+    hk = _homekit_status()
+    if hk is None:
+        typer.echo("TailCam is not running. Start it with `tailcam start` and try again.")
+        raise typer.Exit(code=1)
+    _homekit_show(hk)
+
+
+def _homekit_switch(on: bool) -> None:
+    import httpx
 
     config = AppConfig.load()
-    cfg = config.homekit
-    table = Table(title="Apple HomeKit", title_style="bold", header_style="bold cyan")
-    table.add_column("Setting")
-    table.add_column("Value")
-    table.add_row("Enabled", "yes" if cfg.enabled else "no")
-    table.add_row("Bridge name", cfg.bridge_name)
-    table.add_row("Setup code", cfg.pin if valid_pin(cfg.pin) else "(generated on first enable)")
-    table.add_row("Port", str(cfg.port))
-    table.add_row("Cameras", ", ".join(cfg.cameras) or "all")
-    hap = "installed" if HomeKitBridge.available() else "missing — pip install 'tailcam[homekit]'"
-    table.add_row("HAP-python", hap)
-    ff = "found" if shutil.which(cfg.ffmpeg) else f"missing — install ffmpeg ({cfg.ffmpeg})"
-    table.add_row("ffmpeg (live video)", ff)
-    console.print(table)
-    console.print(
-        "[dim]Pair in the Home app: + → Add Accessory → More options, then scan the QR "
-        "from Settings → Integrations (or type the setup code). Apple Home consumes "
-        "camera video over HAP — Matter does not carry camera streams.[/dim]"
+    url = f"http://127.0.0.1:{config.server.port}/api/integrations/homekit"
+    try:
+        # Starting can take a while: it waits until the bridge answers.
+        resp = httpx.post(url, json={"enabled": on}, timeout=60.0, trust_env=False)
+        _homekit_show(resp.raise_for_status().json())
+    except httpx.ConnectError:
+        config.homekit.enabled = on
+        config.save()
+        typer.echo(f"HomeKit is {'on' if on else 'off'} from the next time TailCam starts.")
+    except (httpx.HTTPError, ValueError):
+        typer.echo("TailCam did not answer. Try again in a moment.")
+        raise typer.Exit(code=1) from None
+
+
+@homekit_app.command(name="on")
+def homekit_on() -> None:
+    """Show your cameras in Apple's Home app."""
+    _homekit_switch(True)
+
+
+@homekit_app.command(name="off")
+def homekit_off() -> None:
+    """Stop showing them. A home that is already paired stays paired."""
+    _homekit_switch(False)
+
+
+def _ha_call(action: str = "", timeout: float = 60.0, **body: object) -> dict:
+    """Ask the running service about Home Assistant, or tell it to do something."""
+    import httpx
+
+    base = f"http://127.0.0.1:{AppConfig.load().server.port}/api/integrations"
+    try:
+        with httpx.Client(timeout=timeout, trust_env=False) as client:
+            resp = (
+                client.post(f"{base}/homeassistant/{action}", json=body) if action
+                else client.get(base)
+            )
+        data = resp.json()
+    except (httpx.HTTPError, ValueError):
+        typer.echo("TailCam is not running. Start it with `tailcam start` and try again.")
+        raise typer.Exit(code=1) from None
+    if resp.status_code != 200:
+        typer.echo(str(data.get("detail") or "That did not work."))
+        raise typer.Exit(code=1)
+    return (data if action else data["homeassistant"])["link"]
+
+
+_HA_ROUTES = {
+    "this_computer": "directly, on this computer",
+    "tailscale": "over Tailscale",
+    "local_network": "over your local network, with a password",
+}
+
+
+def _ha_summary(link: dict) -> tuple[bool, str, str]:
+    """(all is well, one line, what to do next)"""
+    home, found, problem = link["home"] or {}, link["found"], link["problem"]
+    name = f"{home.get('name')} ({home.get('url')})"
+    if link["state"] == "connected":
+        added = sum(c["state"] == "added" for c in link["cameras"])
+        line = f"connected to {name}, {added} of {len(link['cameras'])} camera(s) added"
+        failed = next((c["problem"] for c in link["cameras"] if c["state"] == "failed"), "")
+        return not (problem or failed), line, problem or failed
+    if link["state"] == "connecting":
+        return True, f"connecting to {name}", ""
+    if link["state"] == "unreachable":
+        return False, f"{name} is not answering", problem
+    if link["state"] == "needs_approval":
+        return False, f"{name} needs your approval", f"{problem} Run: tailcam homeassistant connect"
+    if found:
+        line = "found " + ", ".join(f"{f['name']} ({f['url']})" for f in found)
+        return False, line, "Connect it with: tailcam homeassistant connect"
+    if link["state"] == "searching":
+        return True, "looking for it on your network", ""
+    return False, "not found on your network", problem or (
+        "If you have one, run: tailcam homeassistant connect http://its-address:8123"
     )
+
+
+def _ha_show(link: dict) -> None:
+    _, line, hint = _ha_summary(link)
+    typer.echo(f"Home Assistant: {line}")
+    if link["state"] in ("connected", "unreachable"):
+        for cam in link["cameras"]:
+            typer.echo(f"  {cam['name']}: {cam['state']}  {cam['problem']}".rstrip())
+        if link["route"]:
+            typer.echo(f"  It gets the pictures {_HA_ROUTES[link['route']]}.")
+        if link["state"] == "connected":
+            sensors = "there" if link["sensors"] else "not there (yet)"
+            typer.echo(f"  Motion and online sensors: {sensors}")
+    if hint:
+        typer.echo(hint)
+
+
+@ha_app.callback()
+def homeassistant(ctx: typer.Context) -> None:
+    """Show whether Home Assistant is found and connected."""
+    if ctx.invoked_subcommand is None:
+        _ha_show(_ha_call())
+
+
+@ha_app.command(name="find")
+def homeassistant_find(
+    deep: bool = typer.Option(
+        False, "--deep", help="Also try every address on your local network."
+    ),
+) -> None:
+    """Look for Home Assistant now."""
+    typer.echo("Looking for Home Assistant...")
+    _ha_show(_ha_call("find", deep=deep))
+
+
+@ha_app.command(name="connect")
+def homeassistant_connect(
+    url: str | None = typer.Argument(None, help="Its address, if TailCam did not find it."),
+) -> None:
+    """Open the page where you connect Home Assistant and approve it."""
+    import webbrowser
+
+    from tailcam.tailscale.client import TailscaleClient
+
+    link = _ha_call("find", url=url) if url else _ha_call()
+    if link["state"] in ("not_found", "searching"):
+        typer.echo("Looking for Home Assistant...")
+        link = _ha_call("find")
+    if url and link["problem"]:
+        typer.echo(link["problem"])
+        raise typer.Exit(code=1)
+    if link["state"] in ("connected", "connecting") or not (link["found"] or link["home"]):
+        _ha_show(link)
+        return
+    config = AppConfig.load()
+    page = "settings#integrations"
+    here = f"http://127.0.0.1:{config.server.port}/{page}"
+    typer.echo("Press Connect on this page, then approve TailCam in Home Assistant:")
+    typer.echo(f"  {here}")
+    status = TailscaleClient().status()
+    if status.running and status.magic_dns and config.tailscale.auto_serve:
+        port = config.tailscale.serve_port
+        there = f"https://{status.magic_dns}" + ("" if port == 443 else f":{port}")
+        typer.echo(f"  From another device: {there}/{page}")
+    if sys.stdout.isatty() and not os.environ.get("SSH_CONNECTION"):
+        webbrowser.open(here)
+
+
+@ha_app.command(name="disconnect")
+def homeassistant_disconnect(
+    remove: bool = typer.Option(
+        False, "--remove", help="Also delete the cameras and sensors TailCam added there."
+    ),
+) -> None:
+    """End the approval. The cameras stay in Home Assistant unless you say --remove."""
+    link = _ha_call("disconnect", remove=remove)
+    typer.echo("Disconnected from Home Assistant.")
+    if link["problem"]:
+        typer.echo(link["problem"])
 
 
 @app.command()

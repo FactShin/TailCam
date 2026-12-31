@@ -12,6 +12,14 @@ from tailcam.cli import app
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def home_setup(monkeypatch):
+    """Updating may open this computer's firewall; never from a test."""
+    calls: list[str] = []
+    monkeypatch.setattr(upd, "home_setup", lambda: calls.append("home"))
+    return calls
+
+
 def test_parse_version_ordering():
     assert upd.parse_version("0.2.4") == (0, 2, 4)
     assert upd.parse_version("0.10.0") > upd.parse_version("0.9.9")
@@ -39,6 +47,23 @@ def test_run_pip_upgrade_disables_cache(monkeypatch):
     assert upd.run_pip_upgrade() is True
     assert "--no-cache-dir" in seen[0]
     assert seen[0][-1] == upd.ZIP_URL
+
+
+def test_home_setup_runs_the_new_version_and_never_raises(monkeypatch):
+    monkeypatch.undo()  # the real function, with only the process replaced
+    seen: list[list[str]] = []
+
+    def fake_run(cmd, **kw):
+        seen.append(list(cmd))
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    upd.home_setup()
+    assert [cmd[1:] for cmd in seen] == [
+        ["-m", "tailcam", "network-setup"], ["-m", "tailcam", "network-setup", "--summary"],
+    ]
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("gone")))
+    upd.home_setup()
 
 
 def test_installed_version_reads_fresh_interpreter(monkeypatch):
@@ -100,7 +125,7 @@ def test_cli_update_up_to_date(monkeypatch, isolated_env):
 @pytest.mark.skipif(
     sys.platform == "win32", reason="Windows updates hand off to the installer"
 )
-def test_cli_update_installs_and_restarts(monkeypatch, isolated_env):
+def test_cli_update_installs_and_restarts(monkeypatch, isolated_env, home_setup):
     monkeypatch.setattr(upd, "latest_version", lambda **kw: "99.0.0")
     actions: list[str] = []
     monkeypatch.setattr(upd, "run_pip_upgrade", lambda: (actions.append("pip"), True)[1])
@@ -114,6 +139,7 @@ def test_cli_update_installs_and_restarts(monkeypatch, isolated_env):
     assert result.exit_code == 0
     assert actions == ["pip", "restart"]
     assert "Updated to 99.0.0" in result.stdout
+    assert home_setup == ["home"]
 
 
 @pytest.mark.skipif(

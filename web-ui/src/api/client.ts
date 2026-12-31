@@ -184,6 +184,19 @@ export const updateHomeAssistant = (body: import("../types").HomeAssistantUpdate
     method: "POST",
     body: JSON.stringify(body),
   });
+const haPost = <T>(action: string, body: object) =>
+  jsonFetch<T>(`/api/integrations/homeassistant/${action}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+export const findHomeAssistant = (body: { deep?: boolean; url?: string }) =>
+  haPost<import("../types").HomeAssistantStatus>("find", body);
+export const connectHomeAssistant = (url: string) =>
+  haPost<{ authorize_url: string }>("connect", { url, origin: window.location.origin });
+export const syncHomeAssistant = (body: { restore?: boolean }) =>
+  haPost<import("../types").HomeAssistantStatus>("sync", body);
+export const disconnectHomeAssistant = (body: { remove?: boolean }) =>
+  haPost<import("../types").HomeAssistantStatus>("disconnect", body);
 
 // ---- notifications ----
 

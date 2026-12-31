@@ -231,6 +231,38 @@ See [MCP overview](mcp-overview) and [MCP security](mcp-security).
 | `require_confirm_for_writes` | `true` | Confirm restart/AI/import writes. |
 | `require_confirm_for_fleet_writes` | `true` | Confirm node/fleet reloads. |
 
+## `[homekit]`
+
+See [Home automation](home-automation). Change these in **Settings → Integrations**.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | Show cameras in Apple's Home app. `TAILCAM_HOMEKIT=0` keeps it off whatever this says. |
+| `bridge_name` | `TailCam` | Name in the Home app. The first start adds this computer's name. |
+| `pin` | (random) | Setup code, `XXX-XX-XXX`. Made on the first start. |
+| `port` | `51826` | Port the Home app connects to. The first start picks the next free one. |
+| `cameras` | `[]` | Camera ids to show. Empty shows all. |
+| `ffmpeg` | `ffmpeg` | Program that makes the live video. |
+
+## `[homeassistant]`
+
+See [Home automation](home-automation). The approval you give in Home Assistant is
+kept apart, in `homeassistant.json` next to the config file. Only you can read it;
+don't share it.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `discover` | `true` | Look for Home Assistant on the network. `TAILCAM_HOMEASSISTANT=0` turns it off too. |
+| `feed_port` | `8089` | Port for live video over your local network. Opens only when it is needed. |
+| `enabled` | `false` | Publish to your own MQTT broker, below. **Connect** doesn't need it. |
+| `mqtt_host` | `""` | Address of the broker. Empty means no MQTT. |
+| `mqtt_port` | `1883` | Broker port. |
+| `mqtt_username`, `mqtt_password` | `""` | Broker sign-in. |
+| `mqtt_tls` | `false` | Encrypt the connection to the broker. |
+| `publish_motion`, `publish_status` | `true` | Which MQTT sensors to publish. |
+| `motion_reset_seconds` | `20.0` | How long a motion sensor stays on after the last motion. |
+| `discovery_prefix`, `node_id` | `homeassistant`, `tailcam` | MQTT topic names. |
+
 ## `[detection]`
 
 | Key | Default | Meaning |

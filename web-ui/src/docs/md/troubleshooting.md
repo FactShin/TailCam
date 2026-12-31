@@ -96,6 +96,32 @@ A malformed config is backed up to `*.bad` and defaults are used. Fix it and
 Capture `tailcam doctor` output and the server logs (in the data directory). See
 the [FAQ](faq) for common questions.
 
+## Home Assistant isn't found
+
+- Is Home Assistant running, and on the same network as TailCam?
+- Open **Settings → Integrations** and press **Search harder**, or type its
+  address there. `tailcam homeassistant find --deep` does the same.
+- Run `tailcam network-setup --check` to see if this computer's firewall is in the
+  way, and `tailcam network-setup` to open it.
+
+## Home Assistant is connected, but a camera isn't added
+
+The card in **Settings → Integrations** says why. Most often Home Assistant can't
+open the video, because the firewall on the TailCam computer is in the way. Run
+`tailcam network-setup`, then press **Try now**. If you deleted the camera in Home
+Assistant, press **Add again**.
+
+## The iPhone can't find TailCam
+
+- Put the iPhone on the same Wi-Fi as TailCam. A guest network won't work.
+- Run `tailcam network-setup` on the TailCam computer.
+- In the Home app, tap **+**, **Add Accessory**, then **More options**.
+- `tailcam homekit` says if the bridge is running, and why not if it isn't.
+- HomeKit pairs with one home at a time. If it is paired already, press **Reset
+  pairing** in **Settings → Integrations**.
+
+More in [Home automation](home-automation).
+
 ## Every motion event says "no clip"
 
 Before 0.99.11, saving a clip per motion event (`motion.auto_record`) was **off

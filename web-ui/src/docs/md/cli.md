@@ -64,6 +64,21 @@ apply the saved roles. Invalid preserved settings stop setup for repair.
 
 See [Tailscale setup](tailscale).
 
+## Home Assistant & HomeKit
+
+| Command | What it does |
+| --- | --- |
+| `tailcam homeassistant` | Show the Home Assistant connection. |
+| `tailcam homeassistant find` | Look for Home Assistant. `--deep` tries every address on your local network. |
+| `tailcam homeassistant connect [URL]` | Open the page to approve TailCam on. |
+| `tailcam homeassistant disconnect` | End the connection. `--remove` also deletes what TailCam added. |
+| `tailcam homekit` | Show the HomeKit setup code and whether it is running. |
+| `tailcam homekit on` / `off` | Switch HomeKit on or off. |
+| `tailcam network-setup` | Open this computer's firewall for both, from your local network only. |
+| `tailcam network-setup --check` | Only report. `--remove` closes it again. |
+
+See [Home automation](home-automation).
+
 ## MCP (agents)
 
 | Command | What it does |
@@ -95,4 +110,6 @@ the server. The dashboard updater uses GitHub main too. See
 | `TAILCAM_CONFIG_DIR` | Where the config file lives. |
 | `TAILCAM_SYNTHETIC` | `1` to use a built-in synthetic camera (no hardware). |
 | `TAILCAM_HOST` | Override this node's identity/hostname. |
+| `TAILCAM_HOMEKIT` | `0` keeps HomeKit off on this computer. |
+| `TAILCAM_HOMEASSISTANT` | `0` stops TailCam looking for Home Assistant on the network. |
 | `TAILCAM_PEERS` | Extra peer base URLs for [fleet](fleet) discovery. |

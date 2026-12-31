@@ -154,7 +154,10 @@ Each installer:
 - registers a background **user** service so TailCam starts automatically —
   systemd `--user` + lingering (Linux), launchd agent (macOS), or a logon
   Scheduled Task (Windows),
-- detects Tailscale and, if it's running, exposes the UI over HTTPS with `tailscale serve`.
+- detects Tailscale and, if it's running, exposes the UI over HTTPS with `tailscale serve`,
+- sets up **Apple Home and Home Assistant**: opens this computer's firewall for them (from
+  your local network only), shows your HomeKit setup code, and tells you if Home Assistant
+  was found.
 
 After install, open the URL printed at the end (your tailnet HTTPS address, or
 `http://localhost:8088/` locally).
@@ -174,7 +177,7 @@ irm https://raw.githubusercontent.com/factshin/tailcam/main/install.ps1 -OutFile
 .\install.ps1 -Port 9000 -NoTailscale
 ```
 
-Installers pin the PyPI package version (currently **1.10.0**) and configure the
+Installers pin the PyPI package version (currently **1.11.0**) and configure the
 node before starting services. Select `--preset hub` on Linux/macOS or `-Preset hub`
 on Windows; other choices are `camera`, `storage`, `compute`, and `all-in-one`.
 `--node-name` / `-NodeName` sets its display name. Rerunning without a preset or
@@ -187,6 +190,11 @@ installation), `--non-interactive`, `--no-color`, `--no-service`, `--no-tailscal
 `--no-tailscale-install`. Windows equivalents: `-Port`, `-Version`, `-Ref`,
 `-NonInteractive`, `-NoColor`, `-NoService`, `-NoTailscale`, `-NoTailscaleInstall`.
 The version override requires a release with the shared `setup` command (1.9.1+).
+
+`--no-homekit` and `--no-homeassistant` (Windows: `-NoHomeKit`, `-NoHomeAssistant`)
+leave Apple Home or Home Assistant off. You can switch them on later in Settings →
+Integrations. If the firewall could not be opened, for example in an unattended
+install, run `tailcam network-setup` later.
 
 For manual installation, use `tailcam setup --preset hub` before `tailcam run`.
 `tailcam setup --interactive` selects a preset; `--roles capture,storage` supports
@@ -203,7 +211,8 @@ until the machine joins your tailnet, then enables `tailscale serve`. Pass
 fails the install — TailCam always works locally.
 
 To uninstall: run `uninstall-linux.sh` / `uninstall-macos.sh` / `uninstall.ps1`, or
-`tailcam uninstall-service` to just remove the background service.
+`tailcam uninstall-service` to just remove the background service. If you connected Home
+Assistant, run `tailcam homeassistant disconnect --remove` first to take your cameras out of it.
 
 </details>
 
@@ -234,10 +243,6 @@ pipx install tailcam
 tailcam run
 ```
 
-For a fresh install with HomeKit, use `pipx install 'tailcam[homekit]'` instead.
-To add HomeKit to an existing pipx install, use
-`pipx inject tailcam 'tailcam[homekit]'` and restart TailCam.
-
 **pip in a virtual environment — Linux/macOS:**
 
 ```bash
@@ -254,11 +259,10 @@ py -3 -m venv .venv
 .\.venv\Scripts\tailcam.exe run
 ```
 
-Install extras using the **same environment** as the running server, for example
-`.venv/bin/python -m pip install 'tailcam[homekit,mqtt]'` on Linux/macOS or
-`.\.venv\Scripts\python.exe -m pip install 'tailcam[homekit,mqtt]'` on Windows.
-HomeKit live video also needs system `ffmpeg`. Manual PyPI installs do not
-install Tailscale or register a background service; see the
+HomeKit and Home Assistant support is included. The old names `tailcam[homekit]` and
+`tailcam[mqtt]` still work and add nothing. If this computer has a firewall, run
+`tailcam network-setup` once so your iPhone and Home Assistant can reach it.
+Manual PyPI installs do not install Tailscale or register a background service; see the
 [installation guide](https://github.com/factshin/tailcam/blob/main/web-ui/src/docs/md/installation.md) for those steps and
 the environment paths used by the OS installers.
 
@@ -266,8 +270,8 @@ the environment paths used by the OS installers.
 
 - **PyPI / pipx:** `pipx upgrade tailcam`.
 - **PyPI / venv:** `.venv/bin/python -m pip install --upgrade tailcam` (Windows:
-  `.\.venv\Scripts\python.exe -m pip install --upgrade tailcam`). Include your
-  extras, such as `'tailcam[homekit,mqtt]'`, when upgrading their dependencies too.
+  `.\.venv\Scripts\python.exe -m pip install --upgrade tailcam`). If you use the
+  `training` extra, include it: `'tailcam[training]'`.
 - **GitHub installer / development channel:** `tailcam update` checks and
   installs GitHub `main`; `tailcam update --check` only checks. The dashboard
   and desktop update actions use this same channel, even for a PyPI install.
@@ -292,6 +296,15 @@ curl -fsSL https://raw.githubusercontent.com/factshin/tailcam/main/install-docke
 # join your tailnet and serve over Tailscale
 curl -fsSL https://raw.githubusercontent.com/factshin/tailcam/main/install-docker.sh | bash -s -- --authkey tskey-auth-xxxx
 ```
+
+**Apple Home and Home Assistant** can't find a container on Docker's own network. On a
+Linux host, add `--host-network`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/factshin/tailcam/main/install-docker.sh | bash -s -- --host-network
+```
+
+Docker Desktop (macOS, Windows) can't do this; install TailCam without Docker there.
 
 **Prebuilt image** (multi-arch — amd64 + arm64/Raspberry Pi):
 
@@ -366,6 +379,10 @@ in the in-app **Docs → Running in Docker** page (also served at `/docs/docker`
 - **MCP server** — agents (Claude, Codex, …) can inspect cameras, events, and health
   and run guarded admin workflows, over a stateless (session-free) HTTP endpoint or
   local stdio; see [`docs/mcp.md`](https://github.com/factshin/tailcam/blob/main/docs/mcp.md).
+- **Home Assistant** — TailCam finds it on your network. Press **Connect**, approve once,
+  and every camera on this computer is there with live video, motion and online sensors.
+- **Apple Home (HomeKit)** — on from the start: scan a code to see your cameras on your
+  iPhone, iPad, or Mac, with motion notifications.
 - **Tailscale-native** — secure access over your tailnet; fully usable on a LAN too.
 
 ## Multi-host: every camera, from any device
@@ -574,6 +591,9 @@ per-browser install instructions live in
 | `tailcam install-service` / `uninstall-service` | Register/remove the background service |
 | `tailcam tailscale serve` / `serve-off` / `status` | Manage tailnet exposure |
 | `tailcam config [--init] [--port N] [--serve-port N] [--host H]` | Show or update config |
+| `tailcam homekit [on\|off]` | Show the Apple Home setup code and state, or switch it on or off |
+| `tailcam homeassistant [find\|connect\|disconnect]` | Find and connect Home Assistant |
+| `tailcam network-setup [--check\|--remove]` | Open this computer's firewall for both, from your local network only |
 | `tailcam mcp stdio` | Run the MCP server for local agents |
 | `tailcam app` | Launch the desktop app |
 
@@ -617,8 +637,15 @@ over your tailnet, with no per-request login. On top of that, TailCam ships defe
 - **No SSRF amplification** — the peer reverse-proxy does not follow redirects.
 - **Anti-DNS-rebinding** — state-changing requests are accepted only when the `Host` is
   loopback, an IP literal, or your tailnet (`*.ts.net`); a rebound attacker hostname is rejected.
-- **Secrets** (MQTT password, HomeKit pin, Tailscale keys) live in `config.toml`, written
-  `0600` in cleartext — secure your backups and support bundles accordingly.
+- **Two small doors on your local network, for the home** — the dashboard itself stays on
+  `127.0.0.1`. HomeKit (TCP 51826) listens while it is on; it is encrypted and needs
+  your setup code to pair. The Home Assistant video port (TCP 8089) opens only when Home
+  Assistant can't use loopback or Tailscale; it serves live pictures and nothing else, needs
+  a long password, and answers only local addresses. That video travels unencrypted on your
+  local network. Switch either off in Settings → Integrations.
+- **Secrets** — the MQTT password, HomeKit pin and Tailscale keys live in `config.toml`, the
+  Home Assistant approval in `homeassistant.json` and the HomeKit pairing in `homekit.state`,
+  written `0600` in cleartext — secure your backups and support bundles accordingly.
 - No TailCam account or hosted camera service. Update checks, package/plugin/model
   downloads, and Tailscale setup contact their respective services. Optional
   notification and AI-provider plugins can send events or frames to the endpoints
@@ -641,7 +668,7 @@ events live in SQLite.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-python -m pip install -e ".[dev,homekit,mqtt]"
+python -m pip install -e ".[dev]"
 TAILCAM_SYNTHETIC=1 tailcam run    # run without a physical webcam
 pytest                             # tests use a synthetic camera, no hardware needed
 ruff check src tests && mypy src/tailcam

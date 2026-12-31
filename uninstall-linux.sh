@@ -23,22 +23,25 @@ USER_NAME="${USER:-$(id -un)}"
 LINGER_MARKER="${HOME}/.local/share/tailcam/.linger-enabled-by-installer"
 UVC_CONF=/etc/modprobe.d/tailcam-uvcvideo.conf
 
-# Ask on the terminal even under `curl … | bash` (stdin is the pipe there).
+# Ask on the terminal even under `curl … | bash` (stdin is the pipe there). The
+# caller captures stdout as the answer, so everything to read goes to stderr.
 ask() {
     local prompt="$1" reply=""
-    printf '%s' "$prompt"
+    printf '%s' "$prompt" >&2
     if [ -t 0 ]; then
         read -r reply
     elif [ -c /dev/tty ]; then
         read -r reply </dev/tty || reply=""
     else
-        echo "(no terminal — keeping)"
+        echo "(no terminal — keeping)" >&2
     fi
     printf '%s' "$reply"
 }
 
 log "Removing TailCam"
 if [ -n "$BIN" ]; then
+    # Take back the firewall rules while TailCam still knows which it added.
+    "$BIN" network-setup --remove 2>/dev/null || true
     "$BIN" uninstall-service || true
     "$BIN" tailscale serve-off >/dev/null 2>&1 || true
 fi

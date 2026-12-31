@@ -10,7 +10,7 @@ set -eu
 
 REPO="${TAILCAM_REPO:-factshin/tailcam}"
 REF="${TAILCAM_REF:-}"
-VERSION="${TAILCAM_VERSION:-1.10.0}"
+VERSION="${TAILCAM_VERSION:-1.11.0}"
 PRESET="${TAILCAM_PRESET:-}"
 NODE_NAME="${TAILCAM_NODE_NAME:-}"
 NONINTERACTIVE="${TAILCAM_INSTALL_NONINTERACTIVE:-0}"
@@ -19,6 +19,8 @@ PORT="${TAILCAM_PORT:-}"
 DO_SERVICE=1
 DO_TAILSCALE=1
 DO_TAILSCALE_INSTALL=1
+DO_HOMEKIT=1
+DO_HOMEASSISTANT=1
 TS_LOGIN_TIMEOUT="${TAILCAM_TAILSCALE_LOGIN_TIMEOUT:-600}"
 VENV_DIR="${HOME}/.local/share/tailcam/venv"
 LEGACY_VENV_DIR="${HOME}/.local/share/anycam/venv"
@@ -40,11 +42,15 @@ while [ $# -gt 0 ]; do
         --no-service) DO_SERVICE=0 ;;
         --no-tailscale) DO_TAILSCALE=0 ;;
         --no-tailscale-install) DO_TAILSCALE_INSTALL=0 ;;
+        --no-homekit) DO_HOMEKIT=0 ;;
+        --no-homeassistant) DO_HOMEASSISTANT=0 ;;
         -h|--help)
             echo "Setup: --preset hub|camera|storage|compute|all-in-one --node-name NAME"
-            echo "Release: --version X.Y.Z (PyPI, default 1.10.0); --ref REF (explicit source override)"
+            echo "Release: --version X.Y.Z (PyPI, default 1.11.0); --ref REF (explicit source override)"
             echo "Automation: --non-interactive --no-color (no role or login prompts)"
             echo "Usage: install-macos.sh [--port N] [--ref REF] [--no-service] [--no-tailscale] [--no-tailscale-install]"
+            echo "  --no-homekit            don't show the cameras in Apple Home"
+            echo "  --no-homeassistant      don't look for Home Assistant"
             exit 0 ;;
         *) err "Unknown option: $1"; exit 2 ;;
     esac
@@ -92,6 +98,8 @@ configure_node() {
     [ -n "$PRESET" ] && set -- "$@" --preset "$PRESET"
     [ -n "$NODE_NAME" ] && set -- "$@" --node-name "$NODE_NAME"
     [ -n "$PORT" ] && set -- "$@" --port "$PORT"
+    [ "${DO_HOMEKIT:-1}" -eq 1 ] || set -- "$@" --no-homekit
+    [ "${DO_HOMEASSISTANT:-1}" -eq 1 ] || set -- "$@" --no-homeassistant
     # Prompts only on an explicitly interactive terminal; piped/unattended runs
     # preserve existing roles (all-in-one for new nodes without an answer).
     if [ -z "$PRESET" ] && [ "$NONINTERACTIVE" = 0 ] && [ -t 0 ]; then
@@ -328,6 +336,24 @@ ensure_tailscale() {
     "$TAILCAM_BIN" tailscale serve || warn "Run 'tailscale up' then 'tailcam tailscale serve'; the UI is available locally meanwhile."
 }
 
+# --- Apple Home and Home Assistant on the home network ----------------------
+# Both are part of TailCam. They connect to this computer, so a firewall that is
+# on needs opening for them. Nothing here may fail the install.
+open_home_network() {
+    [ "$DO_HOMEKIT" -eq 1 ] || [ "$DO_HOMEASSISTANT" -eq 1 ] || return 0
+    log "Apple Home and Home Assistant"
+    set --
+    [ "$NONINTERACTIVE" = 0 ] || set -- --non-interactive
+    "$TAILCAM_BIN" network-setup "$@" || true
+}
+show_home_summary() {
+    [ "$DO_SERVICE" -eq 1 ] || return 0
+    [ "$DO_HOMEKIT" -eq 1 ] || [ "$DO_HOMEASSISTANT" -eq 1 ] || return 0
+    echo
+    log "Apple Home and Home Assistant (looking around your network…)"
+    "$TAILCAM_BIN" network-setup --summary || true
+}
+
 # --- AI motion labeling (optional, local Ollama) ----------------------------
 ensure_ai_hint() {
     node_has_role analysis || return 0
@@ -360,6 +386,7 @@ ensure_python
 install_tailcam
 link_cli
 setup_service
+open_home_network
 remove_legacy_anycam
 setup_desktop_app
 ensure_tailscale
@@ -370,6 +397,7 @@ log "TailCam installed."
 echo
 if [ "$DO_SERVICE" -eq 1 ]; then
     log "Open the web UI at one of the URLs above."
+    show_home_summary
 else
     warn "Service not started. Start it when ready with: tailcam install-service"
 fi

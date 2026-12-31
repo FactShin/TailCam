@@ -146,6 +146,22 @@ function splitRow(line: string): string[] {
     .map((c) => c.trim());
 }
 
+const BULLET = /^\s*[-*+]\s+/;
+const NUMBER = /^\s*\d+\.\s+/;
+
+/** List items from line `i` on. An indented line below an item is part of it. */
+function takeItems(lines: string[], i: number, marker: RegExp): { items: string[]; next: number } {
+  const items: string[] = [];
+  for (; i < lines.length; i++) {
+    const line = lines[i];
+    if (marker.test(line)) items.push(line.replace(marker, ""));
+    else if (/^\s+\S/.test(line) && !BULLET.test(line) && !NUMBER.test(line) && !line.trimStart().startsWith("```"))
+      items[items.length - 1] += ` ${line.trim()}`;
+    else break;
+  }
+  return { items, next: i };
+}
+
 function parseBlocks(source: string): Block[] {
   const lines = source.replace(/\r\n/g, "\n").split("\n");
   const blocks: Block[] = [];
@@ -193,16 +209,11 @@ function parseBlocks(source: string): Block[] {
       continue;
     }
 
-    if (/^\s*[-*+]\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*[-*+]\s+/, ""));
-      blocks.push({ t: "ul", items });
-      continue;
-    }
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*\d+\.\s+/, ""));
-      blocks.push({ t: "ol", items });
+    if (BULLET.test(line) || NUMBER.test(line)) {
+      const bullet = BULLET.test(line);
+      const { items, next } = takeItems(lines, i, bullet ? BULLET : NUMBER);
+      blocks.push({ t: bullet ? "ul" : "ol", items });
+      i = next;
       continue;
     }
 
@@ -219,8 +230,8 @@ function parseBlocks(source: string): Block[] {
       !lines[i].trimStart().startsWith("```") &&
       !/^#{1,6}\s/.test(lines[i]) &&
       !lines[i].startsWith(">") &&
-      !/^\s*[-*+]\s+/.test(lines[i]) &&
-      !/^\s*\d+\.\s+/.test(lines[i])
+      !BULLET.test(lines[i]) &&
+      !NUMBER.test(lines[i])
     ) {
       buf.push(lines[i++]);
     }

@@ -356,6 +356,42 @@ export interface HomeAssistantStatus {
   base_url: string;
   cameras: HACameraEntry[];
   yaml: string;
+  link: HomeAssistantLink;
+}
+
+export type HomeAssistantLinkState =
+  | "searching"
+  | "not_found"
+  | "found"
+  | "connecting"
+  | "connected"
+  | "needs_approval"
+  | "unreachable";
+
+export interface HomeAssistantServer {
+  name: string;
+  url: string;
+  version: string;
+}
+
+export interface HomeAssistantLinkCamera {
+  camera_id: string;
+  name: string;
+  state: "added" | "pending" | "failed" | "removed";
+  problem: string;
+}
+
+/** The one-click connection to a Home Assistant on the network. */
+export interface HomeAssistantLink {
+  state: HomeAssistantLinkState;
+  found: (HomeAssistantServer & { id: string })[];
+  home: HomeAssistantServer | null;
+  problem: string;
+  route: "" | "this_computer" | "tailscale" | "local_network";
+  feed_port: number;
+  sensors: boolean;
+  last_sync: string | null;
+  cameras: HomeAssistantLinkCamera[];
 }
 
 export interface HomeAssistantUpdate {

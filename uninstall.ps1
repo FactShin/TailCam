@@ -12,7 +12,12 @@ $LegacyBin = Join-Path $LegacyVenvDir "Scripts\anycam.exe"
 function Info($m) { Write-Host "==> $m" -ForegroundColor Cyan }
 
 Info "Removing TailCam"
-if (Test-Path $TailcamBin) { & $TailcamBin app uninstall 2>$null; & $TailcamBin uninstall-service }
+if (Test-Path $TailcamBin) {
+  & $TailcamBin app uninstall 2>$null
+  # Windows asks for permission once, and only if TailCam opened its firewall.
+  & $TailcamBin network-setup --remove
+  & $TailcamBin uninstall-service
+}
 elseif (Test-Path $LegacyBin) { & $LegacyBin uninstall-service }
 # Cover the desktop shortcut even if the venv is already gone.
 Remove-Item "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\TailCam.lnk" -ErrorAction SilentlyContinue

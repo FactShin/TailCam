@@ -60,6 +60,54 @@ def test_installer_setup_uses_shared_config_and_preserves_reruns(platform, tmp_p
 
 
 @pytest.mark.parametrize("platform", ["linux", "macos"])
+def test_home_flags_are_saved_before_the_service_starts(platform, tmp_path, isolated_env):
+    script = (ROOT / f"install-{platform}.sh").read_text()
+    start = script.index("configure_node() {")
+    body = "set -eu\n" + script[start:script.index("\ninstall_tailcam()", start)]
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    executable(
+        venv / "bin/tailcam", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -m tailcam "$@"\n'
+    )
+    env = dict(os.environ, VENV_DIR=str(venv), PRESET="", NODE_NAME="", PORT="",
+               NONINTERACTIVE="1", DO_HOMEKIT="0", DO_HOMEASSISTANT="0")
+    from tailcam.config import AppConfig
+
+    subprocess.run(["bash", "-c", body + "\nconfigure_node\n"], env=env, check=True)
+    config = AppConfig.load()
+    assert not config.homekit.enabled and not config.homeassistant.discover
+    # A later run without the flags must not turn them back on.
+    env.update(DO_HOMEKIT="1", DO_HOMEASSISTANT="1")
+    subprocess.run(["bash", "-c", body + "\nconfigure_node\n"], env=env, check=True)
+    config = AppConfig.load()
+    assert not config.homekit.enabled and not config.homeassistant.discover
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("unattended", ["0", "1"])
+def test_home_network_steps_never_fail_the_install(platform, unattended, tmp_path):
+    script = (ROOT / f"install-{platform}.sh").read_text()
+    start = script.index("open_home_network() {")
+    body = script[start:script.index("\n# --- AI motion", start)]
+    executable(tmp_path / "tailcam", '#!/bin/sh\necho "$*" >> "$CALLS"\nexit 1\n')
+    env = dict(os.environ, TAILCAM_BIN=str(tmp_path / "tailcam"), CALLS=str(tmp_path / "calls"),
+               NONINTERACTIVE=unattended, DO_SERVICE="1", DO_HOMEKIT="1", DO_HOMEASSISTANT="0")
+    run = "set -eu\nlog() { :; }\n" + body + "\nopen_home_network\nshow_home_summary\n"
+    subprocess.run(["bash", "-c", run], env=env, check=True, capture_output=True)
+    first, last = (tmp_path / "calls").read_text().splitlines()
+    assert first == "network-setup" + (" --non-interactive" if unattended == "1" else "")
+    assert last == "network-setup --summary"
+    env["DO_HOMEKIT"] = "0"
+    (tmp_path / "calls").unlink()
+    subprocess.run(["bash", "-c", run], env=env, check=True, capture_output=True)
+    assert not (tmp_path / "calls").exists()
+    # The firewall comes after the new service proved itself, the summary last.
+    driver = script[script.index('trap \'rc=$?'):]
+    assert driver.index("\nsetup_service\n") < driver.index("\nopen_home_network\n")
+    assert driver.index('"$TAILCAM_BIN" status') < driver.index("show_home_summary")
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
 def test_failed_config_restores_install_but_never_starts_old_service(platform, tmp_path):
     script = (ROOT / f"install-{platform}.sh").read_text()
     start = script.index("rollback_install() {")
@@ -147,6 +195,73 @@ def test_docker_mounts_follow_saved_roles_and_use_immutable_image(tmp_path, pres
     assert ("c 81:* rmw" in runtime) is capture
     assert "@sha256:" in runtime[-1]
     assert ("TAILCAM_PRESET=" + preset) in next(c for c in calls if "--rm" in c)
+
+
+@pytest.mark.parametrize("answer,kept", [("y", False), ("", True)])
+def test_linux_uninstaller_shows_its_question_and_uses_the_answer(tmp_path, answer, kept):
+    data = tmp_path / ".local/share/tailcam"
+    venv = data / "venv/bin"
+    venv.mkdir(parents=True)
+    executable(venv / "tailcam", '#!/bin/sh\necho "$*" >> "$CALLS"\n')
+    env = dict(os.environ, HOME=str(tmp_path), CALLS=str(tmp_path / "calls"))
+    env.pop("TAILCAM_DATA_DIR", None)
+    script = (ROOT / "uninstall-linux.sh").read_text().replace("[ -t 0 ]", "true")
+    result = subprocess.run(
+        ["bash", "-c", "systemctl() { :; }\n" + script], env=env, input=answer + "\n",
+        text=True, capture_output=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"Delete stored media and database at {data}?" in result.stderr
+    assert data.exists() is kept
+    # The firewall rules go while TailCam is still there to remember them.
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert calls[:2] == ["network-setup --remove", "uninstall-service"]
+
+
+def docker_calls(tmp_path):
+    return [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()]
+
+
+@pytest.mark.parametrize("capture", [True, False])
+def test_docker_default_keeps_its_own_network_and_says_what_is_missing(tmp_path, capture):
+    result = subprocess.run(
+        ["bash", str(ROOT / "install-docker.sh"), "--port", "9000"],
+        env=mock_docker(tmp_path, capture=capture), text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    runtime = next(c for c in docker_calls(tmp_path) if c[:2] == ["run", "-d"])
+    assert runtime[runtime.index("-p") + 1] == "9000:8088" and "--network" not in runtime
+    # A hub has no cameras to show, so there is nothing to miss.
+    assert ("--host-network" in result.stdout) is capture
+
+
+def test_docker_host_network_reaches_the_home_network(tmp_path):
+    result = subprocess.run(
+        ["bash", str(ROOT / "install-docker.sh"), "--host-network", "--port", "9000",
+         "--authkey", "tskey-x", "--no-homekit"],
+        env=mock_docker(tmp_path, capture=True), text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    calls = docker_calls(tmp_path)
+    runtime = next(c for c in calls if c[:2] == ["run", "-d"])
+    assert runtime[runtime.index("--network") + 1] == "host" and "-p" not in runtime
+    # Never change the host's own network from inside the container.
+    assert "NET_ADMIN" not in runtime and "c 10:200 rwm" not in runtime
+    setup = next(c for c in calls if "--rm" in c)
+    assert "TAILCAM_INNER_PORT=9000" in setup and "TAILCAM_SETUP_HOMEKIT=0" in setup
+    assert "TAILCAM_SETUP_HOMEASSISTANT=" in setup
+    assert calls[-1] == ["exec", "tailcam", "tailcam", "network-setup", "--summary"]
+
+
+def test_docker_desktop_refuses_host_network_before_changing_anything(tmp_path):
+    env = mock_docker(tmp_path)
+    executable(tmp_path / "bin/uname", "#!/bin/sh\necho Darwin\n")
+    result = subprocess.run(
+        ["bash", str(ROOT / "install-docker.sh"), "--host-network"],
+        env=env, text=True, capture_output=True,
+    )
+    assert result.returncode == 2 and "without Docker" in result.stderr
+    assert [c[0] for c in docker_calls(tmp_path)] == ["info"]
 
 
 def test_docker_setup_failure_does_not_stop_or_delete_existing_container(tmp_path):
