@@ -211,3 +211,26 @@ see you. The manual page "Smart alerts & people" in the dashboard's Docs explain
 | If you run a vision model (AI Studio › setup): Settings › Smart alerts › **Say what they are doing**. Walk in and do something specific (open a drawer, sit down). | A few seconds after the first alert, a second one with a sentence about it; Events shows the sentence. Judge the sentence: if it is vague, try a larger model and press **Describe** on the same event to compare. |
 | AI Studio: read the three lines under "Smart alerts". | Each is green, or says exactly what it is waiting for. |
 | Switch Smart alerts off again. | Events are labelled and alerted as in 1.10. |
+
+## 14. Home Assistant and Apple Home without settings (1.11's features, only if you use them)
+
+The link to Home Assistant has been walked end to end here against a real Home Assistant
+(2026.2.3), but on the same computer as TailCam: approval in a browser, the camera's picture
+through Home Assistant, both sensors, motion, a rename, a deleted camera, both sides restarted,
+disconnect. What that cannot show is a home network, so that part is yours. Apple Home still
+has not met an iPhone.
+
+| Do | Expect |
+|---|---|
+| Install 2.0 on a node with the installer, on a network with your Home Assistant. Read its last lines. | It says what it opened in the firewall for the local network, or the one command to run if it could not. Nothing is opened to the internet. |
+| `tailcam homeassistant` | Your Home Assistant by name and address, found by itself. If not: note whether it is on another network segment or Wi-Fi band. `tailcam homeassistant http://<address>:8123` must work either way. |
+| Settings › Integrations › Home Assistant: **Connect**. Log in on Home Assistant's page. | You come back to TailCam, and within a minute it says **Connected** and lists each camera as added. |
+| In Home Assistant: open a camera. | A live picture. Under the TailCam device: a motion and an online sensor per camera. |
+| The same page in TailCam: read how Home Assistant reaches the pictures. | With Home Assistant on another computer and no Tailscale there: "over your local network". This is the password-protected feed on port 8089, which nothing here could reach from outside. If the picture stays empty, run `tailcam network-setup --check` and note what it says. |
+| Walk in front of a camera with motion on. | The motion sensor turns on within a second or two, and back after a while. |
+| Rename a camera in TailCam. | Its name and its two sensors' names follow in Home Assistant within a minute. A name you changed in Home Assistant yourself is left alone. |
+| Restart the node, then restart Home Assistant. | **Connected** again both times without approving again. While the node is off, its online sensors are off. |
+| **Disconnect**, with "remove from Home Assistant" ticked. | The cameras, the device and its sensors are gone from Home Assistant. |
+| If your Home Assistant is reached over https (Nabu Casa, a reverse proxy): connect to that address. | The same. This has not been tried anywhere. |
+| On a node with Python 3.9 or newer: after the installer, `tailcam homekit`. | A setup code, with no setting touched. Pair as in section 10. On a node with no Python the installer said so in one sentence and went on. |
+| A node that was paired with Apple Home under 1.10 or 1.11, after the update. | Still paired, cameras still in their rooms. |

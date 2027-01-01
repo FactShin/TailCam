@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import struct
 import threading
 import urllib.error
@@ -64,6 +65,10 @@ class HomeAssistant:
         self.sensor_registrations: list[dict[str, Any]] = []  # as sent, in order
         self.persons = [{"id": "me", "name": "Me", "device_trackers": ["device_tracker.phone"]}]
         self.forms: dict[str, str] = {}  # open form -> entry id, "" for a new one
+        # The form that adds a camera asks for its name and is refused without
+        # one (a real Home Assistant 2026.2.3 answers 400 "expected str"). False
+        # lets a form without a name through, titled with its address.
+        self.asks_for_name = True
         self.offered: list[dict[str, Any]] = []  # every camera form a node sent
         self.registrations: list[dict[str, Any]] = []
         self.commands: list[dict[str, Any]] = []  # websocket commands, in order
@@ -167,14 +172,24 @@ class HomeAssistant:
         }
         return entry_id
 
-    def _entity(self, entity_id: str, entry_id: str, platform: str, unique_id: str) -> None:
+    def _entity(
+        self, entity_id: str, entry_id: str, platform: str, unique_id: str, named: str | None = None
+    ) -> None:
         self.entities[entity_id] = {
             "entity_id": entity_id,
             "config_entry_id": entry_id,
             "platform": platform,
             "unique_id": unique_id,
             "disabled_by": None,
+            # What its owner called it, and what it called itself.
+            "name": None,
+            "original_name": named,
         }
+
+    def shown(self, sensor: str) -> str | None:
+        """The name Home Assistant shows for one of the app's sensors."""
+        entity = next(e for e in self.entities.values() if e["unique_id"].endswith("_" + sensor))
+        return entity["name"] or entity["original_name"]
 
     def _signed_in(self, header: str) -> bool:
         return header.removeprefix("Bearer access-") in self.tokens
@@ -241,24 +256,11 @@ class HomeAssistant:
                 flow_id = f"flow{next(self._ids)}"
                 handler = json.loads(body)["handler"]
                 self.forms[flow_id] = entry_id = handler if "options" in base else ""
-                now = self.options.get(entry_id, {})
                 return 200, {
                     "flow_id": flow_id,
                     "type": "form",
-                    "data_schema": [
-                        {
-                            "name": "mjpeg_url",
-                            "required": True,
-                            "type": "string",
-                            "default": now.get("mjpeg_url"),
-                        },
-                        {
-                            "name": "username",
-                            "optional": True,
-                            "type": "string",
-                            "description": {"suggested_value": now.get("username")},
-                        },
-                    ],
+                    "step_id": "init" if entry_id else "user",
+                    "data_schema": self._fields(entry_id),
                 }
             if path.startswith(base + "/"):
                 flow_id = path.rsplit("/", 1)[1]
@@ -266,7 +268,7 @@ class HomeAssistant:
                     self.forms.pop(flow_id)
                     return 200, {}
                 if method == "POST":
-                    return 200, self._submit(flow_id, json.loads(body))
+                    return self._submit(flow_id, json.loads(body))
         if method == "GET" and path.startswith("/api/camera_proxy/"):
             entity = self.entities.get(path.rsplit("/", 1)[1])
             if entity is None:
@@ -293,20 +295,91 @@ class HomeAssistant:
             return self._webhook(path.rsplit("/", 1)[1], json.loads(body))
         return 404, None
 
-    def _submit(self, flow_id: str, data: dict[str, Any]) -> dict[str, Any]:
+    def _fields(self, entry_id: str) -> list[dict[str, Any]]:
+        """A camera form as the real one describes itself: adding a camera
+        (no entry yet) asks for a name, changing one does not."""
+        now = self.options.get(entry_id, {})
+
+        def optional(name: str) -> dict[str, Any]:
+            return {
+                "type": "string",
+                "name": name,
+                "description": {"suggested_value": now.get(name)},
+                "required": False,
+                "optional": True,
+            }
+
+        fields: list[dict[str, Any]] = [
+            {
+                "type": "string",
+                "name": "mjpeg_url",
+                "required": True,
+                "default": now.get("mjpeg_url"),
+            },
+            optional("still_image_url"),
+            optional("username"),
+            {
+                "type": "string",
+                "name": "password",
+                "required": False,
+                "optional": True,
+                "default": now.get("password", ""),
+            },
+            {
+                "type": "boolean",
+                "name": "verify_ssl",
+                "required": False,
+                "optional": True,
+                "default": now.get("verify_ssl", True),
+            },
+        ]
+        if not entry_id:
+            name: dict[str, Any] = {"type": "string", "name": "name"}
+            if self.asks_for_name:
+                name.update(required=True, default=None)
+            else:
+                name.update(required=False, optional=True)
+            fields.insert(0, name)
+        return fields
+
+    def _submit(self, flow_id: str, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         self.offered.append(data)
         entry_id = self.forms[flow_id]
+        # "User input malformed", in the real one's words.
+        listed = [field["name"] for field in self._fields(entry_id)]
+        extra = [f"extra keys not allowed @ data['{key}']" for key in data if key not in listed]
+        if extra:
+            return 400, {"errors": {"base": extra}}
+        for field in self._fields(entry_id):
+            if field["required"] and not isinstance(data.get(field["name"]), str):
+                return 400, {"errors": {field["name"]: "expected str"}}
         errors = self._check(data)
         if errors:
-            return {"type": "form", "flow_id": flow_id, "errors": errors}
+            return 200, {
+                "type": "form",
+                "flow_id": flow_id,
+                "data_schema": self._fields(entry_id),
+                "errors": errors,
+            }
         del self.forms[flow_id]
+        has = {key: value for key, value in data.items() if key != "name"}
         if not entry_id:
-            if any(has["mjpeg_url"] == data["mjpeg_url"] for has in self.options.values()):
-                return {"type": "abort", "reason": "already_configured"}
-            entry_id = self._entry("mjpeg", data["mjpeg_url"])
-            self._entity(f"camera.{entry_id}", entry_id, "mjpeg", entry_id)
-        self.options[entry_id] = data
-        return {"type": "create_entry", "result": {"entry_id": entry_id}}
+            if any(other["mjpeg_url"] == has["mjpeg_url"] for other in self.options.values()):
+                return 200, {"type": "abort", "reason": "already_configured"}
+            # Titled with the name it was given, else with its address; the
+            # entity is named after the title, with a number when that is taken.
+            title = data.get("name") or has["mjpeg_url"]
+            entry_id = self._entry("mjpeg", title)
+            slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_") or "unnamed"
+            taken = set(self.entities)
+            entity = f"camera.{slug}"
+            number = 1
+            while entity in taken:
+                number += 1
+                entity = f"camera.{slug}_{number}"
+            self._entity(entity, entry_id, "mjpeg", entry_id)
+        self.options[entry_id] = has
+        return 200, {"type": "create_entry", "result": {"entry_id": entry_id}}
 
     def _webhook(self, webhook_id: str, body: dict[str, Any]) -> tuple[int, Any]:
         entry_id = self.webhooks.get(webhook_id)
@@ -320,12 +393,18 @@ class HomeAssistant:
         if body["type"] == "register_sensor":
             self.sensor_registrations.append(data)
             self.sensors[data["unique_id"]] = data
-            self._entity(
-                f"binary_sensor.{data['unique_id']}",
-                entry_id,
-                "mobile_app",
-                f"{webhook_id}_{data['unique_id']}",
-            )
+            # A sensor that registers again keeps the name it is shown under:
+            # the real one (2026.2.3) stores the new name and its running
+            # entity puts the first one straight back.
+            entity_id = f"binary_sensor.{data['unique_id']}"
+            if entity_id not in self.entities:
+                self._entity(
+                    entity_id,
+                    entry_id,
+                    "mobile_app",
+                    f"{webhook_id}_{data['unique_id']}",
+                    named=f"{self.entries[entry_id]['title']} {data['name']}",
+                )
             return 201, {"success": True}
         assert body["type"] == "update_sensor_states", body["type"]
         out = {}
@@ -349,6 +428,7 @@ class HomeAssistant:
             entity = self.entities.pop(message["entity_id"])
             entity["entity_id"] = message.get("new_entity_id", message["entity_id"])
             entity["disabled_by"] = message.get("disabled_by", entity["disabled_by"])
+            entity["name"] = message.get("name", entity["name"])
             self.entities[entity["entity_id"]] = entity
         elif kind == "config/entity_registry/remove":
             del self.entities[message["entity_id"]]

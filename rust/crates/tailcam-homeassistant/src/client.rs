@@ -25,6 +25,11 @@ fn not_ready() -> LinkError {
     LinkError::Unreachable("Home Assistant is not ready yet. TailCam keeps trying.".to_string())
 }
 
+/// A path as it may be logged: what follows `?` can name what was asked for.
+fn without_query(path: &str) -> &str {
+    path.split('?').next().unwrap_or(path)
+}
+
 fn no_longer_accepted() -> LinkError {
     LinkError::NeedsApproval(
         "Home Assistant no longer accepts TailCam. Press Connect again.".to_string(),
@@ -152,6 +157,61 @@ fn tls_config() -> Arc<rustls::ClientConfig> {
         .clone()
 }
 
+/// A form Home Assistant has opened: where it is sent, and the fields it
+/// asks for.
+#[derive(Debug, Clone)]
+pub struct Form {
+    pub path: String,
+    /// `None` when Home Assistant did not say which fields it has.
+    fields: Option<Vec<String>>,
+}
+
+impl Form {
+    fn opened(path: String, body: &Value) -> Self {
+        let fields = body.get("data_schema").and_then(Value::as_array).map(|schema| {
+            schema
+                .iter()
+                .filter_map(|field| field.get("name").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        });
+        Self { path, fields }
+    }
+
+    /// `answers` cut down to what this form asks for. Home Assistant refuses a
+    /// form with a field it did not list and one without a field it requires,
+    /// and its two camera forms differ: adding a camera asks for a name,
+    /// changing one does not.
+    pub fn fill(&self, answers: &Map<String, Value>) -> Value {
+        let Some(fields) = &self.fields else { return Value::Object(answers.clone()) };
+        let wanted = answers
+            .iter()
+            .filter(|(name, _)| fields.contains(name))
+            .map(|(k, v)| (k.clone(), v.clone()));
+        Value::Object(wanted.collect())
+    }
+}
+
+/// What Home Assistant named when it refused a form as malformed: the
+/// fields, and for a field it does not have, its own sentence about it.
+/// Neither holds a value that was sent.
+fn refused_fields(answer: Option<&Value>) -> String {
+    let Some(errors) = answer.and_then(|answer| answer.get("errors")).and_then(Value::as_object)
+    else {
+        return String::new();
+    };
+    let mut named = Vec::new();
+    for (field, said) in errors {
+        match said.as_array() {
+            Some(sentences) if field == "base" => {
+                named.extend(sentences.iter().filter_map(Value::as_str).map(str::to_string));
+            }
+            _ => named.push(field.clone()),
+        }
+    }
+    named.join(", ")
+}
+
 /// A signed-in connection. Dropping it closes its websocket.
 pub struct HomeAssistant {
     pub url: String,
@@ -214,6 +274,7 @@ impl HomeAssistant {
         {
             return Err(no_longer_accepted());
         }
+        tracing::debug!("Home Assistant answered {status} when asked for a new token");
         Err(not_ready())
     }
 
@@ -292,6 +353,7 @@ impl HomeAssistant {
             status,
             StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
         ) {
+            tracing::debug!("Home Assistant answered {status} to {method} {}", without_query(path));
             return Err(not_ready());
         }
         Ok((status, bytes))
@@ -305,13 +367,15 @@ impl HomeAssistant {
         body: Option<&Value>,
         timeout: Duration,
     ) -> Result<Value, LinkError> {
-        let (status, bytes) = self.request(method, path, body, timeout)?;
+        let (status, bytes) = self.request(method.clone(), path, body, timeout)?;
         if status.as_u16() < 400 {
             if let Ok(value) = serde_json::from_slice(&bytes) {
                 return Ok(value);
             }
         }
         // 404 is what Home Assistant says for parts it has not loaded yet.
+        // The path and the status only: a body can hold what a form was sent.
+        tracing::debug!("Home Assistant answered {status} to {method} {}", without_query(path));
         Err(not_ready())
     }
 
@@ -334,8 +398,8 @@ impl HomeAssistant {
         Ok((format!("{base}/{flow}"), body))
     }
 
-    pub fn open_form(&mut self, handler: &str, options: bool) -> Result<String, LinkError> {
-        self.open(handler, options).map(|(form, _)| form)
+    pub fn open_form(&mut self, handler: &str, options: bool) -> Result<Form, LinkError> {
+        self.open(handler, options).map(|(path, body)| Form::opened(path, &body))
     }
 
     /// What an entry's settings form is filled in with.
@@ -356,8 +420,38 @@ impl HomeAssistant {
         Ok(filled)
     }
 
-    pub fn submit_form(&mut self, form: &str, data: &Value) -> Result<Value, LinkError> {
-        self.json(Method::POST, form, Some(data), FORM_TIMEOUT)
+    /// Send a form filled in with `answers`, as far as it asks for them.
+    pub fn submit_form(
+        &mut self,
+        form: &Form,
+        answers: &Map<String, Value>,
+    ) -> Result<Value, LinkError> {
+        let data = form.fill(answers);
+        let (status, bytes) = self.request(Method::POST, &form.path, Some(&data), FORM_TIMEOUT)?;
+        let answer = serde_json::from_slice::<Value>(&bytes).ok();
+        if status == StatusCode::BAD_REQUEST {
+            // "User input malformed": this Home Assistant's form and what
+            // TailCam filled in do not fit. Waiting does not change that, so
+            // it is said, with the fields Home Assistant named (never their
+            // values).
+            let about = refused_fields(answer.as_ref());
+            let about = if about.is_empty() { String::new() } else { format!(" ({about})") };
+            tracing::warn!("Home Assistant refused a camera's details as malformed{about}");
+            return Err(LinkError::plain(format!(
+                "Home Assistant did not accept the camera's details{about}. Update TailCam; if \
+                 it is up to date, this version of Home Assistant is one it does not know yet."
+            )));
+        }
+        match answer {
+            Some(answer) if status.as_u16() < 400 => Ok(answer),
+            _ => {
+                tracing::debug!(
+                    "Home Assistant answered {status} to POST {}",
+                    without_query(&form.path)
+                );
+                Err(not_ready())
+            }
+        }
     }
 
     pub fn drop_form(&mut self, form: &str) {
@@ -457,7 +551,10 @@ impl HomeAssistant {
             Wire::Plain(stream)
         };
         let target = format!("ws{}/api/websocket", self.url.trim_start_matches("http"));
-        let (socket, _) = tungstenite::client(target, wire).map_err(|_| not_answering())?;
+        let (socket, _) = tungstenite::client(target, wire).map_err(|error| {
+            tracing::debug!("Home Assistant's websocket did not open: {error}");
+            not_answering()
+        })?;
         self.socket = Some(socket);
         self.socket_id = 0;
         // auth_required, then our token, then auth_ok.
@@ -472,6 +569,7 @@ impl HomeAssistant {
                 Err(no_longer_accepted())
             }
             Err(()) => {
+                tracing::debug!("Home Assistant's websocket closed before signing in");
                 self.close_socket();
                 Err(not_answering())
             }
@@ -482,5 +580,66 @@ impl HomeAssistant {
 impl Drop for HomeAssistant {
     fn drop(&mut self) {
         self.close_socket();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answers() -> Map<String, Value> {
+        json!({
+            "name": "Porch",
+            "mjpeg_url": "http://127.0.0.1:8088/stream/a.mjpg",
+            "still_image_url": "http://127.0.0.1:8088/stream/a/snapshot.jpg",
+            "username": "",
+            "password": "",
+            "verify_ssl": true,
+        })
+        .as_object()
+        .cloned()
+        .unwrap()
+    }
+
+    /// The two camera forms of a real Home Assistant (2026.2.3), as it
+    /// describes them.
+    fn form(with_name: bool) -> Form {
+        let mut schema = vec![
+            json!({"type": "string", "name": "mjpeg_url", "required": true, "default": null}),
+            json!({"type": "string", "name": "still_image_url", "optional": true}),
+            json!({"type": "string", "name": "username", "optional": true}),
+            json!({"type": "string", "name": "password", "optional": true, "default": ""}),
+            json!({"type": "boolean", "name": "verify_ssl", "optional": true, "default": true}),
+        ];
+        if with_name {
+            schema.insert(0, json!({"type": "string", "name": "name", "required": true}));
+        }
+        Form::opened("/form".to_string(), &json!({"flow_id": "f", "data_schema": schema}))
+    }
+
+    #[test]
+    fn a_form_is_filled_in_with_what_it_asks_for_and_nothing_else() {
+        // Adding a camera: Home Assistant refuses the form without a name.
+        let new = form(true).fill(&answers());
+        assert_eq!(new["name"], "Porch");
+        assert_eq!(new.as_object().unwrap().len(), 6);
+        // Changing one: it refuses the form with a name.
+        let change = form(false).fill(&answers());
+        assert!(change.get("name").is_none());
+        assert_eq!(change.as_object().unwrap().len(), 5);
+        assert_eq!(change["mjpeg_url"], "http://127.0.0.1:8088/stream/a.mjpg");
+        // A Home Assistant that does not say what its form has gets it all.
+        let unknown = Form::opened("/form".to_string(), &json!({"flow_id": "f"}));
+        assert_eq!(unknown.fill(&answers()), Value::Object(answers()));
+    }
+
+    #[test]
+    fn a_refusal_names_fields_and_never_what_was_sent() {
+        let missing = json!({"errors": {"name": "expected str"}});
+        assert_eq!(refused_fields(Some(&missing)), "name");
+        let extra = json!({"errors": {"base": ["extra keys not allowed @ data['name']"]}});
+        assert_eq!(refused_fields(Some(&extra)), "extra keys not allowed @ data['name']");
+        assert_eq!(refused_fields(Some(&json!({"message": "no"}))), "");
+        assert_eq!(refused_fields(None), "");
     }
 }

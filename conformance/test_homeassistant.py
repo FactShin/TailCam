@@ -19,6 +19,8 @@ import base64
 import json
 import os
 import stat
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
@@ -27,7 +29,7 @@ import httpx
 import pytest
 from harness.client import error_detail
 from harness.homeassistant import HomeAssistant, fetch
-from harness.node import Node, free_port, wait_for
+from harness.node import Node, free_port, is_reference, wait_for
 
 CAMERA_ID = "/dev/video0"
 CAMERA_NAME = "Synthetic Camera"
@@ -37,9 +39,36 @@ CALLBACK = "/api/integrations/homeassistant/callback"
 STATUS = "/api/integrations/homeassistant"
 
 
+def reference_is_1_11_0() -> bool:
+    """Whether the build under test is 1.11.0, which was written against a
+    stand-in and does two things a real Home Assistant (2026.2.3, the newest
+    on PyPI when this was written) does not take:
+
+    - it sends the form that adds a camera without the camera's name. The real
+      one requires it and answers 400, so the approval goes through and no
+      camera ever arrives;
+    - it renames a camera's sensors by registering them again, which the real
+      one does not show.
+
+    Both were found by running 1.11.0 and 2.0 against a real Home Assistant.
+    The stand-in now behaves as the real one does, and 2.0 is held to it.
+    """
+    if not is_reference():
+        return False
+    shown = subprocess.run(
+        [sys.executable, "-c", "import tailcam; print(tailcam.__version__)"],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    return shown == "1.11.0"
+
+
 @pytest.fixture
 def home() -> Iterator[HomeAssistant]:
     home = HomeAssistant()
+    # So that 1.11.0 can still be held to everything else it does, its form is
+    # let through without a name. The test of the form itself does not.
+    home.asks_for_name = not reference_is_1_11_0()
     yield home
     home.close()
 
@@ -211,6 +240,87 @@ def test_it_is_found_at_an_address_approved_once_and_given_every_camera(
     logged = node.log_path.read_text(errors="replace")
     for secret in (refresh_token, f"access-{refresh_token}", webhook_id):
         assert secret not in shown and secret not in logged
+
+
+def test_the_camera_form_is_filled_in_as_home_assistant_describes_it(
+    make_node: Callable[..., Node], home: HomeAssistant, request: pytest.FixtureRequest
+) -> None:
+    """Adding a camera asks for its name; changing one does not take a name."""
+    if reference_is_1_11_0():
+        request.applymarker(
+            pytest.mark.xfail(
+                strict=True,
+                reason="1.11.0 sends no name; a real Home Assistant refuses the form",
+            )
+        )
+    home.asks_for_name = True
+    node = a_node(make_node)
+    connect(node, home)
+    # The first form carried the name, and Home Assistant named the entry and
+    # the entity after it by itself.
+    assert home.offered == [
+        {
+            "name": CAMERA_NAME,
+            "mjpeg_url": node.url + STREAM,
+            "still_image_url": node.url + STILL,
+            "username": "",
+            "password": "",
+            "verify_ssl": True,
+        }
+    ]
+    (entry,) = home.of("mjpeg")
+    assert entry["title"] == CAMERA_NAME
+    assert home.entity_of(entry["entry_id"]) == "camera.synthetic_camera"
+    assert not [c for c in home.commands if c.get("new_entity_id")]
+
+    # Home Assistant can no longer reach the node where it did: the camera is
+    # pointed at the feed through the form that changes it, which has no name.
+    home.unreachable = (node.url,)
+    assert sync(node)["route"] == "local_network"
+    assert len(home.offered) == 3 and all("name" not in offer for offer in home.offered[1:])
+    assert [entry["title"] for entry in home.of("mjpeg")] == [CAMERA_NAME]
+    assert link(node)["cameras"][0]["state"] == "added"
+
+
+def test_the_sensors_of_a_renamed_camera_show_its_new_name(
+    make_node: Callable[..., Node], home: HomeAssistant, request: pytest.FixtureRequest
+) -> None:
+    """Unless their owner named them in Home Assistant: then they are left alone."""
+    if reference_is_1_11_0():
+        request.applymarker(
+            pytest.mark.xfail(
+                strict=True,
+                reason="1.11.0 only registers the sensors again; a real Home Assistant "
+                "goes on showing their first name",
+            )
+        )
+    node = a_node(make_node)
+    camera = node.camera_id()
+    connect(node, home)
+    device = home.registrations[0]["device_name"]
+    motion, online = f"{camera}:motion", f"{camera}:online"
+    assert home.shown(motion) == f"{device} {CAMERA_NAME} motion"
+    assert home.shown(online) == f"{device} {CAMERA_NAME} online"
+
+    node.client.patch(f"/api/cameras/{camera}", json={"name": "Porch"}, expect=200)
+    wait_for(
+        lambda: home.shown(online) == f"{device} Porch online",
+        timeout=30,
+        what="the sensors to show the camera's new name",
+    )
+    assert home.shown(motion) == f"{device} Porch motion"
+
+    # Its owner names one of them in Home Assistant. The next rename in
+    # TailCam changes the other and leaves that one alone.
+    (entity,) = [e for e in home.entities.values() if e["unique_id"].endswith("_" + motion)]
+    entity["name"] = "Someone at the door"
+    node.client.patch(f"/api/cameras/{camera}", json={"name": "Yard"}, expect=200)
+    wait_for(
+        lambda: home.shown(online) == f"{device} Yard online",
+        timeout=30,
+        what="the sensor nobody renamed to follow",
+    )
+    assert home.shown(motion) == "Someone at the door"
 
 
 def test_cameras_are_kept_up_to_date_and_what_their_owner_changed_is_left_alone(

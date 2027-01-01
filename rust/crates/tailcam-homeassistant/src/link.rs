@@ -23,7 +23,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::runtime::Handle;
 
-use crate::client::{exchange_code, send_webhook, HomeAssistant};
+use crate::client::{exchange_code, send_webhook, Form, HomeAssistant};
 use crate::discovery::{find_homes, find_typed, identify, FoundHome};
 use crate::net::{
     address_facing, host_of, isolated_container, lan_ip, nearby, own_address, plain_local,
@@ -1208,7 +1208,7 @@ impl Inner {
         let (route, result) = match self.submit(work, api, &form, camera, unreachable) {
             Ok(done) => done,
             Err(error) => {
-                api.drop_form(&form);
+                api.drop_form(&form.path);
                 return Err(error);
             }
         };
@@ -1277,7 +1277,7 @@ impl Inner {
                 Ok(())
             }
             Err(error) => {
-                api.drop_form(&form);
+                api.drop_form(&form.path);
                 Err(error)
             }
         }
@@ -1289,7 +1289,7 @@ impl Inner {
         &self,
         work: &mut Work,
         api: &mut HomeAssistant,
-        form: &str,
+        form: &Form,
         camera: &CameraRef,
         unreachable: &mut HashSet<String>,
     ) -> Result<(Route, Value), LinkError> {
@@ -1310,16 +1310,17 @@ impl Inner {
             } else {
                 (String::new(), String::new())
             };
-            let result = api.submit_form(
-                form,
-                &json!({
-                    "mjpeg_url": mjpeg_url(&route.base, &camera.id),
-                    "still_image_url": snapshot_url(&route.base, &camera.id),
-                    "username": username,
-                    "password": password,
-                    "verify_ssl": true,
-                }),
-            )?;
+            // The form for a new camera asks for its name as well; the one
+            // that changes a camera does not take one.
+            let answers = json!({
+                "name": camera.name,
+                "mjpeg_url": mjpeg_url(&route.base, &camera.id),
+                "still_image_url": snapshot_url(&route.base, &camera.id),
+                "username": username,
+                "password": password,
+                "verify_ssl": true,
+            });
+            let result = api.submit_form(form, answers.as_object().unwrap_or(&Map::new()))?;
             if matches!(text(result.get("type")), "create_entry" | "abort") {
                 return Ok((route, result));
             }
@@ -1381,16 +1382,23 @@ impl Inner {
         else {
             return Ok(());
         };
-        let taken: HashSet<&str> =
-            entities.iter().map(|entity| text(entity.get("entity_id"))).collect();
+        // Home Assistant names the entity after the name the form gave it,
+        // so it is often right already; its own id does not count as taken.
+        let current = text(entity.get("entity_id"));
+        let taken: HashSet<&str> = entities
+            .iter()
+            .map(|entity| text(entity.get("entity_id")))
+            .filter(|id| *id != current)
+            .collect();
         let base = format!("camera.{}", slugify(&camera.name));
         let new_id = std::iter::once(base.clone())
             .chain((2..200).map(|n| format!("{base}_{n}")))
-            .find(|candidate| !taken.contains(candidate.as_str()));
+            .find(|candidate| !taken.contains(candidate.as_str()))
+            .filter(|new_id| new_id != current);
         if let Some(new_id) = new_id {
             let renamed = api.command(
                 "config/entity_registry/update",
-                json!({ "entity_id": text(entity.get("entity_id")), "new_entity_id": new_id }),
+                json!({ "entity_id": current, "new_entity_id": new_id }),
             );
             match renamed {
                 Ok(_) => {}
@@ -1608,7 +1616,8 @@ impl Inner {
         }
         self.sender.refresh();
         for camera in self.node.cameras() {
-            if text(registered(work).get(&camera.id)) == camera.name && !restore {
+            let before = text(registered(work).get(&camera.id)).to_string();
+            if before == camera.name && !restore {
                 continue;
             }
             for (kind, device_class) in [("motion", "motion"), ("online", "connectivity")] {
@@ -1629,6 +1638,9 @@ impl Inner {
                     return Ok(None);
                 }
             }
+            if !before.is_empty() && before != camera.name {
+                self.rename_sensors(api, &app_entry, &camera, &before)?;
+            }
             if let Some(Value::Object(sensors)) = work.app().get_mut("sensors") {
                 sensors.insert(camera.id.clone(), json!(camera.name));
             }
@@ -1636,6 +1648,49 @@ impl Inner {
         self.sender.start();
         self.sender.resend();
         Ok(Some(true))
+    }
+
+    /// Home Assistant goes on showing a sensor under the name it was first
+    /// registered with, whatever it is registered as later. So the sensors of
+    /// a renamed camera are renamed where their owner would do it, and only
+    /// where the name is still TailCam's: one chosen in Home Assistant is kept.
+    fn rename_sensors(
+        &self,
+        api: &mut HomeAssistant,
+        app_entry: &str,
+        camera: &CameraRef,
+        before: &str,
+    ) -> Result<(), LinkError> {
+        let entities = api.command("config/entity_registry/list", json!({}))?;
+        let device = self.device_name();
+        for kind in ["motion", "online"] {
+            let ending = format!("_{}", sensor_id(&camera.id, kind));
+            let sensor = entities.as_array().into_iter().flatten().find(|entity| {
+                text(entity.get("platform")) == "mobile_app"
+                    && (app_entry.is_empty() || text(entity.get("config_entry_id")) == app_entry)
+                    && text(entity.get("unique_id")).ends_with(&ending)
+            });
+            let Some(sensor) = sensor else { continue };
+            let chosen = text(sensor.get("name"));
+            if !chosen.is_empty() && chosen != format!("{device} {before} {kind}") {
+                continue;
+            }
+            let renamed = api.command(
+                "config/entity_registry/update",
+                json!({
+                    "entity_id": text(sensor.get("entity_id")),
+                    "name": format!("{device} {} {kind}", camera.name),
+                }),
+            );
+            match renamed {
+                Ok(_) => {}
+                Err(LinkError::Command(message)) => {
+                    tracing::debug!("renaming a sensor in Home Assistant: {message}");
+                }
+                Err(other) => return Err(other),
+            }
+        }
+        Ok(())
     }
 
     fn register_device(&self, work: &mut Work, api: &mut HomeAssistant) -> Result<bool, LinkError> {

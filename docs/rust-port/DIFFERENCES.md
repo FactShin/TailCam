@@ -49,6 +49,10 @@ a bug.
 | Motion and online state in Apple Home | The bridge reads them every second | The server sends a change when it happens, and everything every 10 seconds | Two processes |
 | `tailcam addon install homekit` while TailCam runs | | Asks the running service to start the bridge, so no restart is needed | |
 | Settings version 4: HomeKit on unless switched off | In force | Written and tested; in force when 1.11 is the release on `main` | 2.0 is held to the release on `main`, which writes version 3 |
+| Home Assistant: the form that adds a camera | Five fixed fields, without the camera's name | Exactly the fields the form says it has: the name when adding, none when changing the address | A real Home Assistant (2026.2.3) requires the name and refuses the form. With 1.11.0 the approval goes through, it says "not ready yet" from then on, and no camera ever arrives |
+| Home Assistant refuses the camera's details | "Home Assistant is not ready yet. TailCam keeps trying.", for ever | "Home Assistant did not accept the camera's details (name). Update TailCam; if it is up to date, this version of Home Assistant is one it does not know yet." Only field names are shown, never what was sent | The next change to that form should cost its owner one sentence, not an evening |
+| Home Assistant: the sensors of a renamed camera | Registered again under the new name | The same, and renamed in Home Assistant's own list unless their owner already named them there | A real Home Assistant goes on showing the first name a sensor registered with |
+| Home Assistant: the camera's short entity id | Renamed to `camera.<name>` after adding, counting its own id as taken | Left alone when Home Assistant already gave it that id | With the name in the form Home Assistant chooses `camera.porch` itself; renaming it to its own id made `camera.porch_2` |
 
 ## Not carried over
 
