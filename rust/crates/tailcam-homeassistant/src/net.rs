@@ -239,16 +239,18 @@ pub fn plain_local(url: &str) -> bool {
         })
 }
 
+/// Whether this runs in a container (Docker, Podman, Kubernetes).
+pub fn in_container() -> bool {
+    cfg!(target_os = "linux")
+        && (Path::new("/.dockerenv").exists()
+            || Path::new("/run/.containerenv").exists()
+            || std::env::var_os("KUBERNETES_SERVICE_HOST").is_some())
+}
+
 /// Whether this is a container on its own private network, where nothing on
 /// the home network can find or reach it (Docker without host networking).
 pub fn isolated_container() -> bool {
-    if !cfg!(target_os = "linux") {
-        return false;
-    }
-    let inside = Path::new("/.dockerenv").exists()
-        || Path::new("/run/.containerenv").exists()
-        || std::env::var_os("KUBERNETES_SERVICE_HOST").is_some();
-    if !inside {
+    if !in_container() {
         return false;
     }
     // Docker Desktop: even "host" networking is the network of a hidden VM.

@@ -344,9 +344,30 @@ impl Service {
         Ok(running)
     }
 
-    /// Ask the service something and wait for the answer.
+    /// Ask the service something and wait for the answer. Starts it first
+    /// if it is not running.
     pub fn call(&self, method: &str, params: Value, timeout: Duration) -> Answer {
         let running = self.session()?;
+        self.call_on(&running, method, params, timeout)
+    }
+
+    /// Like [`Service::call`], but only of a service that is running
+    /// already: `None` where asking would have started it.
+    pub fn ask(&self, method: &str, params: Value, timeout: Duration) -> Option<Answer> {
+        let running = {
+            let state = self.state.lock();
+            state.running.clone().filter(|running| running.alive.load(Ordering::SeqCst))
+        }?;
+        Some(self.call_on(&running, method, params, timeout))
+    }
+
+    fn call_on(
+        &self,
+        running: &Arc<Running>,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Answer {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (caller, answer) = mpsc::channel();
         running.pending.lock().insert(id, caller);

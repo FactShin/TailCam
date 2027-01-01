@@ -29,6 +29,9 @@ param(
   [switch]$NoService,
   [switch]$NoTailscale,
   [switch]$NonInteractive,
+  # Apple Home and Home Assistant are part of TailCam and on unless switched off.
+  [switch]$NoHomeKit,
+  [switch]$NoHomeAssistant,
   # From the 1.x installer, whose command lines are still written down in
   # people's notes. -Ref chose a branch to install from source and is
   # ignored; this installer never installs Tailscale itself.
@@ -166,8 +169,30 @@ function Install-TailCam {
     if ($Preset) { $setup += @("--preset", $Preset) }
     if ($NodeName) { $setup += @("--node-name", $NodeName) }
     if ($Port -gt 0) { $setup += @("--port", "$Port") }
+    if ($NoHomeKit) { $setup += "--no-homekit" }
+    if ($NoHomeAssistant) { $setup += "--no-homeassistant" }
     Invoke-Native { & $Exe @setup }
     if ($LASTEXITCODE -ne 0) { Fail "Setup failed." }
+
+    # --- Apple Home and Home Assistant ------------------------------------------
+    # Nothing here may fail the install: TailCam works without either.
+    if (-not $NoHomeKit) {
+      # The HomeKit bridge runs on a Python library. Where this PC shows cameras
+      # in Apple Home and cannot yet, fetch it once; the command says nothing
+      # when there is nothing to do.
+      Invoke-Native { & $Exe addon install homekit --if-wanted }
+      if ($LASTEXITCODE -ne 0) { Warn "Apple Home is not set up yet. When you want it, run: tailcam addon install homekit" }
+    }
+    # They connect to this PC, so its firewall has to let the home network in.
+    # Do it before TailCam first listens, or Windows shows its own firewall
+    # question.
+    $HomeNetwork = -not ($NoHomeKit -and $NoHomeAssistant)
+    if ($HomeNetwork) {
+      Info "Apple Home and Home Assistant"
+      $net = @("network-setup")
+      if ($NonInteractive) { $net += "--non-interactive" }
+      try { Invoke-Native { & $Exe @net } } catch { Warn "Firewall not checked: $_" }
+    }
 
     # --- service ---------------------------------------------------------------
     if ($NoService) {
@@ -222,7 +247,14 @@ function Install-TailCam {
   Info "TailCam $Version installed."
   Invoke-Native { & $Exe status }
   Write-Host ""
-  if (-not $NoService) { Info "Open the dashboard at one of the addresses above." }
+  if (-not $NoService) {
+    Info "Open the dashboard at one of the addresses above."
+    if ($HomeNetwork) {
+      Write-Host ""
+      Info "Apple Home and Home Assistant (looking around your network...)"
+      try { Invoke-Native { & $Exe network-setup --summary } } catch { Warn "$_" }
+    }
+  }
   Info "Install log: $LogPath"
 }
 

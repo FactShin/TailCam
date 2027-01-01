@@ -60,6 +60,19 @@ try {
   $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\TailCam.url"
   if (-not (Test-Path $shortcut)) { Fail "no Start menu shortcut was created" }
 
+  Step "Apple Home that is on where there is no Python does not stop the install"
+  & $installed homekit on | Out-Null
+  if ((Get-Content $config.FullName -Raw) -notmatch '(?ms)^\[homekit\]\r?\n[^\[]*?^enabled = true\r?$') { Fail "homekit on did not switch it on" }
+  $env:TAILCAM_PYTHON = Join-Path $work "no-python-here"
+  try { & $installer @common -ReleaseBase $release } finally { Remove-Item Env:TAILCAM_PYTHON -ErrorAction SilentlyContinue }
+  if ((Get-Content $config.FullName -Raw) -notmatch '(?ms)^\[homekit\]\r?\n[^\[]*?^enabled = true\r?$') { Fail "the install switched Apple Home off" }
+
+  Step "Apple Home and Home Assistant can be left out"
+  & $installer @common -ReleaseBase $release -NoHomeKit -NoHomeAssistant
+  $left = Get-Content $config.FullName -Raw
+  if ($left -notmatch '(?ms)^\[homekit\]\r?\n[^\[]*?^enabled = false\r?$') { Fail "-NoHomeKit left Apple Home on" }
+  if ($left -notmatch '(?ms)^\[homeassistant\]\r?\n[^\[]*?^discover = false\r?$') { Fail "-NoHomeAssistant left the search on" }
+
   Step "a damaged download is refused and changes nothing"
   $damaged = Join-Path $work "damaged"
   New-Item -ItemType Directory -Force -Path $damaged | Out-Null
@@ -78,5 +91,7 @@ try {
   Write-Host ""
   Write-Host "The installer works."
 } finally {
+  # Whatever the installs opened in this machine's firewall is closed again.
+  if (Test-Path $installed) { try { & $installed network-setup --remove *> $null } catch { } }
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

@@ -97,6 +97,10 @@ jobs:
         run: docker compose -f rust/docker-compose.hub.yml up -d --build
       - name: Verify hub roles, identity and restart preservation
         run: python .github/scripts/check_hub.py
+      - name: The image has what Apple Home runs on
+        run: |
+          docker compose -f rust/docker-compose.hub.yml exec -T tailcam tailcam addon status | tee addon-status.txt
+          grep homekit addon-status.txt | grep -v 'not installed' | grep -q installed
       - name: Container logs
         if: always()
         run: docker compose -f rust/docker-compose.hub.yml logs --no-color
@@ -129,7 +133,10 @@ jobs:
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       # The suite never imports TailCam: only its own requirements are needed.
-      - run: pip install -r conformance/requirements.txt
+      # HAP-python is what the add-on's HomeKit bridge runs on (the same
+      # requirement `tailcam addon install homekit` installs): with it here the
+      # HomeKit tests start a real bridge instead of skipping.
+      - run: pip install -r conformance/requirements.txt "HAP-python[QRCode]>=5.2,<6"
       - name: Build
         working-directory: rust
         run: cargo build -p tailcam
@@ -142,8 +149,13 @@ jobs:
           key: face-fixtures-${{ hashFiles('.github/scripts/face_fixtures.sh') }}
       - name: Face models and test photographs
         run: bash .github/scripts/face_fixtures.sh face-fixtures
+      - name: The add-on's HomeKit bridge passes its own tests
+        env:
+          CONFORMANCE_REQUIRE_HOMEKIT: "1"
+        run: python -m pytest rust/addon/tests -q
       - name: Conformance suite passes against the Rust binary
         env:
+          CONFORMANCE_REQUIRE_HOMEKIT: "1"
           TAILCAM_BIN: ${{ github.workspace }}/rust/target/debug/tailcam
           TAILCAM_FACE_MODELS: ${{ github.workspace }}/face-fixtures/models
           TAILCAM_FACE_PICTURES: ${{ github.workspace }}/face-fixtures/pictures

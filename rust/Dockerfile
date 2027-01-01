@@ -5,9 +5,12 @@
 #   docker build -f rust/Dockerfile -t tailcam:2 .      (from the repository root)
 #
 # Three stages: build the dashboard with Node, build the server with Rust, and
-# ship a slim Debian with ffmpeg, Tailscale and one program. There is no
-# Python in the image. It starts the same way the 1.x image does and keeps the
-# same volumes, so an existing container's /data and /config carry over.
+# ship a slim Debian with ffmpeg, Tailscale and one program. It starts the same
+# way the 1.x image does and keeps the same volumes, so an existing container's
+# /data and /config carry over.
+#
+# The only Python in the image is what Apple Home needs (see WITH_HOMEKIT
+# below); nothing else in TailCam runs on it.
 
 # ---- Stage 1: the React dashboard ----
 FROM node:22-slim AS web
@@ -51,6 +54,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         iproute2 \
     && rm -rf /var/lib/apt/lists/*
 
+# Apple Home. The HomeKit bridge is the one part of a camera node that runs on
+# a Python library (HAP-python); TailCam starts it only on a node with cameras
+# that the home network can see. For an image with no Python at all:
+#   docker build --build-arg WITH_HOMEKIT=0 ...
+# Before 5.2 HAP-python let anyone on the network pair without the setup code.
+ARG WITH_HOMEKIT=1
+RUN if [ "$WITH_HOMEKIT" = 1 ]; then \
+        apt-get update && apt-get install -y --no-install-recommends python3 python3-pip \
+        && pip3 install --no-cache-dir --break-system-packages 'HAP-python[QRCode]>=5.2,<6' \
+        && python3 -c 'import pyhap.const as c, pyqrcode; assert (c.MAJOR_VERSION, c.MINOR_VERSION) >= (5, 2)' \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # Tailscale (the CLI and tailscaled). TailCam runs `tailscale serve`.
 RUN curl -fsSL https://tailscale.com/install.sh | sh
 
@@ -62,6 +78,8 @@ RUN chmod +x /usr/local/bin/tailcam-entrypoint && tailcam --version
 VOLUME ["/data", "/config", "/var/lib/tailscale"]
 
 # Local HTTP port. Tailnet access goes over tailscaled, not a published port.
+# Apple Home (TCP 51826), Home Assistant video (TCP 8089) and being found (mDNS)
+# only work with `--network host`: publishing ports can't carry the announcements.
 EXPOSE 8088
 
 ENTRYPOINT ["/usr/local/bin/tailcam-entrypoint"]

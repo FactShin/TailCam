@@ -28,3 +28,4 @@ conformance/test_cli.py
 conformance/test_mcp.py
 conformance/test_homeassistant.py
 conformance/test_home_cli.py
+conformance/test_homekit.py

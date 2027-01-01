@@ -42,6 +42,13 @@ a bug.
 | Windows: the programs checked for a blocking rule | `python.exe`, `pythonw.exe` | `tailcam.exe`, `tailcamw.exe`, and the Python behind the add-on when there is one | Those are the programs that listen |
 | What the macOS and Windows notes call the program | Python | TailCam, or Python where HomeKit is meant | That is the name the system's prompt shows |
 | Two of `--check`, `--remove`, `--summary` at once | Refused in a frame drawn by the `rich` library | Plain, like every other usage error in 2.0 | |
+| Where the HomeKit bridge runs | Inside the server; HAP-python is one of TailCam's own requirements | The server decides everything (which cameras, their numbers, the setup code, the name, the port, what `ffmpeg` is told). A small Python process in the add-on runs HAP-python and nothing else | HomeKit's camera protocol has no finished Rust implementation |
+| Getting the library | Comes with TailCam | The installers and `tailcam update` run `tailcam addon install homekit --if-wanted`: where this node shows cameras in Apple Home and cannot yet, it fetches the library into the add-on's own environment, and says nothing otherwise. The Docker image carries it | 2.0 itself has no Python to carry it in |
+| When the library is not there | Cannot happen | HomeKit stays off and says why in one sentence, in the dashboard, `tailcam homekit` and `doctor`: not installed (with the command to run), no Python 3.9 or newer on this computer, or an image built without it. It starts by itself once the library is there | |
+| HAP-python older than 5.2 | Ruled out by TailCam's own requirement | Refused when the bridge would start, by the server and again by the add-on, with the command that replaces it | Before 5.2 anyone on the network could pair without the setup code, and a 1.10 environment that 2.0 borrows may hold one |
+| Motion and online state in Apple Home | The bridge reads them every second | The server sends a change when it happens, and everything every 10 seconds | Two processes |
+| `tailcam addon install homekit` while TailCam runs | | Asks the running service to start the bridge, so no restart is needed | |
+| Settings version 4: HomeKit on unless switched off | In force | Written and tested; in force when 1.11 is the release on `main` | 2.0 is held to the release on `main`, which writes version 3 |
 
 ## Not carried over
 

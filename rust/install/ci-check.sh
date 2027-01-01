@@ -32,6 +32,13 @@ install() {  # install RELEASE_FOLDER [installer options]
         --no-uvc-quirk --non-interactive --no-color "$@"
 }
 settings() { find "$work/home" -name config.toml -print | head -n1; }
+# The installed program, looking at the scratch home as the installer does.
+tailcam() {
+    env -u TAILCAM_CONFIG_DIR -u TAILCAM_DATA_DIR -u XDG_CONFIG_HOME -u XDG_DATA_HOME \
+        HOME="$work/home" "$installed" "$@"
+}
+# One section of the settings file.
+section() { awk -v s="[$1]" '$0 == s { on = 1; next } /^\[/ { on = 0 } on' "$config"; }
 fail() { echo "FAILED: $*" >&2; exit 1; }
 step() { printf '\n--- %s\n' "$*"; }
 
@@ -67,6 +74,25 @@ if [ "$os" = linux ]; then
     [ -f "$work/home/.local/share/applications/tailcam.desktop" ] || fail "--desktop created no launcher"
 else
     [ -d "$work/home/Applications/TailCam.app" ] || fail "no TailCam.app was created"
+fi
+
+step "Apple Home that is on where there is no Python says so, and the install goes on"
+tailcam homekit on > /dev/null
+section homekit | grep -q '^enabled = true$' || fail "homekit on did not switch it on"
+TAILCAM_PYTHON="$work/no-python-here" install "$work/release" > "$work/home.txt" 2>&1 \
+    || fail "an install without Python for Apple Home failed: $(cat "$work/home.txt")"
+grep -q "Apple Home needs Python 3.9 or newer" "$work/home.txt" \
+    || fail "nothing said why Apple Home is not set up: $(cat "$work/home.txt")"
+grep -q "Apple Home and Home Assistant" "$work/home.txt" || fail "the firewall was not looked at"
+section homekit | grep -q '^enabled = true$' || fail "the install switched Apple Home off"
+
+step "Apple Home and Home Assistant can be left out"
+install "$work/release" --no-homekit --no-homeassistant > "$work/home.txt" 2>&1 \
+    || fail "an install without them failed: $(cat "$work/home.txt")"
+section homekit | grep -q '^enabled = false$' || fail "--no-homekit left Apple Home on"
+section homeassistant | grep -q '^discover = false$' || fail "--no-homeassistant left the search on"
+if grep -q "Apple Home\|Home Assistant" "$work/home.txt"; then
+    fail "an install without them still mentions them: $(cat "$work/home.txt")"
 fi
 
 step "a damaged download is refused and changes nothing"

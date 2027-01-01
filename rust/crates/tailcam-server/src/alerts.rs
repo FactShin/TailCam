@@ -4,7 +4,7 @@
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::{Mutex, RwLock};
-use tailcam_addon::{HomeKit, PluginHost};
+use tailcam_addon::PluginHost;
 use tailcam_capture::{CameraManager, CameraStatus};
 use tailcam_core::config::AppConfig;
 use tailcam_notify::{
@@ -25,19 +25,23 @@ pub struct Alerts {
     event_log: RwLock<Option<EventLogger>>,
     /// Python plugins with hooks for motion events, while any are loaded.
     plugin_hooks: RwLock<Option<Arc<PluginHost>>>,
-    /// The HomeKit bridge's handle, once anything has needed it. See
-    /// `crate::homekit`.
-    pub homekit: OnceLock<Arc<HomeKit>>,
+    /// The HomeKit bridge and what keeps it running, once anything has
+    /// needed it. See `crate::homekit`.
+    pub homekit: OnceLock<Arc<crate::homekit::Keeper>>,
     /// The link to Home Assistant, once the node has started. See
     /// `crate::homeassistant`.
     pub homeassistant: OnceLock<tailcam_homeassistant::HomeAssistantLink>,
 }
 
 /// Every camera on this node as the integrations see it, in discovery order.
+/// The test picture that stands in while no camera is connected is not a
+/// camera, so it stays out of people's homes (as in 1.11).
 pub fn camera_summaries(manager: &CameraManager) -> Vec<CameraSummary> {
+    let made_up = !tailcam_capture::enumerate::use_synthetic();
     manager
         .list()
         .into_iter()
+        .filter(|camera| !(made_up && camera.descriptor.backend == "synthetic"))
         .map(|camera| CameraSummary {
             id: camera.descriptor.id,
             name: camera.name,

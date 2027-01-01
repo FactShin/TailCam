@@ -27,6 +27,10 @@ pub enum AddonCommand {
     Install {
         #[arg(required = true)]
         parts: Vec<String>,
+        /// Only what this node is set to use and cannot run yet, and say
+        /// nothing when that is nothing. For installers and updates.
+        #[arg(long = "if-wanted")]
+        if_wanted: bool,
     },
     /// Delete the add-on's private Python environment.
     Remove,
@@ -83,7 +87,9 @@ const PARTS: [Part; 6] = [
     Part {
         name: "homekit",
         purpose: "the Apple HomeKit bridge",
-        packages: &["HAP-python[QRCode]>=4.9,<6"],
+        // Before 5.2 HAP-python let anyone on the network pair without the
+        // setup code; the bridge refuses to run on an older one.
+        packages: &["HAP-python[QRCode]>=5.2,<6"],
         proves: &["pyhap"],
     },
 ];
@@ -228,13 +234,60 @@ fn install(
     args.extend(wanted.iter().copied());
     run(&own, &args, "Installing the packages")?;
     let names: Vec<&str> = parts.iter().map(|part| part.name).collect();
-    say!(
-        out,
-        "{} {}. Restart TailCam (or press Reload on the Plugins page) to use it.",
-        style.paint(Paint::Green, "Installed"),
-        names.join(", ")
-    );
+    // The bridge is watched over: it starts once its library is there.
+    let then = if names == ["homekit"] {
+        "Apple Home starts by itself while TailCam runs."
+    } else {
+        "Restart TailCam (or press Reload on the Plugins page) to use it."
+    };
+    say!(out, "{} {}. {then}", style.paint(Paint::Green, "Installed"), names.join(", "));
     Ok(())
+}
+
+/// Which of `names` this node is set to use and cannot run yet. Only
+/// HomeKit is ever wanted without being asked for: it is on by default on
+/// every node with cameras, and needs a Python library to run.
+fn wanted(paths: &Paths, names: &[String], out: &mut impl Write) -> Result<Vec<String>, String> {
+    let parts = chosen(names)?;
+    if !parts.iter().any(|part| part.name == "homekit") {
+        return Ok(Vec::new());
+    }
+    let config = tailcam_core::config::AppConfig::load(paths.config_file())
+        .map_err(|error| error.to_string())?;
+    let shown_in_apple_home = crate::netsetup::needed_ports(&config, paths)
+        .iter()
+        .any(|port| port.purpose == crate::netsetup::APPLE_HOME);
+    // Inside a container nothing is installed: the image has it or not.
+    if !shown_in_apple_home || crate::netsetup::in_container() {
+        return Ok(Vec::new());
+    }
+    match python::find_with(paths.data_dir(), true, &["pyhap"]) {
+        Ok(python) => match tailcam_addon::homekit::library(&python.path) {
+            tailcam_addon::homekit::Readiness::Ready => Ok(Vec::new()),
+            _ => Ok(vec!["homekit".to_string()]),
+        },
+        Err(_) => {
+            say!(
+                out,
+                "Apple Home needs Python 3.9 or newer, and this computer has none. Install \
+                 Python, then run: tailcam addon install homekit"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// A running TailCam starts its bridge now instead of when it next looks.
+fn start_homekit(out: &mut impl Write) {
+    use crate::home_cmd::{ask, Asked};
+    let body = serde_json::json!({});
+    if let Asked::Answer(200, status) =
+        ask("/api/integrations/homekit", Some(&body), std::time::Duration::from_secs(90))
+    {
+        if status.get("running").and_then(serde_json::Value::as_bool) == Some(true) {
+            say!(out, "Apple Home is running. Its setup code: tailcam homekit");
+        }
+    }
 }
 
 fn remove(paths: &Paths, out: &mut impl Write) -> Result<(), String> {
@@ -255,10 +308,17 @@ pub fn command(command: AddonCommand) -> Result<u8, String> {
     let mut out = std::io::stdout();
     match command {
         AddonCommand::Status => say!(out, "{}", status(&paths, style)),
-        AddonCommand::Install { parts } => {
+        AddonCommand::Install { parts, if_wanted } => {
+            let parts = if if_wanted { wanted(&paths, &parts, &mut out)? } else { parts };
+            if parts.is_empty() {
+                return Ok(0);
+            }
             if let Err(reason) = install(&paths, &parts, &mut out, style) {
                 say!(out, "{} {reason}", style.paint(Paint::Red, "error:"));
                 return Ok(1);
+            }
+            if chosen(&parts)?.iter().any(|part| part.name == "homekit") {
+                start_homekit(&mut out);
             }
         }
         AddonCommand::Remove => remove(&paths, &mut out)?,
@@ -269,6 +329,13 @@ pub fn command(command: AddonCommand) -> Result<u8, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_image_and_ci_install_the_same_homekit_library_as_the_command() {
+        let wanted = part("homekit").unwrap().packages[0];
+        assert!(include_str!("../../../Dockerfile").contains(wanted));
+        assert!(include_str!("../../../../.github/workflows/rust.yml").contains(wanted));
+    }
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| name.to_string()).collect()

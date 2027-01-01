@@ -190,11 +190,18 @@ fn install(release: &Release, exe: &Path, fetch: Download) -> Result<(), String>
 /// and say how to add TailCam to them. The update has worked by now, so
 /// nothing here may fail it.
 fn home_setup(exe: &Path) {
-    for step in [&[][..], &["--summary"][..]] {
+    // What Apple Home needs first (a Python library, once), so that the
+    // summary can say it is running.
+    let steps: [(&[&str], u64); 3] = [
+        (&["addon", "install", "homekit", "--if-wanted"], 900),
+        (&["network-setup"], 300),
+        (&["network-setup", "--summary"], 300),
+    ];
+    for (step, seconds) in steps {
         let mut command = std::process::Command::new(exe);
-        command.arg("network-setup").args(step);
+        command.args(step);
         let Ok(mut child) = command.spawn() else { return };
-        let deadline = std::time::Instant::now() + Duration::from_secs(300);
+        let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
         loop {
             match child.try_wait() {
                 Ok(Some(_)) => break,

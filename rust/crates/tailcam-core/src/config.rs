@@ -22,7 +22,30 @@ use crate::node::{self, NodeConfigError, ROLE_NAMES};
 /// Bumped when older files need a one-time value migration on load.
 /// Version 2: `motion.auto_record` flipped to default-on.
 /// Version 3: low-power hosts (Raspberry Pi, under 2 GB) get lighter defaults.
+/// Version 4 (1.11): `homekit.enabled` flipped to default-on.
+///
+/// This build is held to the release on `main`, which writes 3. Version 4 is
+/// written and tested below ([`homekit_on_by_default`]) and takes effect the
+/// moment this says 4: nothing else needs to change.
 pub const CONFIG_VERSION: i64 = 3;
+
+/// What version 4 means for the `[homekit]` section of a file, as it was
+/// read from disk by a build that has HomeKit on unless told otherwise.
+///
+/// HomeKit became part of TailCam and on by default. Older versions wrote
+/// `enabled = false` and an empty pin for everyone who never touched it. A
+/// saved pin means it was on once and then turned off, and a hand-written
+/// file has no pin line at all; both are choices, so they stay off.
+pub fn homekit_on_by_default(raw: &toml::Table, version: i64, enabled: bool) -> bool {
+    let Some(saved) = raw.get("homekit").and_then(toml::Value::as_table) else {
+        return true; // no section at all: the default, which is on
+    };
+    if !saved.contains_key("enabled") {
+        return true; // nothing was said either way
+    }
+    let never_touched = saved.get("pin").and_then(toml::Value::as_str) == Some("");
+    enabled || (version < 4 && never_touched)
+}
 
 /// Serializes saves so concurrent settings requests cannot interleave writes.
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
@@ -480,10 +503,21 @@ pub struct HomeKitConfig {
     pub ffmpeg: String,
 }
 
+impl HomeKitConfig {
+    /// `TAILCAM_HOMEKIT=0`: never start a bridge on this computer, whatever
+    /// the settings say.
+    pub fn kept_off_here() -> bool {
+        std::env::var("TAILCAM_HOMEKIT").is_ok_and(|value| {
+            matches!(value.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off")
+        })
+    }
+}
+
 impl Default for HomeKitConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            // On from settings version 4 (1.11).
+            enabled: CONFIG_VERSION >= 4,
             bridge_name: "TailCam".to_string(),
             pin: String::new(),
             port: 51826,
@@ -811,6 +845,9 @@ impl AppConfig {
                 tracing::info!("Low-power host: applied lighter defaults ({})", changed.join(", "));
             }
         }
+        if CONFIG_VERSION >= 4 {
+            config.homekit.enabled = homekit_on_by_default(raw, version, config.homekit.enabled);
+        }
         Ok(config)
     }
 
@@ -947,6 +984,32 @@ mod tests {
         assert!(AppConfig::from_table(&raw, Path::new("")).unwrap().motion.auto_record);
         let raw: toml::Table = "config_version = 3\n[motion]\nauto_record = false".parse().unwrap();
         assert!(!AppConfig::from_table(&raw, Path::new("")).unwrap().motion.auto_record);
+    }
+
+    #[test]
+    fn updating_to_version_4_turns_homekit_on_once() {
+        // The cases 1.11 tests, with what the file says `enabled` is.
+        for (saved, was, expected) in [
+            ("", false, true),                                       // no [homekit] at all
+            ("[homekit]\nenabled = false\npin = \"\"", false, true), // 1.10, never touched
+            ("[homekit]\nenabled = false\npin = \"123-45-670\"", false, false), // off after use
+            ("[homekit]\nenabled = true\npin = \"123-45-670\"", true, true),
+            ("[homekit]\nenabled = false", false, false), // written by hand
+            ("[homekit]\nport = 51900", false, true),     // a section that does not say
+        ] {
+            let raw: toml::Table = format!("config_version = 3\n{saved}").parse().unwrap();
+            assert_eq!(homekit_on_by_default(&raw, 3, was), expected, "{saved:?}");
+        }
+        // Once: a file this version wrote is taken at its word.
+        let raw: toml::Table =
+            "config_version = 4\n[homekit]\nenabled = false\npin = \"\"".parse().unwrap();
+        assert!(!homekit_on_by_default(&raw, 4, false));
+        // Until this build writes version 4, nothing is switched on by itself.
+        let raw: toml::Table =
+            "config_version = 3\n[homekit]\nenabled = false\npin = \"\"".parse().unwrap();
+        let loaded = AppConfig::from_table(&raw, Path::new("")).unwrap();
+        assert_eq!(loaded.homekit.enabled, CONFIG_VERSION >= 4);
+        assert_eq!(HomeKitConfig::default().enabled, CONFIG_VERSION >= 4);
     }
 
     #[test]

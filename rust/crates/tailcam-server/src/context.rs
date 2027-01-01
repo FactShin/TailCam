@@ -331,7 +331,7 @@ impl AppContext {
         shared
     }
 
-    fn arc(&self) -> Option<Arc<Self>> {
+    pub(crate) fn arc(&self) -> Option<Arc<Self>> {
         self.me.get().and_then(Weak::upgrade)
     }
 
@@ -452,7 +452,7 @@ impl AppContext {
         }
         crate::routes::plugins::apply(self);
         self.alerts.apply_homeassistant_config();
-        crate::homekit::apply(self);
+        crate::homekit::start(self);
         let (auto_serve, port, serve_port) = {
             let config = self.config.read();
             (config.tailscale.auto_serve, config.server.port, config.tailscale.serve_port)

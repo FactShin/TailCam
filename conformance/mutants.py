@@ -262,6 +262,38 @@ def _unwatched_motion_reads_clear() -> None:
     SensorSender._set = set_state  # type: ignore[method-assign]
 
 
+def _homekit_takes_any_port() -> None:
+    """The first start keeps the port it was given, whoever has it."""
+    from tailcam.integrations import homekit
+
+    homekit._port_taken = lambda address, port: False  # type: ignore[attr-defined]
+
+
+def _homekit_ignores_the_off_switch() -> None:
+    """``TAILCAM_HOMEKIT=0`` no longer keeps a bridge from starting."""
+    from tailcam.integrations import homekit
+
+    homekit.switched_off_here = lambda: False  # type: ignore[attr-defined]
+
+
+def _homekit_numbers_not_kept() -> None:
+    """Which number belongs to which camera is never written down."""
+    from tailcam.integrations import homekit
+
+    homekit.CameraNumbers._save = lambda self: None  # type: ignore[method-assign]
+
+
+def _homekit_pairing_only_known_while_running() -> None:
+    """Whether a home has added the bridge is only known while it runs."""
+    from tailcam.integrations import homekit
+
+    def paired(self: Any) -> bool:
+        driver = self._driver
+        return bool(driver.state.paired) if driver is not None else False
+
+    homekit.HomeKitBridge.paired = property(paired)  # type: ignore[assignment,method-assign]
+
+
 MUTANTS: dict[str, Mutant] = {
     "identity": Mutant("no change; proves the wrapper itself is harmless", caught_by=[]),
     "camera-missing-field": Mutant(
@@ -349,6 +381,30 @@ MUTANTS: dict[str, Mutant] = {
         'a motion sensor nobody feeds says "clear" when it should say "unknown"',
         ["test_homeassistant.py"],
         patch=_unwatched_motion_reads_clear,
+        since=(1, 11),
+    ),
+    "homekit-takes-any-port": Mutant(
+        "the first start of HomeKit takes its port even when another program has it",
+        ["test_homekit.py"],
+        patch=_homekit_takes_any_port,
+        since=(1, 11),
+    ),
+    "homekit-ignores-off-switch": Mutant(
+        "TAILCAM_HOMEKIT=0 does not keep the HomeKit bridge off",
+        ["test_homekit.py"],
+        patch=_homekit_ignores_the_off_switch,
+        since=(1, 11),
+    ),
+    "homekit-numbers-not-kept": Mutant(
+        "the numbers a paired home knows cameras by are not written down",
+        ["test_homekit.py"],
+        patch=_homekit_numbers_not_kept,
+        since=(1, 11),
+    ),
+    "homekit-pairing-forgotten-when-off": Mutant(
+        "a HomeKit bridge that is switched off says no home has added it",
+        ["test_homekit.py"],
+        patch=_homekit_pairing_only_known_while_running,
         since=(1, 11),
     ),
     "range-ignored": Mutant(

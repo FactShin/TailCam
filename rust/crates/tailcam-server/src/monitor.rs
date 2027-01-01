@@ -123,7 +123,6 @@ fn pass(ctx: &AppContext, seen: &mut Seen) {
         }
     }
     reap_stale_remote_sessions(ctx);
-    crate::homekit::keep_running(ctx);
     ctx.capture.retry_pending_stops(ctx);
     rediscover_if_offline(ctx, seen);
 }

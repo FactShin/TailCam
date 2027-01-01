@@ -72,9 +72,7 @@ pub struct Status {
 
 /// `TAILCAM_HOMEKIT=0`: never start a bridge, whatever the settings say.
 pub fn homekit_switched_off_here() -> bool {
-    std::env::var("TAILCAM_HOMEKIT").is_ok_and(|value| {
-        matches!(value.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off")
-    })
+    tailcam_core::config::HomeKitConfig::kept_off_here()
 }
 
 pub fn needed_ports(config: &AppConfig, paths: &Paths) -> Vec<Port> {
@@ -91,7 +89,7 @@ fn needed(config: &AppConfig, homekit_off_here: bool, home_assistant_known: bool
     }
     let mut ports = Vec::new();
     if config.homekit.enabled && !homekit_off_here {
-        ports.push(Port::new("tcp", config.homekit.port, "Apple Home"));
+        ports.push(Port::new("tcp", config.homekit.port, APPLE_HOME));
     }
     if config.homeassistant.discover || home_assistant_known {
         ports.push(Port::new("tcp", config.homeassistant.feed_port, "Home Assistant video"));
@@ -102,8 +100,11 @@ fn needed(config: &AppConfig, homekit_off_here: bool, home_assistant_known: bool
     ports
 }
 
+/// What the port for HomeKit is for, in the words shown to the owner.
+pub const APPLE_HOME: &str = "Apple Home";
+
 pub fn in_container() -> bool {
-    Path::new("/.dockerenv").exists() || Path::new("/run/.containerenv").exists()
+    tailcam_homeassistant::net::in_container()
 }
 
 /// An installer that must not ask anything is running this.

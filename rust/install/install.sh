@@ -30,6 +30,8 @@ DO_TAILSCALE_INSTALL=1
 DO_UVC_QUIRK=1
 DO_PACKAGES=1
 DO_DESKTOP=0
+DO_HOMEKIT=1
+DO_HOMEASSISTANT=1
 OLD_REF="${TAILCAM_REF:-}"
 TS_LOGIN_TIMEOUT="${TAILCAM_TAILSCALE_LOGIN_TIMEOUT:-600}"
 # $USER is not exported in some provisioning shells.
@@ -52,6 +54,8 @@ Automation: --non-interactive  --no-color
             --no-tailscale          skip everything Tailscale-related
             --no-tailscale-install  do not install Tailscale when it is missing
             --no-uvc-quirk          Raspberry Pi: do not set the uvcvideo USB-bandwidth fix
+Home:       --no-homekit            do not show the cameras in Apple Home
+            --no-homeassistant      do not look for Home Assistant
 Desktop:    --desktop               Linux: also add TailCam to the applications menu
                                     (macOS always gets TailCam.app)
 EOF
@@ -71,6 +75,8 @@ while [ $# -gt 0 ]; do
         --no-tailscale-install) DO_TAILSCALE_INSTALL=0 ;;
         --no-uvc-quirk) DO_UVC_QUIRK=0 ;;
         --desktop) DO_DESKTOP=1 ;;
+        --no-homekit) DO_HOMEKIT=0 ;;
+        --no-homeassistant) DO_HOMEASSISTANT=0 ;;
         # From the 1.x installer, whose command lines are still written down
         # in people's notes: it chose a branch to install from source.
         --ref) OLD_REF="$2"; shift ;;
@@ -343,6 +349,8 @@ configure_node() {
     [ -n "$PRESET" ] && set -- "$@" --preset "$PRESET"
     [ -n "$NODE_NAME" ] && set -- "$@" --node-name "$NODE_NAME"
     [ -n "$PORT" ] && set -- "$@" --port "$PORT"
+    [ "$DO_HOMEKIT" -eq 1 ] || set -- "$@" --no-homekit
+    [ "$DO_HOMEASSISTANT" -eq 1 ] || set -- "$@" --no-homeassistant
     # Questions only on a real terminal; a piped or unattended run keeps the
     # node's existing roles (all-in-one for a new node).
     if [ -z "$PRESET" ] && [ "$NONINTERACTIVE" = 0 ] && [ -t 0 ]; then
@@ -378,6 +386,37 @@ setup_service() {
             warn "Could not enable lingering; run: sudo loginctl enable-linger $USER_NAME (so it starts at boot)."
         fi
     fi
+}
+
+# --- Apple Home and Home Assistant on the home network ---------------------------
+# Both are part of TailCam and on unless switched off. Nothing here may fail
+# the install: TailCam works without either.
+
+# The HomeKit bridge is the one part of a camera node that runs on a Python
+# library. Where this node shows cameras in Apple Home and cannot yet, fetch
+# it once; the command says nothing when there is nothing to do.
+prepare_homekit() {
+    [ "$DO_HOMEKIT" -eq 1 ] || return 0
+    "$TAILCAM" addon install homekit --if-wanted \
+        || warn "Apple Home is not set up yet. When you want it, run: tailcam addon install homekit"
+}
+
+# They connect to this computer, so a firewall that is on needs opening for
+# them, for the local network only.
+open_home_network() {
+    [ "$DO_HOMEKIT" -eq 1 ] || [ "$DO_HOMEASSISTANT" -eq 1 ] || return 0
+    log "Apple Home and Home Assistant"
+    set --
+    [ "$NONINTERACTIVE" = 0 ] || set -- --non-interactive
+    "$TAILCAM" network-setup "$@" || true
+}
+
+show_home_summary() {
+    [ "$DO_SERVICE" -eq 1 ] || return 0
+    [ "$DO_HOMEKIT" -eq 1 ] || [ "$DO_HOMEASSISTANT" -eq 1 ] || return 0
+    echo
+    log "Apple Home and Home Assistant (looking around your network...)"
+    "$TAILCAM" network-setup --summary || true
 }
 
 # --- Tailscale ------------------------------------------------------------------
@@ -475,6 +514,8 @@ install_binary
 configure_node || roll_back "Setup failed."
 ensure_packages
 tune_raspberry_pi
+prepare_homekit
+open_home_network
 setup_service
 ensure_tailscale
 setup_launcher
@@ -485,4 +526,5 @@ log "TailCam ${VERSION} installed."
 echo
 if [ "$DO_SERVICE" -eq 1 ]; then
     log "Open the dashboard at one of the addresses above."
+    show_home_summary
 fi

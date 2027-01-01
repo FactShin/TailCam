@@ -20,8 +20,9 @@ pub fn resolve_local_host(tailscale: &TailscaleClient) -> String {
     hostname()
 }
 
+/// What this machine calls itself.
 #[cfg(unix)]
-fn hostname() -> String {
+pub fn hostname() -> String {
     std::fs::read_to_string("/proc/sys/kernel/hostname")
         .map(|name| name.trim().to_string())
         .ok()
@@ -34,8 +35,9 @@ fn hostname() -> String {
         .unwrap_or_else(|| "localhost".to_string())
 }
 
+/// What this machine calls itself.
 #[cfg(not(unix))]
-fn hostname() -> String {
+pub fn hostname() -> String {
     std::env::var("COMPUTERNAME")
         .ok()
         .filter(|v| !v.is_empty())

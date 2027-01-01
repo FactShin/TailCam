@@ -149,7 +149,7 @@ pub fn network_setup(args: &NetworkSetupArgs) -> ExitCode {
 
 // -- asking the running service -------------------------------------------------------------
 
-enum Asked {
+pub(crate) enum Asked {
     /// The reply, whatever its status.
     Answer(u16, Value),
     /// Nothing is listening on the port.
@@ -160,7 +160,7 @@ enum Asked {
 
 /// One request to the service on this computer: a `GET`, or a `POST` with a
 /// JSON body.
-fn ask(path: &str, body: Option<&Value>, timeout: Duration) -> Asked {
+pub(crate) fn ask(path: &str, body: Option<&Value>, timeout: Duration) -> Asked {
     let port = match config() {
         Ok(config) => config.server.port,
         Err(_) => return Asked::NoAnswer,

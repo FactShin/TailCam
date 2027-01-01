@@ -146,7 +146,11 @@ pub fn update_homekit(ctx: &AppContext, req: &Req) -> HandlerResult {
         config.save().map_err(ApiError::internal)?;
     }
     // Restart to the new settings, or stop.
-    homekit::apply(ctx);
+    if ctx.config.read().homekit.enabled && ctx.has_role("capture") {
+        homekit::restart(ctx);
+    } else {
+        homekit::stop(ctx);
+    }
     Ok(reply(&homekit_status(ctx)))
 }
 
