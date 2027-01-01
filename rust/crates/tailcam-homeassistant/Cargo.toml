@@ -1,0 +1,35 @@
+[package]
+name = "tailcam-homeassistant"
+description = "TailCam's link to Home Assistant: find it, get approved once, keep its cameras and sensors up to date"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+# This computer's network interfaces: which address the home network sees.
+if-addrs = "0.15"
+# Home Assistant announces itself over mDNS. No async runtime of its own.
+mdns-sd = { version = "0.23", default-features = false }
+parking_lot.workspace = true
+percent-encoding.workspace = true
+rand.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+# The websocket's TLS is set up by hand on a socket of our own, with the same
+# stack and trust as everything else here: rustls with ring, the machine's own
+# store plus the bundled roots.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+# Home Assistant's websocket, for the few things its web API does not do.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+url = "2"
+webpki-roots = "1"

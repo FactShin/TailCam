@@ -2,6 +2,8 @@ import { useNavigate } from "react-router-dom";
 
 import { eventThumbUrl } from "../api/client";
 import { useCameras, useEvents } from "../api/hooks";
+import { insightKey, useEventInsights } from "../api/v2";
+import { InsightChips } from "./EventInsight";
 import { fmtAgo } from "../lib/format";
 import { cameraPath } from "../lib/nav";
 
@@ -11,6 +13,7 @@ export function ActivityFeed() {
   const navigate = useNavigate();
   const cameras = useCameras().data ?? [];
   const events = useEvents({ limit: 14 }).data ?? [];
+  const insights = useEventInsights(events).data;
   // Camera ids repeat across nodes (/dev/video0 on every Pi): match host too.
   const camName = (row: { camera_id: string; host: string; source_host?: string }) =>
     cameras.find((c) => c.id === row.camera_id && c.host === (row.source_host || row.host))?.name
@@ -31,6 +34,7 @@ export function ActivityFeed() {
         )}
         {events.map((e) => {
           const ongoing = e.end_ts == null;
+          const insight = insights?.get(insightKey(e.proxy_prefix, e.id));
           return (
             <button
               key={`${e.host}/${e.id}`}
@@ -48,10 +52,11 @@ export function ActivityFeed() {
                 <span className="actrow-l1">
                   {camName(e)}
                   {e.label && <span className={`event-label label-${e.label}`}>{e.label}</span>}
+                  <InsightChips insight={insight} compact />
                   {ongoing && <span className="evlive"><span className="rec-dot" />LIVE</span>}
                 </span>
                 <span className="actrow-l2">
-                  {fmtAgo(e.start_ts)} · peak {Math.round(e.peak_score * 100)}%
+                  {fmtAgo(e.start_ts)} · {insight?.activity || `peak ${Math.round(e.peak_score * 100)}%`}
                 </span>
               </span>
             </button>

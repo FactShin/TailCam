@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { useCameras } from "../api/hooks";
-import { IconAi, IconBook, IconBrain, IconCamera, IconChip, IconFilm, IconGrid, IconHdd, IconMotion, IconSearch, IconServer, IconSettings, IconTimelapse, IconWall } from "../icons";
+import { useCameras, useNativeServer } from "../api/hooks";
+import { IconAi, IconBook, IconBrain, IconCamera, IconChip, IconFilm, IconGrid, IconHdd, IconMotion, IconPerson, IconSearch, IconServer, IconSettings, IconTimelapse, IconWall } from "../icons";
 import { cameraPath } from "../lib/nav";
 
 interface PalItem {
@@ -25,6 +25,7 @@ export function CommandPalette({
 }) {
   const navigate = useNavigate();
   const cameras = useCameras().data ?? [];
+  const native = useNativeServer();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,6 +36,9 @@ export function CommandPalette({
       { kind: "screen", id: "/gallery", label: "Gallery", icon: IconFilm, meta: "screen", to: "/gallery" },
       { kind: "screen", id: "/events", label: "Events", icon: IconMotion, meta: "screen", to: "/events" },
       { kind: "screen", id: "/ai", label: "AI Studio", icon: IconAi, meta: "screen", to: "/ai" },
+      ...(native
+        ? [{ kind: "screen" as const, id: "/people", label: "People", icon: IconPerson, meta: "faces, who is this, recognition", to: "/people" }]
+        : []),
       { kind: "screen", id: "/timelapse", label: "Timelapse", icon: IconTimelapse, meta: "screen", to: "/timelapse" },
       { kind: "screen", id: "/storage", label: "Storage", icon: IconHdd, meta: "policy, content, transfers, migration", to: "/storage" },
       { kind: "screen", id: "/training", label: "Training", icon: IconBrain, meta: "AI Studio tab", to: "/ai?tab=training" },
@@ -57,7 +61,7 @@ export function CommandPalette({
     if (!q.trim()) return all;
     const needle = q.toLowerCase();
     return all.filter((i) => i.label.toLowerCase().includes(needle) || i.meta.toLowerCase().includes(needle));
-  }, [q, cameras]);
+  }, [q, cameras, native]);
 
   useEffect(() => {
     if (open) {

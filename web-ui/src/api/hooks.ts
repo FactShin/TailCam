@@ -290,6 +290,16 @@ export function useSystem() {
   return useQuery({ queryKey: ["system"], queryFn: api.getSystem, refetchInterval: 15000 });
 }
 
+/**
+ * Whether the server is TailCam 2 or later: the native program, where there
+ * is no pip and optional features come from `tailcam addon install`. False
+ * until the server has said which it is.
+ */
+export function useNativeServer(): boolean {
+  const version = useSystem().data?.version;
+  return typeof version === "string" && Number.parseInt(version, 10) >= 2;
+}
+
 export function useNodeConfig() {
   return useQuery({
     queryKey: ["node-config"], queryFn: api.getNodeConfig,

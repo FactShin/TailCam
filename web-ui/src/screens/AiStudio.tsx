@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { useAi, useAiTest, useCameras, useDetectionInfo, useHosts, useOllamaModels, useUpdateAi, useUpdateDetection } from "../api/hooks";
+import { useAiSetup } from "../api/v2";
+import { AiSetup } from "../components/AiSetup";
 import { useToast } from "../components/toast";
 import { Button, ControlSlider, Segmented, Spinner, Toggle } from "../components/ui";
 import { IconBrain, IconCheck, IconChip, IconMotion, IconSparkle } from "../icons";
@@ -89,14 +91,18 @@ function OverviewTab({ onGoto }: { onGoto: (t: Tab) => void }) {
   const installed = models?.installed ?? [];
   const enabled = !!ai?.enabled;
 
+  // On a 2.0 node one view says what runs, what does not, and what to do
+  // next; it replaces the older status card, test panel and checklist.
+  const setup = useAiSetup().data;
+
   return (
     <>
-      <PipelineCard onGoto={onGoto} />
+      {setup ? <AiSetup /> : <PipelineCard onGoto={onGoto} />}
       <ObjectDetectionCard />
-      <TestPanel />
+      {!setup && <TestPanel />}
 
       {/* Setup checklist — only while something is missing */}
-      {pipe?.mode !== "local" && pipe?.mode !== "builtin" && !(enabled && reachable && ai?.model_present) && (
+      {!setup && pipe?.mode !== "local" && pipe?.mode !== "builtin" && !(enabled && reachable && ai?.model_present) && (
         <SetupPanel reachable={reachable} hasModel={installed.length > 0} enabled={enabled} suggested={ai?.model || "moondream"} />
       )}
 

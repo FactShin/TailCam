@@ -25,3 +25,6 @@ web-ui/test-results/
 # browser extensions — assembled packages and Safari converter output
 browser-extensions/safari/.build/
 browser-extensions/safari/TailCamCompanion/
+
+# Rust port build output
+rust/target/

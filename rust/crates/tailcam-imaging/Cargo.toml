@@ -1,0 +1,14 @@
+[package]
+name = "tailcam-imaging"
+description = "TailCam pixel work: JPEG encode and decode, resize, rotate, zoom"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+fast_image_resize = "6"
+jpeg-decoder = { version = "0.3", default-features = false }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+thiserror.workspace = true
+zune-jpeg = "0.4"

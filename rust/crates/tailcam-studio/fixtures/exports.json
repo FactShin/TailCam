@@ -1,0 +1,287 @@
+{
+ "classification": {
+  "task": "classification",
+  "samples": [
+   {
+    "name": "cat0",
+    "label": "cat",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "cat1",
+    "label": "cat",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "cat2",
+    "label": "cat",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "cat3",
+    "label": "cat",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "cat4",
+    "label": "cat",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "cat5",
+    "label": "cat",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "cat6",
+    "label": "cat",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "dog0",
+    "label": "dog",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "dog1",
+    "label": "dog",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "dog2",
+    "label": "dog",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "lonely",
+    "label": "one of a kind",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "unlabelled",
+    "label": null,
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "blank",
+    "label": "",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "gone",
+    "label": "cat",
+    "boxes": [],
+    "exists": false
+   }
+  ],
+  "classes": [
+   "cat",
+   "dog"
+  ],
+  "train": 8,
+  "validation": 2,
+  "tree": {
+   "train/cat/000000.jpg": "cat4",
+   "train/cat/000001.jpg": "cat1",
+   "train/cat/000002.jpg": "cat2",
+   "train/cat/000003.jpg": "cat6",
+   "train/cat/000004.jpg": "cat3",
+   "train/cat/000005.jpg": "cat0",
+   "train/dog/000000.jpg": "dog2",
+   "train/dog/000001.jpg": "dog0",
+   "val/cat/000000.jpg": "cat5",
+   "val/dog/000000.jpg": "dog1"
+  }
+ },
+ "classification_tiny": {
+  "task": "classification",
+  "samples": [
+   {
+    "name": "a0",
+    "label": "a",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "a1",
+    "label": "a",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "b0",
+    "label": "b",
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "b1",
+    "label": "b",
+    "boxes": [],
+    "exists": true
+   }
+  ],
+  "classes": [
+   "a",
+   "b"
+  ],
+  "train": 2,
+  "validation": 2,
+  "tree": {
+   "train/a/000000.jpg": "a0",
+   "train/b/000000.jpg": "b1",
+   "val/a/000000.jpg": "a1",
+   "val/b/000000.jpg": "b0"
+  }
+ },
+ "detection": {
+  "task": "detection",
+  "samples": [
+   {
+    "name": "frame0",
+    "label": null,
+    "boxes": [
+     "person"
+    ],
+    "exists": true
+   },
+   {
+    "name": "frame1",
+    "label": null,
+    "boxes": [
+     "dog",
+     "person"
+    ],
+    "exists": true
+   },
+   {
+    "name": "frame2",
+    "label": null,
+    "boxes": [
+     "café \"x\""
+    ],
+    "exists": true
+   },
+   {
+    "name": "frame3",
+    "label": null,
+    "boxes": [],
+    "exists": true
+   },
+   {
+    "name": "frame4",
+    "label": null,
+    "boxes": [
+     "dog"
+    ],
+    "exists": true
+   },
+   {
+    "name": "frame5",
+    "label": null,
+    "boxes": [
+     "dog"
+    ],
+    "exists": true
+   },
+   {
+    "name": "missing",
+    "label": null,
+    "boxes": [
+     "dog"
+    ],
+    "exists": false
+   }
+  ],
+  "classes": [
+   "café \"x\"",
+   "dog",
+   "person"
+  ],
+  "train": 4,
+  "validation": 1,
+  "tree": {
+   "data.yaml": "path: {OUT}\ntrain: images/train\nval: images/val\nnames:\n  0: \"caf\\u00e9 \\\"x\\\"\"\n  1: \"dog\"\n  2: \"person\"\n",
+   "images/train/000000.jpg": "frame2",
+   "images/train/000001.jpg": "frame0",
+   "images/train/000002.jpg": "frame5",
+   "images/train/000003.jpg": "frame1",
+   "images/val/000000.jpg": "frame4",
+   "labels/train/000000.txt": "0 0.500000 0.333333 0.250000 0.123457\n",
+   "labels/train/000001.txt": "2 0.500000 0.333333 0.250000 0.123457\n",
+   "labels/train/000002.txt": "1 0.500000 0.333333 0.250000 0.123457\n",
+   "labels/train/000003.txt": "1 0.500000 0.333333 0.250000 0.123457\n2 0.500000 0.333333 0.375000 0.123457\n",
+   "labels/val/000000.txt": "1 0.500000 0.333333 0.250000 0.123457\n"
+  }
+ },
+ "detection_single": {
+  "task": "detection",
+  "samples": [
+   {
+    "name": "only",
+    "label": null,
+    "boxes": [
+     "cat"
+    ],
+    "exists": true
+   }
+  ],
+  "classes": [
+   "cat"
+  ],
+  "train": 1,
+  "validation": 0,
+  "tree": {
+   "data.yaml": "path: {OUT}\ntrain: images/train\nval: images/val\nnames:\n  0: \"cat\"\n",
+   "images/train/000000.jpg": "only",
+   "labels/train/000000.txt": "0 0.500000 0.333333 0.250000 0.123457\n"
+  }
+ },
+ "detection_pair": {
+  "task": "detection",
+  "samples": [
+   {
+    "name": "first",
+    "label": null,
+    "boxes": [
+     "cat"
+    ],
+    "exists": true
+   },
+   {
+    "name": "second",
+    "label": null,
+    "boxes": [
+     "dog"
+    ],
+    "exists": true
+   }
+  ],
+  "classes": [
+   "cat",
+   "dog"
+  ],
+  "train": 1,
+  "validation": 1,
+  "tree": {
+   "data.yaml": "path: {OUT}\ntrain: images/train\nval: images/val\nnames:\n  0: \"cat\"\n  1: \"dog\"\n",
+   "images/train/000000.jpg": "first",
+   "images/val/000000.jpg": "second",
+   "labels/train/000000.txt": "0 0.500000 0.333333 0.250000 0.123457\n",
+   "labels/val/000000.txt": "1 0.500000 0.333333 0.250000 0.123457\n"
+  }
+ }
+}

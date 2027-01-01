@@ -1,0 +1,1299 @@
+{
+  "_comment": "JSON Schema (serialization mode) for the models returned by the /api/v1 storage routes. Those routes declare no response_model, so openapi.json says nothing about their bodies.",
+  "constants": {
+    "MAX_CHUNK_BYTES": 4194304,
+    "MAX_INTEGER": 9223372036854775807
+  },
+  "models": {
+    "Admission": {
+      "$defs": {
+        "DestinationRef": {
+          "additionalProperties": false,
+          "properties": {
+            "node_id": {
+              "title": "Node Id",
+              "type": "string"
+            },
+            "location_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Location Id"
+            }
+          },
+          "required": [
+            "node_id"
+          ],
+          "title": "DestinationRef",
+          "type": "object"
+        },
+        "RetentionPolicy": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "Enabled",
+              "type": "boolean"
+            },
+            "max_age_seconds": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Max Age Seconds",
+              "type": "integer"
+            },
+            "min_replicas": {
+              "default": 1,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Min Replicas",
+              "type": "integer"
+            },
+            "protect": {
+              "default": false,
+              "title": "Protect",
+              "type": "boolean"
+            }
+          },
+          "title": "RetentionPolicy",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "default": true,
+          "title": "Allowed",
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "recording",
+            "snapshot",
+            "thumbnail",
+            "timelapse_frame",
+            "timelapse_video",
+            "timelapse_smooth",
+            "analysis_evidence",
+            "training_sample",
+            "annotation",
+            "model_output",
+            "export"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "destination": {
+          "$ref": "#/$defs/DestinationRef"
+        },
+        "requested_destination": {
+          "$ref": "#/$defs/DestinationRef"
+        },
+        "policy_revision": {
+          "title": "Policy Revision",
+          "type": "integer"
+        },
+        "outage_policy": {
+          "enum": [
+            "destination_required",
+            "local_spool",
+            "secondary"
+          ],
+          "title": "Outage Policy",
+          "type": "string"
+        },
+        "max_bytes": {
+          "title": "Max Bytes",
+          "type": "integer"
+        },
+        "spooled": {
+          "default": false,
+          "title": "Spooled",
+          "type": "boolean"
+        },
+        "workspace_allowed": {
+          "default": false,
+          "title": "Workspace Allowed",
+          "type": "boolean"
+        },
+        "workspace_max_bytes": {
+          "default": 0,
+          "title": "Workspace Max Bytes",
+          "type": "integer"
+        },
+        "spool_max_bytes": {
+          "default": 0,
+          "title": "Spool Max Bytes",
+          "type": "integer"
+        },
+        "spool_max_age_seconds": {
+          "default": 86400,
+          "title": "Spool Max Age Seconds",
+          "type": "integer"
+        },
+        "source_cleanup": {
+          "default": "after_primary_commit",
+          "enum": [
+            "after_primary_commit",
+            "retain"
+          ],
+          "title": "Source Cleanup",
+          "type": "string"
+        },
+        "retention": {
+          "$ref": "#/$defs/RetentionPolicy"
+        },
+        "secondary_destination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DestinationRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "destination",
+        "requested_destination",
+        "policy_revision",
+        "outage_policy",
+        "max_bytes"
+      ],
+      "title": "Admission",
+      "type": "object"
+    },
+    "Artifact": {
+      "$defs": {
+        "DestinationRef": {
+          "additionalProperties": false,
+          "properties": {
+            "node_id": {
+              "title": "Node Id",
+              "type": "string"
+            },
+            "location_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Location Id"
+            }
+          },
+          "required": [
+            "node_id"
+          ],
+          "title": "DestinationRef",
+          "type": "object"
+        },
+        "RetentionPolicy": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "Enabled",
+              "type": "boolean"
+            },
+            "max_age_seconds": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Max Age Seconds",
+              "type": "integer"
+            },
+            "min_replicas": {
+              "default": 1,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Min Replicas",
+              "type": "integer"
+            },
+            "protect": {
+              "default": false,
+              "title": "Protect",
+              "type": "boolean"
+            }
+          },
+          "title": "RetentionPolicy",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "owner_node_id": {
+          "title": "Owner Node Id",
+          "type": "string"
+        },
+        "origin_node_id": {
+          "title": "Origin Node Id",
+          "type": "string"
+        },
+        "camera_id": {
+          "default": "",
+          "maxLength": 256,
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "recording",
+            "snapshot",
+            "thumbnail",
+            "timelapse_frame",
+            "timelapse_video",
+            "timelapse_smooth",
+            "analysis_evidence",
+            "training_sample",
+            "annotation",
+            "model_output",
+            "export"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mime_type": {
+          "default": "application/octet-stream",
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$",
+          "title": "Mime Type",
+          "type": "string"
+        },
+        "size_bytes": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "created_at": {
+          "minimum": 0,
+          "title": "Created At",
+          "type": "number"
+        },
+        "updated_at": {
+          "minimum": 0,
+          "title": "Updated At",
+          "type": "number"
+        },
+        "state": {
+          "default": "committed",
+          "enum": [
+            "pending_transfer",
+            "committed",
+            "replicated",
+            "failed",
+            "deleted"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "location_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location Id"
+        },
+        "requested_destination": {
+          "$ref": "#/$defs/DestinationRef"
+        },
+        "policy_revision": {
+          "minimum": 1,
+          "title": "Policy Revision",
+          "type": "integer"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Id"
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "title": "Metadata",
+          "type": "object"
+        },
+        "retention": {
+          "$ref": "#/$defs/RetentionPolicy"
+        },
+        "replicas": {
+          "items": {
+            "$ref": "#/$defs/DestinationRef"
+          },
+          "maxItems": 10,
+          "title": "Replicas",
+          "type": "array"
+        },
+        "owner_online": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owner Online"
+        },
+        "last_seen": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Seen"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "owner_node_id",
+        "origin_node_id",
+        "kind",
+        "size_bytes",
+        "sha256",
+        "created_at",
+        "updated_at",
+        "requested_destination",
+        "policy_revision"
+      ],
+      "title": "Artifact",
+      "type": "object"
+    },
+    "ArtifactRef": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "owner_node_id": {
+          "title": "Owner Node Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "owner_node_id"
+      ],
+      "title": "ArtifactRef",
+      "type": "object"
+    },
+    "DestinationRef": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "title": "Node Id",
+          "type": "string"
+        },
+        "location_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location Id"
+        }
+      },
+      "required": [
+        "node_id"
+      ],
+      "title": "DestinationRef",
+      "type": "object"
+    },
+    "PolicyOverride": {
+      "$defs": {
+        "DestinationRef": {
+          "additionalProperties": false,
+          "properties": {
+            "node_id": {
+              "title": "Node Id",
+              "type": "string"
+            },
+            "location_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Location Id"
+            }
+          },
+          "required": [
+            "node_id"
+          ],
+          "title": "DestinationRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "origin_node_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin Node Id"
+        },
+        "camera_id": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Camera Id"
+        },
+        "content_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "recording",
+                "snapshot",
+                "thumbnail",
+                "timelapse_frame",
+                "timelapse_video",
+                "timelapse_smooth",
+                "analysis_evidence",
+                "training_sample",
+                "annotation",
+                "model_output",
+                "export"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Kind"
+        },
+        "destination": {
+          "$ref": "#/$defs/DestinationRef"
+        }
+      },
+      "required": [
+        "destination"
+      ],
+      "title": "PolicyOverride",
+      "type": "object"
+    },
+    "RetentionPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "max_age_seconds": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Max Age Seconds",
+          "type": "integer"
+        },
+        "min_replicas": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Min Replicas",
+          "type": "integer"
+        },
+        "protect": {
+          "default": false,
+          "title": "Protect",
+          "type": "boolean"
+        }
+      },
+      "title": "RetentionPolicy",
+      "type": "object"
+    },
+    "StorageLocation": {
+      "additionalProperties": false,
+      "properties": {
+        "location_id": {
+          "title": "Location Id",
+          "type": "string"
+        },
+        "node_id": {
+          "title": "Node Id",
+          "type": "string"
+        },
+        "label": {
+          "default": "",
+          "maxLength": 128,
+          "title": "Label",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "marker": {
+          "title": "Marker",
+          "type": "string"
+        },
+        "device": {
+          "minimum": 0,
+          "title": "Device",
+          "type": "integer"
+        },
+        "inode": {
+          "minimum": 0,
+          "title": "Inode",
+          "type": "integer"
+        },
+        "created_at": {
+          "minimum": 0,
+          "title": "Created At",
+          "type": "number"
+        },
+        "quota_bytes": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Quota Bytes",
+          "type": "integer"
+        },
+        "reserve_bytes": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Reserve Bytes",
+          "type": "integer"
+        },
+        "is_default": {
+          "default": false,
+          "title": "Is Default",
+          "type": "boolean"
+        },
+        "state": {
+          "default": "ready",
+          "enum": [
+            "ready",
+            "missing",
+            "changed",
+            "unwritable"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "used_bytes": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Used Bytes",
+          "type": "integer"
+        },
+        "reserved_bytes": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Reserved Bytes",
+          "type": "integer"
+        },
+        "free_bytes": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Free Bytes"
+        },
+        "allocatable_bytes": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Allocatable Bytes"
+        }
+      },
+      "required": [
+        "location_id",
+        "node_id",
+        "path",
+        "marker",
+        "device",
+        "inode",
+        "created_at"
+      ],
+      "title": "StorageLocation",
+      "type": "object"
+    },
+    "StoragePolicy": {
+      "$defs": {
+        "DestinationRef": {
+          "additionalProperties": false,
+          "properties": {
+            "node_id": {
+              "title": "Node Id",
+              "type": "string"
+            },
+            "location_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Location Id"
+            }
+          },
+          "required": [
+            "node_id"
+          ],
+          "title": "DestinationRef",
+          "type": "object"
+        },
+        "PolicyOverride": {
+          "additionalProperties": false,
+          "properties": {
+            "origin_node_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Origin Node Id"
+            },
+            "camera_id": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Camera Id"
+            },
+            "content_kind": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "recording",
+                    "snapshot",
+                    "thumbnail",
+                    "timelapse_frame",
+                    "timelapse_video",
+                    "timelapse_smooth",
+                    "analysis_evidence",
+                    "training_sample",
+                    "annotation",
+                    "model_output",
+                    "export"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Content Kind"
+            },
+            "destination": {
+              "$ref": "#/$defs/DestinationRef"
+            }
+          },
+          "required": [
+            "destination"
+          ],
+          "title": "PolicyOverride",
+          "type": "object"
+        },
+        "RetentionPolicy": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "Enabled",
+              "type": "boolean"
+            },
+            "max_age_seconds": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Max Age Seconds",
+              "type": "integer"
+            },
+            "min_replicas": {
+              "default": 1,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Min Replicas",
+              "type": "integer"
+            },
+            "protect": {
+              "default": false,
+              "title": "Protect",
+              "type": "boolean"
+            }
+          },
+          "title": "RetentionPolicy",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "default": 1,
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "default_destination": {
+          "$ref": "#/$defs/DestinationRef"
+        },
+        "overrides": {
+          "items": {
+            "$ref": "#/$defs/PolicyOverride"
+          },
+          "maxItems": 256,
+          "title": "Overrides",
+          "type": "array"
+        },
+        "outage_policy": {
+          "default": "destination_required",
+          "enum": [
+            "destination_required",
+            "local_spool",
+            "secondary"
+          ],
+          "title": "Outage Policy",
+          "type": "string"
+        },
+        "secondary_destination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DestinationRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "zero_local_media": {
+          "default": false,
+          "title": "Zero Local Media",
+          "type": "boolean"
+        },
+        "spool_max_bytes": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Spool Max Bytes",
+          "type": "integer"
+        },
+        "spool_max_age_seconds": {
+          "default": 86400,
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Spool Max Age Seconds",
+          "type": "integer"
+        },
+        "workspace_max_bytes": {
+          "default": 1073741824,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Workspace Max Bytes",
+          "type": "integer"
+        },
+        "artifact_max_bytes": {
+          "default": 17179869184,
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Artifact Max Bytes",
+          "type": "integer"
+        },
+        "source_cleanup": {
+          "default": "after_primary_commit",
+          "enum": [
+            "after_primary_commit",
+            "retain"
+          ],
+          "title": "Source Cleanup",
+          "type": "string"
+        },
+        "retention": {
+          "$ref": "#/$defs/RetentionPolicy"
+        }
+      },
+      "required": [
+        "default_destination"
+      ],
+      "title": "StoragePolicy",
+      "type": "object"
+    },
+    "Transfer": {
+      "$defs": {
+        "DestinationRef": {
+          "additionalProperties": false,
+          "properties": {
+            "node_id": {
+              "title": "Node Id",
+              "type": "string"
+            },
+            "location_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Location Id"
+            }
+          },
+          "required": [
+            "node_id"
+          ],
+          "title": "DestinationRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "transfer_id": {
+          "title": "Transfer Id",
+          "type": "string"
+        },
+        "artifact_id": {
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "location_id": {
+          "title": "Location Id",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "size_bytes": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "receiving",
+            "verifying",
+            "committed",
+            "failed",
+            "cancelled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "created_at": {
+          "minimum": 0,
+          "title": "Created At",
+          "type": "number"
+        },
+        "updated_at": {
+          "minimum": 0,
+          "title": "Updated At",
+          "type": "number"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Code"
+        },
+        "direction": {
+          "default": "receiver",
+          "enum": [
+            "receiver",
+            "outbound"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "requested_destination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DestinationRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "actual_owner_node_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actual Owner Node Id"
+        }
+      },
+      "required": [
+        "transfer_id",
+        "artifact_id",
+        "location_id",
+        "size_bytes",
+        "state",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Transfer",
+      "type": "object"
+    },
+    "TransferManifest": {
+      "$defs": {
+        "Artifact": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_id": {
+              "title": "Artifact Id",
+              "type": "string"
+            },
+            "owner_node_id": {
+              "title": "Owner Node Id",
+              "type": "string"
+            },
+            "origin_node_id": {
+              "title": "Origin Node Id",
+              "type": "string"
+            },
+            "camera_id": {
+              "default": "",
+              "maxLength": 256,
+              "title": "Camera Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "recording",
+                "snapshot",
+                "thumbnail",
+                "timelapse_frame",
+                "timelapse_video",
+                "timelapse_smooth",
+                "analysis_evidence",
+                "training_sample",
+                "annotation",
+                "model_output",
+                "export"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "mime_type": {
+              "default": "application/octet-stream",
+              "maxLength": 256,
+              "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$",
+              "title": "Mime Type",
+              "type": "string"
+            },
+            "size_bytes": {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "created_at": {
+              "minimum": 0,
+              "title": "Created At",
+              "type": "number"
+            },
+            "updated_at": {
+              "minimum": 0,
+              "title": "Updated At",
+              "type": "number"
+            },
+            "state": {
+              "default": "committed",
+              "enum": [
+                "pending_transfer",
+                "committed",
+                "replicated",
+                "failed",
+                "deleted"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "location_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Location Id"
+            },
+            "requested_destination": {
+              "$ref": "#/$defs/DestinationRef"
+            },
+            "policy_revision": {
+              "minimum": 1,
+              "title": "Policy Revision",
+              "type": "integer"
+            },
+            "parent_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Parent Id"
+            },
+            "metadata": {
+              "additionalProperties": true,
+              "title": "Metadata",
+              "type": "object"
+            },
+            "retention": {
+              "$ref": "#/$defs/RetentionPolicy"
+            },
+            "replicas": {
+              "items": {
+                "$ref": "#/$defs/DestinationRef"
+              },
+              "maxItems": 10,
+              "title": "Replicas",
+              "type": "array"
+            },
+            "owner_online": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Owner Online"
+            },
+            "last_seen": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Last Seen"
+            }
+          },
+          "required": [
+            "artifact_id",
+            "owner_node_id",
+            "origin_node_id",
+            "kind",
+            "size_bytes",
+            "sha256",
+            "created_at",
+            "updated_at",
+            "requested_destination",
+            "policy_revision"
+          ],
+          "title": "Artifact",
+          "type": "object"
+        },
+        "DestinationRef": {
+          "additionalProperties": false,
+          "properties": {
+            "node_id": {
+              "title": "Node Id",
+              "type": "string"
+            },
+            "location_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Location Id"
+            }
+          },
+          "required": [
+            "node_id"
+          ],
+          "title": "DestinationRef",
+          "type": "object"
+        },
+        "RetentionPolicy": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "default": false,
+              "title": "Enabled",
+              "type": "boolean"
+            },
+            "max_age_seconds": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Max Age Seconds",
+              "type": "integer"
+            },
+            "min_replicas": {
+              "default": 1,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Min Replicas",
+              "type": "integer"
+            },
+            "protect": {
+              "default": false,
+              "title": "Protect",
+              "type": "boolean"
+            }
+          },
+          "title": "RetentionPolicy",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "$ref": "#/$defs/Artifact"
+        },
+        "destination": {
+          "$ref": "#/$defs/DestinationRef"
+        },
+        "idempotency_key": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "retain_source": {
+          "default": false,
+          "title": "Retain Source",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "artifact",
+        "destination",
+        "idempotency_key"
+      ],
+      "title": "TransferManifest",
+      "type": "object"
+    }
+  }
+}

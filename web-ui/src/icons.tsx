@@ -61,6 +61,9 @@ export const IconMore = (p: IconProps) => (
 export const IconAi = (p: IconProps) => (
   <Icon {...p}><path d="M12 3l1.7 4.5L18 9l-4.3 1.5L12 15l-1.7-4.5L6 9l4.3-1.5z" /><path d="M18.5 14l.9 2.2 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" /></Icon>
 );
+export const IconPerson = (p: IconProps) => (
+  <Icon {...p}><circle cx="12" cy="8" r="3.6" /><path d="M4.5 20.5c.6-4.2 3.6-6.5 7.5-6.5s6.9 2.3 7.5 6.5" /></Icon>
+);
 export const IconBell = (p: IconProps) => (
   <Icon {...p}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></Icon>
 );

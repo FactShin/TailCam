@@ -1,0 +1,1113 @@
+[
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/openapi.json"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api-docs"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/docs/oauth2-redirect"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api-redoc"
+  },
+  {
+    "kind": "mount",
+    "path": "/static"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/stream/{camera_id:path}.mjpg"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/stream/{camera_id:path}/snapshot.jpg"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/media/{media_id}/file"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/media/{media_id}/thumbnail"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/events/{event_id}/thumbnail"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/timelapse/{tl_id}/file"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/timelapse/{tl_id}/thumbnail"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/timelapse/{tl_id}/smooth"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/timelapse/{tl_id}/frame/{frame_number}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/datasets/sample/{sample_id}/thumbnail"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/datasets/sample/{sample_id}/image"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/node/capabilities"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/node/config"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/v1/node/config"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/node/health"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/node/audit"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/node/actions/reload"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/storage/policy"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/v1/storage/policy"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/storage/locations"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/storage/destinations"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/storage/peer-identities/{node_id}/reset"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/storage/locations"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/v1/storage/locations/{location_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/storage/admission"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/artifacts/changes"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/fleet/artifacts"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/artifacts"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/artifacts/{artifact_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/artifacts/{artifact_id}/file"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/artifacts/{artifact_id}/content"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/v1/artifacts/{artifact_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/v1/artifacts/{artifact_id}/retention"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/artifacts/{artifact_id}/transfer"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/transfers"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/transfers"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/transfers/{transfer_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/api/v1/transfers/{transfer_id}/chunks"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/transfers/{transfer_id}/commit"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/transfers/{transfer_id}/cancel"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/transfers/{transfer_id}/retry"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/storage/migrations/preview"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/storage/migrations"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/storage/migrations"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/storage/migrations/{migration_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/storage/migrations/{migration_id}/{action}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/fleet/nodes/{node_key}/capabilities"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/fleet/nodes/{node_key}/health"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/v1/fleet/nodes/{node_key}/audit"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/v1/fleet/nodes/{node_key}/actions/reload"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE",
+      "GET",
+      "PATCH",
+      "POST",
+      "PUT"
+    ],
+    "path": "/proxy/{key}/{path:path}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/active-learning"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/active-learning/settings"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/active-learning/start"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/active-learning/stop"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/active-learning/backends"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/active-learning/finetune-backends"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/active-learning/labelstudio/test"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/active-learning/labelstudio/projects"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/active-learning/sync"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/active-learning/train"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/active-learning/runs/{run_id}/stop"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/remote/{source_key}/cameras/{camera_id:path}/recording/start"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/remote/{source_key}/cameras/{camera_id:path}/recording/stop"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/remote/{source_key}/cameras/{camera_id:path}/recording"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/remote/{source_key}/cameras/{camera_id:path}/timelapse/start"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/cameras"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/cameras/refresh"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/cameras/restore-hidden"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/hosts"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/cameras/{camera_id:path}/timelapse/preflight"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/cameras/{camera_id:path}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/cameras/{camera_id:path}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/cameras/{camera_id:path}/restart"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/cameras/{camera_id:path}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/cameras/{camera_id:path}/snapshot"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/cameras/{camera_id:path}/recording/start"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/cameras/{camera_id:path}/recording/stop"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/cameras/{camera_id:path}/detect"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/detect-image"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/detection"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/detection"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/media"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/media/{media_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/media/{media_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/events"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/timelapse-presets"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/timelapse-capabilities"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/timelapse"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/cameras/{camera_id:path}/timelapse/start"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/timelapse/{tl_id}/analysis-events"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/timelapse/{tl_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/timelapse/{tl_id}/stop"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/timelapse/{tl_id}/encode"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/timelapse/{tl_id}/smooth"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/timelapse/{tl_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/postprocess"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/postprocess"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/training"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/training/collection"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/datasets"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/datasets"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/datasets/{dataset_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/datasets/{dataset_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/datasets/{dataset_id}/import-events"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/datasets/{dataset_id}/samples"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "PATCH"
+    ],
+    "path": "/api/samples/{sample_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/samples/{sample_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/samples/{sample_id}/annotations"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "PUT"
+    ],
+    "path": "/api/samples/{sample_id}/annotations"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/models"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/models"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/models/{model_id}/activate"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/models/deactivate"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/models/{model_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/training/runs"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/training/runs"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/training/runs/{run_id}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/training/runs/{run_id}/stop"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/system"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/streaming"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/streaming"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/system/reload"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/ai"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/ai"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/ai/test"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/ai/models"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/ai/pull"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/ai/pull"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/ai/load"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/notifications"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/notifications"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/notifications/test"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/plugins"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/mcp"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/mcp"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/plugins/market"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/plugins/market/install"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/api/plugins/installed/{stem}"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/plugins/installed/{stem}/toggle"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/plugins/reload"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/integrations"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/integrations/homekit"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/integrations/homekit/reset"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/integrations/homeassistant"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/storage"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/api/storage"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/fs/browse"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/api/update"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/mcp"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "DELETE"
+    ],
+    "path": "/mcp"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "POST"
+    ],
+    "path": "/mcp"
+  },
+  {
+    "kind": "mount",
+    "path": "/assets"
+  },
+  {
+    "kind": "route",
+    "methods": [
+      "GET"
+    ],
+    "path": "/{full_path:path}"
+  }
+]

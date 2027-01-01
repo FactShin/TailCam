@@ -1,0 +1,19 @@
+[package]
+name = "tailcam-mcp"
+description = "TailCam Model Context Protocol server: the protocol, the tools, resources and prompts, and the API client they use"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tailcam-core.workspace = true
+tailcam-fleet.workspace = true
+bytes.workspace = true
+http.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
+tracing.workspace = true

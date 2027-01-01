@@ -12,10 +12,24 @@ import { Docs } from "./screens/Docs";
 import { Events } from "./screens/Events";
 import { Gallery } from "./screens/Gallery";
 import { McpSetup } from "./screens/McpSetup";
+import { People } from "./screens/People";
 import { Plugins } from "./screens/Plugins";
 import { Settings } from "./screens/Settings";
 import { Storage } from "./screens/Storage";
 import { Timelapse } from "./screens/Timelapse";
+// The typefaces ship with the dashboard. They used to be linked from a font
+// CDN, which the server's own content security policy blocks, so they never
+// loaded; and a camera dashboard on a private network should not need one.
+import "@fontsource/barlow/latin-400.css";
+import "@fontsource/barlow/latin-500.css";
+import "@fontsource/barlow/latin-600.css";
+import "@fontsource/barlow/latin-700.css";
+import "@fontsource/barlow-semi-condensed/latin-600.css";
+import "@fontsource/barlow-semi-condensed/latin-700.css";
+import "@fontsource/jetbrains-mono/latin-400.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
+import "@fontsource/jetbrains-mono/latin-600.css";
+import "@fontsource/jetbrains-mono/latin-700.css";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -36,6 +50,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="/gallery" element={<Gallery />} />
               <Route path="/events" element={<Events />} />
               <Route path="/ai" element={<AiStudio />} />
+              <Route path="/people" element={<People />} />
               <Route path="/timelapse" element={<Timelapse />} />
               {/* Old destinations now live as AI Studio tabs. */}
               <Route path="/training" element={<Navigate to="/ai?tab=training" replace />} />

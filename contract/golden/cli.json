@@ -1,0 +1,484 @@
+{
+  "help": "TailCam — view any webcam from anywhere over Tailscale.",
+  "params": [
+    {
+      "name": "version",
+      "kind": "option",
+      "opts": [
+        "--version",
+        "-V"
+      ],
+      "secondary_opts": [],
+      "required": false,
+      "is_flag": true,
+      "help": "Show the TailCam version and exit."
+    }
+  ],
+  "commands": {
+    "app": {
+      "help": "Desktop app: menu-bar/tray icon + dashboard window (pip install 'tailcam[desktop]').",
+      "params": [
+        {
+          "name": "url",
+          "kind": "option",
+          "opts": [
+            "--url"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Client mode: front a REMOTE node at its Tailscale Serve HTTPS URL."
+        },
+        {
+          "name": "no_window",
+          "kind": "option",
+          "opts": [
+            "--no-window"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Start the tray without opening the dashboard window."
+        },
+        {
+          "name": "check",
+          "kind": "option",
+          "opts": [
+            "--check"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Verify GUI backends are importable and exit."
+        },
+        {
+          "name": "smoke",
+          "kind": "option",
+          "opts": [
+            "--smoke"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Build the real state + menu model headlessly and exit (CI)."
+        }
+      ],
+      "commands": {
+        "install": {
+          "help": "Create the OS launcher: TailCam.app (macOS) / .desktop entry (Linux) /\nStart-menu shortcut (Windows).",
+          "params": [
+            {
+              "name": "autostart",
+              "kind": "option",
+              "opts": [
+                "--autostart"
+              ],
+              "secondary_opts": [],
+              "required": false,
+              "is_flag": true,
+              "help": "Linux/Windows: also start the tray at login."
+            }
+          ]
+        },
+        "uninstall": {
+          "help": "Remove the desktop launcher.",
+          "params": []
+        }
+      }
+    },
+    "cameras": {
+      "help": "List detected cameras when this node has the capture role.",
+      "params": []
+    },
+    "config": {
+      "help": "Show or configure this node. Workload role changes take effect after restart.",
+      "params": [
+        {
+          "name": "init",
+          "kind": "option",
+          "opts": [
+            "--init"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Write a default config file if missing."
+        },
+        {
+          "name": "port",
+          "kind": "option",
+          "opts": [
+            "--port"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Set the local web UI port and save."
+        },
+        {
+          "name": "serve_port",
+          "kind": "option",
+          "opts": [
+            "--serve-port"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Set the tailnet HTTPS port and save."
+        },
+        {
+          "name": "host",
+          "kind": "option",
+          "opts": [
+            "--host"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Set the bind address and save."
+        },
+        {
+          "name": "roles",
+          "kind": "option",
+          "opts": [
+            "--roles"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Comma-separated workload roles; empty means hub. Requires restart."
+        },
+        {
+          "name": "preset",
+          "kind": "option",
+          "opts": [
+            "--preset"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Node preset: hub, camera, storage, compute, all-in-one."
+        },
+        {
+          "name": "node_name",
+          "kind": "option",
+          "opts": [
+            "--node-name"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Display name (up to 64 characters)."
+        },
+        {
+          "name": "reset",
+          "kind": "option",
+          "opts": [
+            "--reset"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Overwrite config.toml with clean defaults."
+        },
+        {
+          "name": "edit",
+          "kind": "option",
+          "opts": [
+            "--edit"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Open config.toml in your $EDITOR."
+        }
+      ]
+    },
+    "doctor": {
+      "help": "Run diagnostic checks (Python, OpenCV, cameras, Tailscale, fleet).",
+      "params": []
+    },
+    "homekit": {
+      "help": "Show the Apple HomeKit bridge configuration and readiness.",
+      "params": []
+    },
+    "install-service": {
+      "help": "Install and start the TailCam background service (uses the configured port).",
+      "params": []
+    },
+    "mcp": {
+      "help": "Model Context Protocol server for agents.",
+      "params": [],
+      "commands": {
+        "stdio": {
+          "help": "Run the TailCam MCP server over stdio (for Codex, Claude Desktop, Hermes).\n\nConnects to a running TailCam node at $TAILCAM_URL (default\nhttp://127.0.0.1:8088) and speaks MCP on stdin/stdout. Add this to your MCP\nclient config as command \"tailcam\", args [\"mcp\", \"stdio\"].",
+          "params": []
+        }
+      }
+    },
+    "migrate": {
+      "help": "Move data from a pre-rename AnyCam install into the TailCam locations.\n\nRuns automatically on the first command after a reinstall; use this to\nre-run it or to migrate explicitly.",
+      "params": []
+    },
+    "plugin-install": {
+      "help": "Install a plugin from the marketplace registry (sha256-verified).",
+      "params": [
+        {
+          "name": "plugin_id",
+          "kind": "argument",
+          "opts": [
+            "plugin_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "is_flag": false,
+          "help": null
+        }
+      ]
+    },
+    "plugin-remove": {
+      "help": "Uninstall a drop-in plugin by id (file stem).",
+      "params": [
+        {
+          "name": "plugin_id",
+          "kind": "argument",
+          "opts": [
+            "plugin_id"
+          ],
+          "secondary_opts": [],
+          "required": true,
+          "is_flag": false,
+          "help": null
+        }
+      ]
+    },
+    "plugins": {
+      "help": "List installed TailCam plugins (AI providers, channels, event hooks).",
+      "params": []
+    },
+    "restart": {
+      "help": "Restart the TailCam background service (e.g. after changing config).",
+      "params": []
+    },
+    "run": {
+      "help": "Start the TailCam web server.",
+      "params": [
+        {
+          "name": "host",
+          "kind": "option",
+          "opts": [
+            "--host"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Bind address (default from config)."
+        },
+        {
+          "name": "port",
+          "kind": "option",
+          "opts": [
+            "--port"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Bind port (default from config / $TAILCAM_PORT)."
+        },
+        {
+          "name": "no_tailscale",
+          "kind": "option",
+          "opts": [
+            "--no-tailscale"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Do not run tailscale serve."
+        }
+      ]
+    },
+    "setup": {
+      "help": "Configure before service startup; preserve existing media, identity and settings.",
+      "params": [
+        {
+          "name": "preset",
+          "kind": "option",
+          "opts": [
+            "--preset"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "hub, camera, storage, compute, all-in-one"
+        },
+        {
+          "name": "roles",
+          "kind": "option",
+          "opts": [
+            "--roles"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Comma-separated roles; empty means hub."
+        },
+        {
+          "name": "node_name",
+          "kind": "option",
+          "opts": [
+            "--node-name"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": "Display name for this node."
+        },
+        {
+          "name": "port",
+          "kind": "option",
+          "opts": [
+            "--port"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": false,
+          "help": null
+        },
+        {
+          "name": "interactive",
+          "kind": "option",
+          "opts": [
+            "--interactive"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Choose this node's purpose."
+        },
+        {
+          "name": "if_missing",
+          "kind": "option",
+          "opts": [
+            "--if-missing"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Preserve existing setup."
+        },
+        {
+          "name": "dry_run",
+          "kind": "option",
+          "opts": [
+            "--dry-run"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Validate without saving."
+        },
+        {
+          "name": "json_output",
+          "kind": "option",
+          "opts": [
+            "--json"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Print a machine-readable summary."
+        },
+        {
+          "name": "quiet",
+          "kind": "option",
+          "opts": [
+            "--quiet"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Only print errors."
+        }
+      ]
+    },
+    "start": {
+      "help": "Start the TailCam background service.",
+      "params": []
+    },
+    "status": {
+      "help": "Show cameras, tailnet nodes, and the access URL.",
+      "params": []
+    },
+    "stop": {
+      "help": "Stop the TailCam background service (it starts again at next login/boot).",
+      "params": []
+    },
+    "tailscale": {
+      "help": "Tailscale integration commands.",
+      "params": [],
+      "commands": {
+        "serve": {
+          "help": "Expose the TailCam web UI over HTTPS within your tailnet.\n\nBy default TailCam serves on port 8443 (https://<host>.ts.net:8443/) so it\nwon't take over the root URL another app may be using.",
+          "params": [
+            {
+              "name": "https_port",
+              "kind": "option",
+              "opts": [
+                "--https-port"
+              ],
+              "secondary_opts": [],
+              "required": false,
+              "is_flag": false,
+              "help": "Tailnet HTTPS port (443, 8443, or 10000). Saved to config."
+            }
+          ]
+        },
+        "serve-off": {
+          "help": "Remove TailCam's tailnet handler on its HTTPS port (leaves other apps intact).",
+          "params": [
+            {
+              "name": "https_port",
+              "kind": "option",
+              "opts": [
+                "--https-port"
+              ],
+              "secondary_opts": [],
+              "required": false,
+              "is_flag": false,
+              "help": "Port to stop serving (defaults to the configured one)."
+            }
+          ]
+        },
+        "status": {
+          "help": "Show Tailscale status.",
+          "params": []
+        }
+      }
+    },
+    "uninstall-service": {
+      "help": "Stop and remove the TailCam background service.",
+      "params": []
+    },
+    "update": {
+      "help": "Update TailCam to the latest version and restart the service.",
+      "params": [
+        {
+          "name": "check",
+          "kind": "option",
+          "opts": [
+            "--check"
+          ],
+          "secondary_opts": [],
+          "required": false,
+          "is_flag": true,
+          "help": "Only check for a new version; don't install."
+        }
+      ]
+    },
+    "version": {
+      "help": "Print the TailCam version.",
+      "params": []
+    }
+  }
+}

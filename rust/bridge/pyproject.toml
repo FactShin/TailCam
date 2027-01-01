@@ -1,0 +1,10 @@
+# The project that `pip install <a TailCam 2 source tree>` builds: it installs
+# the released native program for this machine. See README.md here.
+#
+# This copy makes rust/bridge installable on its own, for trying it out. The
+# one that matters is cutover/pyproject.toml, which becomes the file at the
+# top of the main branch.
+[build-system]
+requires = ["certifi"]
+build-backend = "bridge_backend"
+backend-path = ["."]
