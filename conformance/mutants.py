@@ -38,6 +38,8 @@ class Mutant:
     start: Callable[[dict, int, Headers], tuple[int, Headers]] | None = None
     body: Callable[[dict, int, Any], Any] | None = None  # parsed JSON in, JSON out
     chunk: Callable[[dict, bytes], bytes] | None = None  # non-JSON bytes
+    # A change inside the server, for behaviour no rewriting of replies can fake.
+    patch: Callable[[], None] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -189,6 +191,18 @@ def _peer_key_uppercase(scope: dict, status: int, data: Any) -> Any:
     return data
 
 
+# -- inside the server ---------------------------------------------------------
+def _one_shot_reads_take_what_is_there() -> None:
+    """What 1.10.0 did: a one-shot read took the newest frame in the buffer, and
+    with nobody watching, capture had stopped filling it seconds or minutes ago."""
+    from tailcam.camera.frame import FrameBuffer
+
+    def await_fresh(self: Any, timeout: float = 3.0) -> Any:
+        return self.await_latest(-1, timeout)
+
+    FrameBuffer.await_fresh = await_fresh  # type: ignore[method-assign]
+
+
 MUTANTS: dict[str, Mutant] = {
     "identity": Mutant("no change; proves the wrapper itself is harmless", caught_by=[]),
     "camera-missing-field": Mutant(
@@ -242,6 +256,11 @@ MUTANTS: dict[str, Mutant] = {
     ),
     "stream-ignores-width": Mutant(
         "the stream ignores the requested width", ["test_stream.py"], request=_drop_width
+    ),
+    "snapshot-stale": Mutant(
+        "one picture of an idle camera is the last frame published, however old (as in 1.10.0)",
+        ["test_stream.py"],
+        patch=_one_shot_reads_take_what_is_there,
     ),
     "range-ignored": Mutant(
         "file responses ignore Range (video cannot seek)",
@@ -354,6 +373,9 @@ def install(name: str) -> None:
     """Wrap every app the reference builds from now on with mutant ``name``."""
     if name not in MUTANTS:
         raise SystemExit(f"unknown CONFORMANCE_MUTANT {name!r}; choose from {sorted(MUTANTS)}")
+    patch = MUTANTS[name].patch
+    if patch is not None:
+        patch()
     from tailcam.web import app as app_module
 
     original = app_module.create_app

@@ -46,7 +46,7 @@ Useful switches:
 | `test_identity.py` | Tailscale identity headers, roles on the versioned API |
 | `test_router.py` | Dashboard fallback, JSON 404s, 405s, path traversal |
 | `test_cameras.py` | Camera list and settings, with a `/dev/video0`-style id |
-| `test_stream.py` | MJPEG framing, snapshot, view parameters and their limits |
+| `test_stream.py` | MJPEG framing, snapshot, view parameters and their limits; one picture of a camera nobody is watching is taken after it is asked for |
 | `test_media.py` | Snapshots, recordings, gallery, range requests |
 | `test_motion.py` | Motion events, clips, crash recovery, dataset samples |
 | `test_roles.py` | Hub, capture-only and storage-only nodes; node config; invalid config |
