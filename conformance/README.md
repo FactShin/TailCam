@@ -47,6 +47,7 @@ Useful switches:
 | `test_router.py` | Dashboard fallback, JSON 404s, 405s, path traversal |
 | `test_cameras.py` | Camera list and settings, with a `/dev/video0`-style id |
 | `test_stream.py` | MJPEG framing, snapshot, view parameters and their limits; one picture of a camera nobody is watching is taken after it is asked for |
+| `test_homeassistant.py` | The Home Assistant link of 1.11, against a stand-in Home Assistant (`harness/homeassistant.py`): found at an address, approved once, every camera added with a motion and an online sensor, renames and removals followed, the password-protected feed, disconnecting, and the secrets kept out of replies and logs. Skipped on a reference older than 1.11 |
 | `test_media.py` | Snapshots, recordings, gallery, range requests |
 | `test_motion.py` | Motion events, clips, crash recovery, dataset samples |
 | `test_roles.py` | Hub, capture-only and storage-only nodes; node config; invalid config |

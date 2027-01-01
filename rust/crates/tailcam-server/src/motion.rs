@@ -60,6 +60,8 @@ impl Signal {
 pub struct MotionWorker {
     signal: Arc<Signal>,
     done: Receiver<()>,
+    /// Whether a motion event is going on right now.
+    active: Arc<AtomicBool>,
 }
 
 /// Store an event's trigger frame through unified storage and point the
@@ -263,7 +265,13 @@ fn analysis_image(frame: &Frame) -> Option<(Arc<tailcam_imaging::RgbImage>, f64)
     Some((Arc::new(fitted), f64::from(ANALYSIS_WIDTH) / f64::from(frame.width)))
 }
 
-fn run(ctx: Arc<AppContext>, camera_id: String, buffer: Arc<FrameBuffer>, signal: Arc<Signal>) {
+fn run(
+    ctx: Arc<AppContext>,
+    camera_id: String,
+    buffer: Arc<FrameBuffer>,
+    signal: Arc<Signal>,
+    going_on: Arc<AtomicBool>,
+) {
     // This camera's own settings where it has them, the node's otherwise.
     // They are read once: changing them restarts the worker.
     let camera = ctx.manager.get(&camera_id);
@@ -318,6 +326,7 @@ fn run(ctx: Arc<AppContext>, camera_id: String, buffer: Arc<FrameBuffer>, signal
             peak_score = peak_score.max(result.score);
             if !active {
                 active = true;
+                going_on.store(true, Ordering::Relaxed);
                 event_id = ctx.store.add_motion_event(&camera_id, now, result.score).ok();
                 if let Some(id) = event_id {
                     let (ctx, camera_id) = (ctx.clone(), camera_id.clone());
@@ -336,6 +345,7 @@ fn run(ctx: Arc<AppContext>, camera_id: String, buffer: Arc<FrameBuffer>, signal
             }
         } else if active && now - last_motion_ts > cooldown {
             active = false;
+            going_on.store(false, Ordering::Relaxed);
             let mut clip = (None, String::new());
             if recording_triggered {
                 // Let the tail finish, then close the recording.
@@ -380,15 +390,22 @@ impl MotionWorker {
             wake: Condvar::new(),
         });
         let (finished, done) = mpsc::channel();
-        let (worker_signal, id) = (signal.clone(), camera_id.to_string());
+        let active = Arc::new(AtomicBool::new(false));
+        let (worker_signal, id, going_on) = (signal.clone(), camera_id.to_string(), active.clone());
         std::thread::Builder::new()
             .name(format!("motion-{camera_id}"))
             .spawn(move || {
-                run(ctx, id, buffer, worker_signal);
+                run(ctx, id, buffer, worker_signal, going_on.clone());
+                going_on.store(false, Ordering::Relaxed);
                 let _ = finished.send(());
             })
             .ok()?;
-        Some(Self { signal, done })
+        Some(Self { signal, done, active })
+    }
+
+    /// Whether a motion event is going on right now.
+    pub fn active(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
     }
 
     pub fn stop(self) {

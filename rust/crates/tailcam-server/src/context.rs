@@ -345,6 +345,11 @@ impl AppContext {
         self.motion_workers.lock().contains_key(camera_id)
     }
 
+    /// Whether a motion event is going on right now.
+    pub fn motion_active(&self, camera_id: &str) -> bool {
+        self.motion_workers.lock().get(camera_id).is_some_and(MotionWorker::active)
+    }
+
     /// Start motion detection on a camera. With `persist`, remember the
     /// choice so it is restored after a restart. False if there is no such
     /// camera.
@@ -461,10 +466,16 @@ impl AppContext {
                 );
             }
         }
+        // After serve: the link may hand out the Tailscale address.
+        if let Some(me) = self.arc() {
+            crate::homeassistant::startup(&me);
+        }
     }
 
     pub fn shutdown(&self) {
         self.monitor.stop();
+        // While the cameras still run: it tells Home Assistant they are going.
+        crate::homeassistant::shutdown(self);
         self.storage_migration.shutdown();
         self.alerts.shutdown();
         self.market.shutdown();

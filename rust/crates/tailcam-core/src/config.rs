@@ -496,6 +496,18 @@ impl Default for HomeKitConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HomeAssistantConfig {
+    /// Look for Home Assistant on the network without being asked
+    /// (new in 1.11; `TAILCAM_HOMEASSISTANT=0` also switches it off).
+    /// Written to the file only once it is changed, until the release
+    /// this build is held to writes it too.
+    #[serde(skip_serializing_if = "HomeAssistantConfig::is_true")]
+    pub discover: bool,
+    /// Local network port of the camera feed (new in 1.11). It only
+    /// listens while Home Assistant fetches pictures through it, and
+    /// every request needs a password.
+    #[serde(skip_serializing_if = "HomeAssistantConfig::is_usual_feed_port")]
+    pub feed_port: u16,
+    /// The rest is the optional MQTT way.
     pub enabled: bool,
     pub mqtt_host: String,
     pub mqtt_port: u16,
@@ -511,9 +523,23 @@ pub struct HomeAssistantConfig {
     pub motion_reset_seconds: f64,
 }
 
+impl HomeAssistantConfig {
+    pub const FEED_PORT: u16 = 8089;
+
+    fn is_true(value: &bool) -> bool {
+        *value
+    }
+
+    fn is_usual_feed_port(port: &u16) -> bool {
+        *port == Self::FEED_PORT
+    }
+}
+
 impl Default for HomeAssistantConfig {
     fn default() -> Self {
         Self {
+            discover: true,
+            feed_port: Self::FEED_PORT,
             enabled: false,
             mqtt_host: String::new(),
             mqtt_port: 1883,

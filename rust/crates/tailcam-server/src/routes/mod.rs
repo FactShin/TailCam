@@ -262,6 +262,11 @@ pub fn table() -> Router {
     r.post("/api/integrations/homekit", sync(notify::update_homekit));
     r.post("/api/integrations/homekit/reset", sync(notify::reset_homekit));
     r.post("/api/integrations/homeassistant", sync(notify::update_homeassistant));
+    r.post("/api/integrations/homeassistant/find", sync(notify::find_homeassistant));
+    r.post("/api/integrations/homeassistant/connect", sync(notify::connect_homeassistant));
+    r.get("/api/integrations/homeassistant/callback", sync(notify::homeassistant_callback));
+    r.post("/api/integrations/homeassistant/sync", sync(notify::sync_homeassistant));
+    r.post("/api/integrations/homeassistant/disconnect", sync(notify::disconnect_homeassistant));
     r.get("/api/storage", asynch(storage::info));
     r.post("/api/storage", asynch(storage::update));
     r.get("/api/fs/browse", sync(storage::browse));
@@ -318,6 +323,10 @@ mod tests {
             })
             // The 2.0 additions are not in the 1.x table.
             .filter(|entry: &String| !entry.contains(" /api/v2/"))
+            // Nor, yet, are the routes of 1.11's Home Assistant link: this build
+            // has them before the reference on `main` does. When `main` is 1.11
+            // they are in the golden table, in this order, and this line goes.
+            .filter(|entry: &String| !entry.contains(" /api/integrations/homeassistant/"))
             .collect();
         for (index, (expected, actual)) in golden.iter().zip(&ours).enumerate() {
             assert_eq!(expected, actual, "route {index}");

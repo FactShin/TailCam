@@ -12,8 +12,9 @@ use tailcam_notify::{
 };
 
 use crate::alerts::camera_summaries;
-use crate::api::{json as reply, ApiError, HandlerResult, Req};
+use crate::api::{json as reply, redirect, ApiError, HandlerResult, Req};
 use crate::context::AppContext;
+use crate::homeassistant;
 use crate::homekit::{self, generate_pin};
 use crate::validate::{float, int, text, Fields, Problems};
 
@@ -182,6 +183,8 @@ fn homeassistant_status(ctx: &AppContext) -> Value {
         "base_url": base,
         "yaml": camera_yaml(&entries),
         "cameras": entries,
+        // The approved connection to Home Assistant (new in 1.11).
+        "link": homeassistant::link(ctx).map_or_else(homeassistant::no_link, |link| link.status()),
     })
 }
 
@@ -244,5 +247,81 @@ pub fn update_homeassistant(ctx: &AppContext, req: &Req) -> HandlerResult {
         config.save().map_err(ApiError::internal)?;
     }
     ctx.alerts.apply_homeassistant_config();
+    Ok(reply(&homeassistant_status(ctx)))
+}
+
+// -- Home Assistant: the approved connection (new in 1.11) ---------------------------------
+
+fn no_link() -> ApiError {
+    ApiError::unavailable("TailCam is still starting")
+}
+
+/// `POST /api/integrations/homeassistant/find`: look for Home Assistant now,
+/// or check one address typed by hand.
+pub fn find_homeassistant(ctx: &AppContext, req: &Req) -> HandlerResult {
+    let problems = Problems::new();
+    let body = Fields::of_request(req, &problems)?;
+    let deep = body.bool_or("deep", false);
+    let url = body.opt_str("url", text().max(300));
+    problems.finish()?;
+    homeassistant::link(ctx).ok_or_else(no_link)?.find(deep, url.as_deref());
+    Ok(reply(&homeassistant_status(ctx)))
+}
+
+/// `POST /api/integrations/homeassistant/connect`: start the approval. The
+/// dashboard sends the browser to `authorize_url`; Home Assistant sends it
+/// back to the callback below.
+pub fn connect_homeassistant(ctx: &AppContext, req: &Req) -> HandlerResult {
+    let problems = Problems::new();
+    let body = Fields::of_request(req, &problems)?;
+    let url = body.req_str("url", text().max(300));
+    let origin = body.req_str("origin", text().max(300));
+    problems.finish()?;
+    ctx.require_role("capture")?;
+    let host = req.header("host").unwrap_or_default();
+    let authorize_url = homeassistant::link(ctx)
+        .ok_or_else(no_link)?
+        .begin_connect(&url, &origin, &host)
+        .map_err(|error| ApiError::bad_request(error.message()))?;
+    Ok(reply(&json!({ "authorize_url": authorize_url })))
+}
+
+/// `GET /api/integrations/homeassistant/callback`: where Home Assistant
+/// sends the browser after the person approved.
+pub fn homeassistant_callback(ctx: &AppContext, req: &Req) -> HandlerResult {
+    let problems = Problems::new();
+    let query = Fields::query(req, &problems);
+    let state = query.str_or("state", "", text().max(200));
+    let code = query.str_or("code", "", text().max(500));
+    let error = query.str_or("error", "", text().max(200));
+    problems.finish()?;
+    let approved =
+        homeassistant::link(ctx).is_some_and(|link| link.finish_connect(&state, &code, &error));
+    let outcome = if approved { "connected" } else { "failed" };
+    Ok(redirect(StatusCode::SEE_OTHER, &format!("/settings?homeassistant={outcome}#integrations")))
+}
+
+/// `POST /api/integrations/homeassistant/sync`: bring Home Assistant up to
+/// date with this node's cameras now.
+pub fn sync_homeassistant(ctx: &AppContext, req: &Req) -> HandlerResult {
+    let problems = Problems::new();
+    let body = Fields::of_request(req, &problems)?;
+    let restore = body.bool_or("restore", false);
+    problems.finish()?;
+    homeassistant::link(ctx).ok_or_else(no_link)?.sync_now(restore);
+    Ok(reply(&homeassistant_status(ctx)))
+}
+
+/// `POST /api/integrations/homeassistant/disconnect`: end the approval;
+/// with `remove`, also delete what TailCam added.
+pub fn disconnect_homeassistant(ctx: &AppContext, req: &Req) -> HandlerResult {
+    let problems = Problems::new();
+    let body = Fields::of_request(req, &problems)?;
+    let remove = body.bool_or("remove", false);
+    problems.finish()?;
+    homeassistant::link(ctx)
+        .ok_or_else(no_link)?
+        .disconnect(remove)
+        .map_err(|error| ApiError::conflict(error.message()))?;
     Ok(reply(&homeassistant_status(ctx)))
 }

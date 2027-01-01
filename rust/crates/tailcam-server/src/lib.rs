@@ -22,6 +22,7 @@ pub mod context;
 pub mod contract;
 pub mod files;
 pub mod health;
+mod homeassistant;
 mod homekit;
 pub mod loopback;
 pub mod monitor;

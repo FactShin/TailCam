@@ -50,12 +50,30 @@ def run(mutant: str, files: list[str]) -> tuple[int, float, str]:
     return result.returncode, time.monotonic() - started, tail
 
 
+def reference_version() -> tuple[int, int]:
+    """The release of the Python reference installed here, as (major, minor)."""
+    shown = subprocess.run(
+        [sys.executable, "-c", "import tailcam; print(tailcam.__version__)"],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    major, minor = (shown.split(".") + ["0", "0"])[:2]
+    return (int(major), int(minor)) if major.isdigit() and minor.isdigit() else (0, 0)
+
+
 def main() -> int:
     wanted = sys.argv[1:] or [name for name in MUTANTS if name != "identity"]
     unknown = [name for name in wanted if name not in MUTANTS]
     if unknown:
         print(f"unknown mutants: {unknown}; choose from {sorted(MUTANTS)}", file=sys.stderr)
         return 2
+    # A mutant of something newer than the reference installed here cannot
+    # be noticed: the tests for it are skipped. It is named, and not run.
+    installed = reference_version()
+    for name in [name for name in wanted if MUTANTS[name].since > installed]:
+        since = ".".join(str(part) for part in MUTANTS[name].since)
+        print(f"not yet   {name:28s}        needs a {since} reference")
+        wanted.remove(name)
 
     files = sorted({name for mutant in wanted for name in MUTANTS[mutant].caught_by})
     code, seconds, tail = run("identity", files)

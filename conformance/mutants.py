@@ -40,6 +40,9 @@ class Mutant:
     chunk: Callable[[dict, bytes], bytes] | None = None  # non-JSON bytes
     # A change inside the server, for behaviour no rewriting of replies can fake.
     patch: Callable[[], None] | None = None
+    # The first release that has what this mutant breaks. Against an older
+    # reference the tests that would notice are skipped, so it is not run.
+    since: tuple[int, int] = (0, 0)
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -203,6 +206,62 @@ def _one_shot_reads_take_what_is_there() -> None:
     FrameBuffer.await_fresh = await_fresh  # type: ignore[method-assign]
 
 
+# -- Home Assistant (1.11): things a port must not get wrong ----------------------
+def _feed_takes_any_password() -> None:
+    import types
+
+    from tailcam.integrations import ha_feed
+
+    ha_feed.hmac = types.SimpleNamespace(compare_digest=lambda a, b: True)  # type: ignore[attr-defined]
+
+
+def _approval_from_anywhere() -> None:
+    from urllib.parse import urlsplit
+
+    from tailcam.integrations import ha_link
+
+    def check(origin: str, host_header: str) -> str:
+        parts = urlsplit(origin)
+        return f"{parts.scheme}://{parts.netloc}"
+
+    ha_link._check_origin = check
+
+
+def _token_in_the_status() -> None:
+    from tailcam.integrations.ha_link import HomeAssistantLink
+
+    original = HomeAssistantLink.status
+
+    def status(self: Any) -> dict[str, Any]:
+        out = original(self)
+        out["problem"] = out["problem"] or self._state.get("refresh_token", "")
+        return out
+
+    HomeAssistantLink.status = status  # type: ignore[method-assign]
+
+
+def _deleted_cameras_come_back() -> None:
+    from tailcam.integrations.ha_link import HomeAssistantLink
+
+    original = HomeAssistantLink._sync_cameras
+
+    def sync_cameras(self: Any, api: Any, entries: Any, restore: bool) -> None:
+        original(self, api, entries, True)
+
+    HomeAssistantLink._sync_cameras = sync_cameras  # type: ignore[method-assign]
+
+
+def _unwatched_motion_reads_clear() -> None:
+    from tailcam.integrations.ha_sensors import SensorSender
+
+    original = SensorSender._set
+
+    def set_state(self: Any, sensor: str, state: Any, attributes: Any = None) -> None:
+        original(self, sensor, False if state is None else state, attributes)
+
+    SensorSender._set = set_state  # type: ignore[method-assign]
+
+
 MUTANTS: dict[str, Mutant] = {
     "identity": Mutant("no change; proves the wrapper itself is harmless", caught_by=[]),
     "camera-missing-field": Mutant(
@@ -261,6 +320,36 @@ MUTANTS: dict[str, Mutant] = {
         "one picture of an idle camera is the last frame published, however old (as in 1.10.0)",
         ["test_stream.py"],
         patch=_one_shot_reads_take_what_is_there,
+    ),
+    "ha-feed-any-password": Mutant(
+        "the camera feed for Home Assistant answers whatever password it is given",
+        ["test_homeassistant.py"],
+        patch=_feed_takes_any_password,
+        since=(1, 11),
+    ),
+    "ha-approval-from-anywhere": Mutant(
+        "an approval can be started for a site other than the dashboard itself",
+        ["test_homeassistant.py"],
+        patch=_approval_from_anywhere,
+        since=(1, 11),
+    ),
+    "ha-token-in-status": Mutant(
+        "the approval's token shows up in the status reply",
+        ["test_homeassistant.py"],
+        patch=_token_in_the_status,
+        since=(1, 11),
+    ),
+    "ha-deleted-camera-returns": Mutant(
+        "a camera its owner deleted in Home Assistant is added again",
+        ["test_homeassistant.py"],
+        patch=_deleted_cameras_come_back,
+        since=(1, 11),
+    ),
+    "ha-unwatched-motion-clear": Mutant(
+        'a motion sensor nobody feeds says "clear" when it should say "unknown"',
+        ["test_homeassistant.py"],
+        patch=_unwatched_motion_reads_clear,
+        since=(1, 11),
     ),
     "range-ignored": Mutant(
         "file responses ignore Range (video cannot seek)",

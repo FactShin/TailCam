@@ -28,6 +28,9 @@ pub struct Alerts {
     /// The HomeKit bridge's handle, once anything has needed it. See
     /// `crate::homekit`.
     pub homekit: OnceLock<Arc<HomeKit>>,
+    /// The link to Home Assistant, once the node has started. See
+    /// `crate::homeassistant`.
+    pub homeassistant: OnceLock<tailcam_homeassistant::HomeAssistantLink>,
 }
 
 /// Every camera on this node as the integrations see it, in discovery order.
@@ -66,6 +69,7 @@ impl Alerts {
             event_log: RwLock::new(None),
             plugin_hooks: RwLock::new(None),
             homekit: OnceLock::new(),
+            homeassistant: OnceLock::new(),
         }
     }
 
@@ -131,6 +135,9 @@ impl Alerts {
         let alerted = !held && self.notifications.notify_motion(event);
         if let Some(mqtt) = self.mqtt() {
             mqtt.publish_motion(&event.camera_id, event.label.as_deref(), event.confidence);
+        }
+        if let Some(link) = self.homeassistant.get() {
+            link.motion(&event.camera_id, event.label.as_deref(), event.confidence);
         }
         // The log sees every event, whatever the notification filters say,
         // and a log that cannot be written never disturbs detection.
