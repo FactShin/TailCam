@@ -1,5 +1,5 @@
 {
-  "tailcam": "1.10.0",
+  "tailcam": "1.10.1",
   "python": "3.13.18",
   "packages": {
     "fastapi": "0.165.0",

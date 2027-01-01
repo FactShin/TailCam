@@ -17,12 +17,12 @@
 
 ## Status
 
-Updated 2026-12-01. The gate for every row is `rust/conformance-gate.txt`: the conformance files
+Updated 2027-01-01. The gate for every row is `rust/conformance-gate.txt`: the conformance files
 the Rust binary is held to in CI.
 
 | Area | State |
 |---|---|
-| Contract kit | **Done.** `contract/` and `conformance/` are in this repository. The suite passes against Python 1.10 and detects 22 of 22 deliberately broken variants. |
+| Contract kit | **Done.** `contract/` and `conformance/` are in this repository. The suite passes against Python 1.10.1, the release on `main`, and detects 23 of 23 deliberately broken variants. The kit follows `main`: when 1.10.1 fixed a snapshot of an unwatched camera returning an old picture (and this build got the same fix), the contract was regenerated and the suite gained a test that holds both builds to it, with a variant that puts the old behaviour back. |
 | Spine: config, database, router, security, identity, node management, embedded dashboard, `setup` and `run` | **Done.** Boot, security, identity and router files pass. |
 | Live video: capture pipeline, synthetic camera, V4L2, MJPEG stream, snapshots, camera settings | **Done** for the v1 API. Camera and stream files pass. V4L2 is written and unit-tested but has not run on a physical camera. |
 | Fleet: peer discovery, aggregation, reverse proxy, management relay | **Done.** |
@@ -116,7 +116,9 @@ An independent review of the plan and the work of Phase 0 itself changed these t
 6. **The sidecar owns the importable `tailcam` Python package**, because existing plugins import
    `tailcam.plugins.sdk` and `tailcam.paths` and the PyPI `tailcam` becomes a binary.
 7. **Two more live channels ride on `main`:** the plugin marketplace index and Docker `:latest`.
-8. **The reference is "1.10.0 with the dependency versions in `contract/versions.json`".** The
+8. **The reference is "the 1.10 release on `main` with the dependency versions in
+   `contract/versions.json`".** That is 1.10.1 since 2026-12-31 (1.10.0 before), and the contract is
+   regenerated whenever `main` releases: `contract/dump.py --check` fails until it is. The
    package pins `fastapi~=0.115`, which admits every later 0.x, and behaviour differs between them
    (FastAPI 0.165 no longer parses a JSON body sent without a `Content-Type`).
 9. **Two bugs were found in Python 1.10 and left unfixed** (Phase 0 changes no behaviour). They are

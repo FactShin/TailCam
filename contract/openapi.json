@@ -136,7 +136,7 @@
     "/stream/{camera_id}/snapshot.jpg": {
       "get": {
         "summary": "Snapshot Jpg",
-        "description": "One JPEG frame. Accepts the same view params as the MJPEG stream (zoom /\npan / max width / quality) so the snapshot-polling viewer used on iOS and\nSafari honors zoom and the low-bandwidth tile size instead of pulling a\nfull-resolution frame per poll.",
+        "description": "One JPEG frame, captured after the request. Accepts the same view params\nas the MJPEG stream (zoom / pan / max width / quality) so the\nsnapshot-polling viewer used on iOS and Safari honors zoom and the\nlow-bandwidth tile size instead of pulling a full-resolution frame per\npoll.",
         "operationId": "snapshot_jpg_stream__camera_id__snapshot_jpg_get",
         "parameters": [
           {

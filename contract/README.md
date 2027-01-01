@@ -31,6 +31,7 @@ descriptions) are ignored by the check.
 ## Why `versions.json` matters
 
 The package does not pin its web framework tightly (`fastapi~=0.115` admits every later 0.x), and
-some behaviour follows the installed release. The reference is therefore "TailCam 1.10.0 with these
-versions". One known difference: FastAPI 0.165 no longer parses a JSON body sent without a
-`Content-Type` header; earlier releases did.
+some behaviour follows the installed release. The reference is therefore "TailCam 1.10.1 with these
+versions". The TailCam version follows `main`: it was 1.10.0 until the fresh-snapshot fix. One
+known difference between framework releases: FastAPI 0.165 no longer parses a JSON body sent
+without a `Content-Type` header; earlier releases did.
