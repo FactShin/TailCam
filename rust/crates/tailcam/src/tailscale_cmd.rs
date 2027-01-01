@@ -141,7 +141,7 @@ mod tests {
         let script = root.join("tailscale");
         let log = root.join("calls.log");
         let text = format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in\n\
+            "#!/bin/sh\n[ \"$1\" = --is-it-ready ] && exit 0\necho \"$*\" >> '{}'\ncase \"$1 $2\" in\n\
              'status --json') echo '{status}' ;;\n\
              'serve --help') echo '  --accept-app-caps  app capabilities to forward' ;;\n\
              serve*) echo 'Access denied: serve config denied' >&2; exit {serve_exit} ;;\n\
@@ -150,6 +150,18 @@ mod tests {
         );
         std::fs::write(&script, text).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Another test starting a program at this moment holds, for an
+        // instant, a copy of the handle the script was written through, and
+        // Linux runs no file that is open for writing ("text file busy").
+        // The command under test would take that for a failed `tailscale`.
+        for _ in 0..200 {
+            match std::process::Command::new(&script).arg("--is-it-ready").status() {
+                Err(error) if error.raw_os_error() == Some(26) => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                _ => break,
+            }
+        }
         TailscaleClient::at(script)
     }
 
