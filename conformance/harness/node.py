@@ -163,6 +163,13 @@ class Node:
                 # be installed on the machine running it; a test that wants a
                 # Python names one itself.
                 "TAILCAM_PYTHON": str(self.root / "no-python"),
+                # From 1.11 a node looks for Home Assistant on the network and
+                # shows its cameras to Apple Home without being asked. A test
+                # node does neither: the network here is not a home, and two
+                # nodes on one machine would announce the same thing. A test
+                # of either feature gives the address, or switches it on.
+                "TAILCAM_HOMEASSISTANT": "0",
+                "TAILCAM_HOMEKIT": "0",
             }
         )
         if self.synthetic_id:
