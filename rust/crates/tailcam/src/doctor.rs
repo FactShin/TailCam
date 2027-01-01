@@ -18,7 +18,7 @@ use tailcam_media::ffmpeg;
 
 use crate::fleet::{self, Fleet};
 use crate::term::{bad, note, ok, py_float, say, Paint, Style};
-use crate::{probe, status};
+use crate::{home_cmd, netsetup, probe, status};
 
 fn host_line(style: Style, profile: &hostinfo::HostProfile) -> String {
     let model = if profile.model.is_empty() { "generic" } else { profile.model.as_str() };
@@ -68,6 +68,53 @@ fn server_line(style: Style, port: u16, answer: Option<u16>) -> String {
             &format!("nothing on :{port} (start it: `tailcam install-service`)"),
         ),
     }
+}
+
+/// Whether the home network can reach this computer, and what the running
+/// service says about HomeKit and Home Assistant.
+fn home_lines(style: Style, config: &AppConfig, paths: &Paths, captures: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    let network = netsetup::check(config, paths);
+    if !network.closed.is_empty() {
+        lines.push(bad(style, "Home network access", &netsetup::closed_sentence(&network)));
+    } else if !netsetup::needed_ports(config, paths).is_empty() {
+        let detail =
+            if network.firewall.is_empty() { "no firewall in the way" } else { &network.firewall };
+        lines.push(ok(style, "Home network access", detail));
+    }
+    lines.extend(network.notes.iter().map(|text| note(style, text, "")));
+    // HomeKit and Home Assistant: only the running service knows. When
+    // nothing is running, that was said above.
+    if let Some((homekit, link)) = home_cmd::integrations().filter(|_| captures) {
+        lines.extend(integration_lines(style, &homekit, &link));
+    }
+    lines
+}
+
+fn integration_lines(
+    style: Style,
+    homekit: &serde_json::Value,
+    link: &serde_json::Value,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let hinted = |hint: &str| style.paint(Paint::Dim, &format!("  {hint}"));
+    let (good, line, hint) = home_cmd::homekit_summary(homekit);
+    lines.push(if good { ok } else { bad }(style, "HomeKit", &line));
+    if !hint.is_empty() {
+        lines.push(hinted(&hint));
+    }
+    let (good, line, hint) = home_cmd::home_assistant_summary(link);
+    let state = link.get("state").and_then(serde_json::Value::as_str).unwrap_or("");
+    if good || !matches!(state, "found" | "not_found") {
+        lines.push(if good { ok } else { bad }(style, "Home Assistant", &line));
+    } else {
+        // Nobody has to have one.
+        lines.push(note(style, "Home Assistant", &line));
+    }
+    if !hint.is_empty() {
+        lines.push(hinted(&hint));
+    }
+    lines
 }
 
 fn tailscale_line(style: Style, status: &TailscaleStatus) -> String {
@@ -148,6 +195,10 @@ pub fn command() -> Result<u8, String> {
     let port = config.server.port;
     let answer = probe::block_on(probe::system_status(port, Duration::from_secs(2))).flatten();
     say!(out, "{}", server_line(style, port, answer));
+
+    for line in home_lines(style, &config, &paths, captures) {
+        say!(out, "{line}");
+    }
 
     let tailscale = Arc::new(TailscaleClient::new());
     say!(out, "{}", tailscale_line(style, &tailscale.status()));

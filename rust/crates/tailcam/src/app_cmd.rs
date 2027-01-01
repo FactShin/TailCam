@@ -54,7 +54,7 @@ fn opener() -> Option<(PathBuf, Vec<&'static str>)> {
     }
 }
 
-fn open_in_browser(url: &str) -> Result<(), String> {
+pub fn open_in_browser(url: &str) -> Result<(), String> {
     let (program, before) = opener()
         .ok_or_else(|| format!("No way to open a browser was found. Open {url} yourself."))?;
     let mut command = proc::hidden(&program);

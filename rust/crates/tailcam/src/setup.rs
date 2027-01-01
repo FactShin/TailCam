@@ -40,6 +40,25 @@ pub struct SetupArgs {
     /// Only print errors.
     #[arg(long)]
     quiet: bool,
+    /// Show the cameras in Apple Home.
+    #[arg(long, overrides_with = "no_homekit")]
+    homekit: bool,
+    #[arg(long = "no-homekit", hide = true)]
+    no_homekit: bool,
+    /// Look for Home Assistant.
+    #[arg(long, overrides_with = "no_homeassistant")]
+    homeassistant: bool,
+    #[arg(long = "no-homeassistant", hide = true)]
+    no_homeassistant: bool,
+}
+
+/// A pair of `--x` / `--no-x` flags: the one given, or neither.
+fn switch(on: bool, off: bool) -> Option<bool> {
+    match (on, off) {
+        (true, _) => Some(true),
+        (_, true) => Some(false),
+        _ => None,
+    }
 }
 
 /// What `setup --json` prints. Field order is the order 1.x printed.
@@ -62,6 +81,10 @@ pub struct Options<'a> {
     pub port: Option<u16>,
     pub if_missing: bool,
     pub dry_run: bool,
+    /// Show the cameras in Apple Home; `None` leaves the setting alone.
+    pub homekit: Option<bool>,
+    /// Look for Home Assistant; `None` leaves the setting alone.
+    pub homeassistant: Option<bool>,
 }
 
 /// The roles a `--preset` or a comma-separated `--roles` value selects, in
@@ -108,6 +131,15 @@ pub fn configure(paths: &Paths, options: &Options<'_>) -> Result<Summary, String
         changed =
             node != config.node || options.port.is_some_and(|port| port != config.server.port);
         config.node = node;
+        if let Some(homekit) = options.homekit.filter(|on| *on != config.homekit.enabled) {
+            config.homekit.enabled = homekit;
+            changed = true;
+        }
+        let discover = options.homeassistant.filter(|on| *on != config.homeassistant.discover);
+        if let Some(discover) = discover {
+            config.homeassistant.discover = discover;
+            changed = true;
+        }
         if let Some(port) = options.port {
             config.server.port = port;
         }
@@ -165,6 +197,8 @@ pub fn command(args: SetupArgs) -> ExitCode {
         port: args.port,
         if_missing: args.if_missing,
         dry_run: true,
+        homekit: switch(args.homekit, args.no_homekit),
+        homeassistant: switch(args.homeassistant, args.no_homeassistant),
     };
     // Validate the options and the existing config before writing anything.
     let mut result = match configure(&paths, &options) {

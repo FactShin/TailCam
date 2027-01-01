@@ -1923,6 +1923,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
+
+[[package]]
 name = "quinn"
 version = "0.11.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2733,8 +2739,10 @@ dependencies = [
 name = "tailcam"
 version = "2.0.0-alpha.1"
 dependencies = [
+ "base64 0.22.1",
  "clap",
  "flate2",
+ "qrcode",
  "reqwest",
  "serde",
  "serde_json",
@@ -2742,6 +2750,7 @@ dependencies = [
  "tailcam-capture",
  "tailcam-core",
  "tailcam-fleet",
+ "tailcam-homeassistant",
  "tailcam-mcp",
  "tailcam-media",
  "tailcam-server",

@@ -1,0 +1,3005 @@
+{
+ "from": "tailcam 1.11.0, src/tailcam/netsetup.py",
+ "local_networks": [
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "192.168.0.0/16"
+ ],
+ "scenarios": [
+  {
+   "name": "no firewall at all",
+   "answers": {
+    "systemctl is-active --quiet firewalld": null
+   },
+   "ufw_conf": null,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "",
+     "closed": []
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ]
+    ],
+    "check_after": {
+     "firewall": "",
+     "closed": []
+    },
+    "marker_after": null,
+    "marker_text": null,
+    "hand_over": []
+   }
+  },
+  {
+   "name": "ufw installed but off",
+   "ufw_conf": "ENABLED=no\n",
+   "answers": {
+    "systemctl is-active --quiet firewalld": null
+   },
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "",
+     "closed": []
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ]
+    ],
+    "check_after": {
+     "firewall": "",
+     "closed": []
+    },
+    "marker_after": null,
+    "marker_text": null,
+    "hand_over": []
+   }
+  },
+  {
+   "name": "ufw on, nothing opened yet",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "root": false,
+   "sudo": "passwordless",
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "changed": true,
+    "commands": [
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ]
+    ],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "ufw",
+     "ports": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": ""
+    },
+    "marker_text": "{\"firewall\": \"ufw\", \"ports\": [\"tcp/51826\", \"tcp/8089\", \"udp/5353\"], \"zone\": \"\"}",
+    "hand_over": [
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 51826",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 51826",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 51826",
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 8089",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 8089",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 8089",
+     "sudo ufw delete allow proto udp from 10.0.0.0/8 to any port 5353",
+     "sudo ufw delete allow proto udp from 172.16.0.0/12 to any port 5353",
+     "sudo ufw delete allow proto udp from 192.168.0.0/16 to any port 5353"
+    ]
+   }
+  },
+  {
+   "name": "ufw on, as root",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "root": true,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "sudo": "passwordless",
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "changed": true,
+    "commands": [
+     [
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ]
+    ],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "ufw",
+     "ports": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": ""
+    },
+    "marker_text": "{\"firewall\": \"ufw\", \"ports\": [\"tcp/51826\", \"tcp/8089\", \"udp/5353\"], \"zone\": \"\"}",
+    "hand_over": [
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 51826",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 51826",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 51826",
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 8089",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 8089",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 8089",
+     "sudo ufw delete allow proto udp from 10.0.0.0/8 to any port 5353",
+     "sudo ufw delete allow proto udp from 172.16.0.0/12 to any port 5353",
+     "sudo ufw delete allow proto udp from 192.168.0.0/16 to any port 5353"
+    ]
+   }
+  },
+  {
+   "name": "ufw on, no sudo",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "sudo": "none",
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "root": false,
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "changed": false,
+    "commands": [],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "marker_after": null,
+    "marker_text": null,
+    "hand_over": []
+   }
+  },
+  {
+   "name": "ufw on, sudo would ask, and may",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "sudo": "asks",
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "root": false,
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "changed": true,
+    "commands": [
+     [
+      "sudo",
+      "-v"
+     ],
+     [
+      "sudo",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ]
+    ],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "ufw",
+     "ports": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": ""
+    },
+    "marker_text": "{\"firewall\": \"ufw\", \"ports\": [\"tcp/51826\", \"tcp/8089\", \"udp/5353\"], \"zone\": \"\"}",
+    "hand_over": [
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 51826",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 51826",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 51826",
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 8089",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 8089",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 8089",
+     "sudo ufw delete allow proto udp from 10.0.0.0/8 to any port 5353",
+     "sudo ufw delete allow proto udp from 172.16.0.0/12 to any port 5353",
+     "sudo ufw delete allow proto udp from 192.168.0.0/16 to any port 5353"
+    ]
+   }
+  },
+  {
+   "name": "ufw on, sudo would ask, and may not",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "sudo": "asks",
+   "ask": false,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "root": false,
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "changed": false,
+    "commands": [],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "marker_after": null,
+    "marker_text": null,
+    "hand_over": []
+   }
+  },
+  {
+   "name": "ufw on, everything already opened",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "marker": {
+    "firewall": "ufw",
+    "ports": [
+     "tcp/51826",
+     "tcp/8089",
+     "udp/5353"
+    ],
+    "zone": ""
+   },
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "root": false,
+   "sudo": "passwordless",
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "changed": true,
+    "commands": [],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "ufw",
+     "ports": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": ""
+    },
+    "marker_text": "{\"firewall\": \"ufw\", \"ports\": [\"tcp/51826\", \"tcp/8089\", \"udp/5353\"], \"zone\": \"\"}",
+    "hand_over": [
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 51826",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 51826",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 51826",
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 8089",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 8089",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 8089",
+     "sudo ufw delete allow proto udp from 10.0.0.0/8 to any port 5353",
+     "sudo ufw delete allow proto udp from 172.16.0.0/12 to any port 5353",
+     "sudo ufw delete allow proto udp from 192.168.0.0/16 to any port 5353"
+    ]
+   }
+  },
+  {
+   "name": "ufw on, the HomeKit port changed",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "marker": {
+    "firewall": "ufw",
+    "ports": [
+     "tcp/51826",
+     "tcp/8089",
+     "udp/5353"
+    ],
+    "zone": ""
+   },
+   "ports": [
+    [
+     "tcp",
+     51900,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "root": false,
+   "sudo": "passwordless",
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51900"
+     ]
+    },
+    "changed": true,
+    "commands": [
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "51826"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "51826"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "51826"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "51900",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "51900",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "51900",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ]
+    ],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "ufw",
+     "ports": [
+      "tcp/51900",
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": ""
+    },
+    "marker_text": "{\"firewall\": \"ufw\", \"ports\": [\"tcp/51900\", \"tcp/8089\", \"udp/5353\"], \"zone\": \"\"}",
+    "hand_over": [
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 51900",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 51900",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 51900",
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 8089",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 8089",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 8089",
+     "sudo ufw delete allow proto udp from 10.0.0.0/8 to any port 5353",
+     "sudo ufw delete allow proto udp from 172.16.0.0/12 to any port 5353",
+     "sudo ufw delete allow proto udp from 192.168.0.0/16 to any port 5353"
+    ]
+   }
+  },
+  {
+   "name": "ufw on, HomeKit switched off since",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "marker": {
+    "firewall": "ufw",
+    "ports": [
+     "tcp/51826",
+     "tcp/8089",
+     "udp/5353"
+    ],
+    "zone": ""
+   },
+   "ports": [
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "root": false,
+   "sudo": "passwordless",
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "changed": true,
+    "commands": [
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "51826"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "51826"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "51826"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ]
+    ],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "ufw",
+     "ports": [
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": ""
+    },
+    "marker_text": "{\"firewall\": \"ufw\", \"ports\": [\"tcp/8089\", \"udp/5353\"], \"zone\": \"\"}",
+    "hand_over": [
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 8089",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 8089",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 8089",
+     "sudo ufw delete allow proto udp from 10.0.0.0/8 to any port 5353",
+     "sudo ufw delete allow proto udp from 172.16.0.0/12 to any port 5353",
+     "sudo ufw delete allow proto udp from 192.168.0.0/16 to any port 5353"
+    ]
+   }
+  },
+  {
+   "name": "ufw on, nothing needed any more",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "marker": {
+    "firewall": "ufw",
+    "ports": [
+     "tcp/8089",
+     "udp/5353"
+    ],
+    "zone": ""
+   },
+   "ports": [],
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "root": false,
+   "sudo": "passwordless",
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "changed": true,
+    "commands": [
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353"
+     ]
+    ],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "marker_after": null,
+    "marker_text": null,
+    "hand_over": []
+   }
+  },
+  {
+   "name": "ufw on, a command fails",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "answers": {
+    "sudo -n ufw allow proto tcp from 172.16.0.0/12 to any port 8089 comment TailCam": null
+   },
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "changed": false,
+    "commands": [
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ]
+    ],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "marker_after": null,
+    "marker_text": null,
+    "hand_over": []
+   }
+  },
+  {
+   "name": "ufw removed since, rules still written down",
+   "answers": {
+    "systemctl is-active --quiet firewalld": null
+   },
+   "marker": {
+    "firewall": "ufw",
+    "ports": [
+     "tcp/8089",
+     "udp/5353"
+    ],
+    "zone": ""
+   },
+   "ports": [],
+   "ufw_conf": null,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "",
+     "closed": []
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353"
+     ]
+    ],
+    "check_after": {
+     "firewall": "",
+     "closed": []
+    },
+    "marker_after": null,
+    "marker_text": null,
+    "hand_over": []
+   }
+  },
+  {
+   "name": "firewalld on, zone of the network in use",
+   "answers": {
+    "systemctl is-active --quiet firewalld": "",
+    "firewall-cmd --get-zone-of-interface=wlan0": "home",
+    "sudo -n firewall-cmd --get-zone-of-interface=wlan0": "home",
+    "firewall-cmd --zone=home --list-services": "ssh mdns samba-client",
+    "firewall-cmd --zone=home --list-ports": ""
+   },
+   "ufw_conf": null,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "firewalld",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089"
+     ]
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ],
+     [
+      "firewall-cmd",
+      "--get-zone-of-interface=wlan0"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=home",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=home",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=home",
+      "--list-services"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--get-zone-of-interface=wlan0"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=home",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=home",
+      "--permanent",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept"
+     ]
+    ],
+    "check_after": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "firewalld",
+     "ports": [
+      "tcp/51826",
+      "tcp/8089"
+     ],
+     "zone": "home"
+    },
+    "marker_text": "{\"firewall\": \"firewalld\", \"ports\": [\"tcp/51826\", \"tcp/8089\"], \"zone\": \"home\"}",
+    "hand_over": [
+     "sudo firewall-cmd --zone=home '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept'",
+     "sudo firewall-cmd --zone=home --permanent '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept'"
+    ]
+   }
+  },
+  {
+   "name": "firewalld on, no zone for the interface",
+   "answers": {
+    "systemctl is-active --quiet firewalld": "",
+    "firewall-cmd --get-zone-of-interface=wlan0": null,
+    "sudo -n firewall-cmd --get-zone-of-interface=wlan0": null,
+    "firewall-cmd --get-default-zone": "FedoraWorkstation",
+    "sudo -n firewall-cmd --get-default-zone": "FedoraWorkstation",
+    "firewall-cmd --zone=FedoraWorkstation --list-services": "dhcpv6-client ssh",
+    "firewall-cmd --zone=FedoraWorkstation --list-ports": "1025-65535/udp 1025-65535/tcp"
+   },
+   "ufw_conf": null,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ],
+     [
+      "firewall-cmd",
+      "--get-zone-of-interface=wlan0"
+     ],
+     [
+      "firewall-cmd",
+      "--get-default-zone"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=FedoraWorkstation",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=FedoraWorkstation",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=FedoraWorkstation",
+      "--list-services"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=FedoraWorkstation",
+      "--list-ports"
+     ]
+    ],
+    "check_after": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "marker_after": null,
+    "marker_text": null,
+    "hand_over": []
+   }
+  },
+  {
+   "name": "firewalld on, a normal user may not ask it anything",
+   "answers": {
+    "systemctl is-active --quiet firewalld": "",
+    "firewall-cmd --get-zone-of-interface=wlan0": null,
+    "firewall-cmd --get-default-zone": null,
+    "firewall-cmd --zone=public --list-services": null,
+    "firewall-cmd --zone=public --list-ports": null,
+    "sudo -n firewall-cmd --get-zone-of-interface=wlan0": "internal"
+   },
+   "ufw_conf": null,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "firewalld",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ],
+     [
+      "firewall-cmd",
+      "--get-zone-of-interface=wlan0"
+     ],
+     [
+      "firewall-cmd",
+      "--get-default-zone"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=public",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=public",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=public",
+      "--list-services"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=public",
+      "--list-ports"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--get-zone-of-interface=wlan0"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=internal",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=internal",
+      "--permanent",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept"
+     ]
+    ],
+    "check_after": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "firewalld",
+     "ports": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": "internal"
+    },
+    "marker_text": "{\"firewall\": \"firewalld\", \"ports\": [\"tcp/51826\", \"tcp/8089\", \"udp/5353\"], \"zone\": \"internal\"}",
+    "hand_over": [
+     "sudo firewall-cmd --zone=internal '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept'",
+     "sudo firewall-cmd --zone=internal --permanent '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept'"
+    ]
+   }
+  },
+  {
+   "name": "firewalld on, no route to read",
+   "route": null,
+   "answers": {
+    "systemctl is-active --quiet firewalld": "",
+    "firewall-cmd --get-default-zone": "public",
+    "sudo -n firewall-cmd --get-default-zone": "public",
+    "firewall-cmd --zone=public --list-services": "ssh dhcpv6-client",
+    "firewall-cmd --zone=public --list-ports": "8089/tcp 5000-5400/udp"
+   },
+   "ufw_conf": null,
+   "root": false,
+   "sudo": "passwordless",
+   "marker": null,
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "firewalld",
+     "closed": [
+      "tcp/51826"
+     ]
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ],
+     [
+      "firewall-cmd",
+      "--get-default-zone"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=public",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=public",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=public",
+      "--list-services"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=public",
+      "--list-ports"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--get-default-zone"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=public",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=public",
+      "--permanent",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept"
+     ]
+    ],
+    "check_after": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "firewalld",
+     "ports": [
+      "tcp/51826"
+     ],
+     "zone": "public"
+    },
+    "marker_text": "{\"firewall\": \"firewalld\", \"ports\": [\"tcp/51826\"], \"zone\": \"public\"}",
+    "hand_over": [
+     "sudo firewall-cmd --zone=public '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept'",
+     "sudo firewall-cmd --zone=public --permanent '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept'"
+    ]
+   }
+  },
+  {
+   "name": "firewalld on, moved from ufw",
+   "answers": {
+    "systemctl is-active --quiet firewalld": "",
+    "firewall-cmd --get-zone-of-interface=wlan0": "home",
+    "sudo -n firewall-cmd --get-zone-of-interface=wlan0": "home",
+    "firewall-cmd --zone=home --list-services": "",
+    "firewall-cmd --zone=home --list-ports": ""
+   },
+   "marker": {
+    "firewall": "ufw",
+    "ports": [
+     "tcp/8089",
+     "udp/5353"
+    ],
+    "zone": ""
+   },
+   "ufw_conf": null,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "firewalld",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ],
+     [
+      "firewall-cmd",
+      "--get-zone-of-interface=wlan0"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=home",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=home",
+      "--list-ports"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=home",
+      "--list-services"
+     ],
+     [
+      "firewall-cmd",
+      "--zone=home",
+      "--list-ports"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--get-zone-of-interface=wlan0"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "delete",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=home",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=home",
+      "--permanent",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept",
+      "--add-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept"
+     ]
+    ],
+    "check_after": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "firewalld",
+     "ports": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": "home"
+    },
+    "marker_text": "{\"firewall\": \"firewalld\", \"ports\": [\"tcp/51826\", \"tcp/8089\", \"udp/5353\"], \"zone\": \"home\"}",
+    "hand_over": [
+     "sudo firewall-cmd --zone=home '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept'",
+     "sudo firewall-cmd --zone=home --permanent '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept'"
+    ]
+   }
+  },
+  {
+   "name": "firewalld on, opened in another zone before",
+   "answers": {
+    "systemctl is-active --quiet firewalld": "",
+    "firewall-cmd --get-zone-of-interface=wlan0": "home",
+    "sudo -n firewall-cmd --get-zone-of-interface=wlan0": "home",
+    "firewall-cmd --zone=home --list-services": "",
+    "firewall-cmd --zone=home --list-ports": ""
+   },
+   "marker": {
+    "firewall": "firewalld",
+    "ports": [
+     "tcp/8089",
+     "udp/5353"
+    ],
+    "zone": "public"
+   },
+   "ports": [
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ufw_conf": null,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ]
+    ],
+    "check_after": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "firewalld",
+     "ports": [
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": "public"
+    },
+    "marker_text": "{\"firewall\": \"firewalld\", \"ports\": [\"tcp/8089\", \"udp/5353\"], \"zone\": \"public\"}",
+    "hand_over": [
+     "sudo firewall-cmd --zone=public '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept'",
+     "sudo firewall-cmd --zone=public --permanent '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"8089\" protocol=\"tcp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept' '--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept'"
+    ]
+   }
+  },
+  {
+   "name": "firewalld on, taking everything back",
+   "answers": {
+    "systemctl is-active --quiet firewalld": "",
+    "firewall-cmd --get-zone-of-interface=wlan0": "home",
+    "sudo -n firewall-cmd --get-zone-of-interface=wlan0": "home"
+   },
+   "marker": {
+    "firewall": "firewalld",
+    "ports": [
+     "tcp/51826",
+     "udp/5353"
+    ],
+    "zone": "home"
+   },
+   "ports": [],
+   "ufw_conf": null,
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "root": false,
+   "sudo": "passwordless",
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "changed": true,
+    "commands": [
+     [
+      "systemctl",
+      "is-active",
+      "--quiet",
+      "firewalld"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--get-zone-of-interface=wlan0"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=home",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept"
+     ],
+     [
+      "sudo",
+      "-n",
+      "firewall-cmd",
+      "--zone=home",
+      "--permanent",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"51826\" protocol=\"tcp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"10.0.0.0/8\" port port=\"5353\" protocol=\"udp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"172.16.0.0/12\" port port=\"5353\" protocol=\"udp\" accept",
+      "--remove-rich-rule=rule family=\"ipv4\" source address=\"192.168.0.0/16\" port port=\"5353\" protocol=\"udp\" accept"
+     ]
+    ],
+    "check_after": {
+     "firewall": "firewalld",
+     "closed": []
+    },
+    "marker_after": null,
+    "marker_text": null,
+    "hand_over": []
+   }
+  },
+  {
+   "name": "a marker that is not what it should be",
+   "ufw_conf": "# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n",
+   "marker": [
+    1,
+    2
+   ],
+   "route": "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\nwlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n",
+   "answers": {},
+   "root": false,
+   "sudo": "passwordless",
+   "ports": [
+    [
+     "tcp",
+     51826,
+     "Apple Home"
+    ],
+    [
+     "tcp",
+     8089,
+     "Home Assistant video"
+    ],
+    [
+     "udp",
+     5353,
+     "being found"
+    ]
+   ],
+   "ask": true,
+   "expect": {
+    "check_before": {
+     "firewall": "ufw",
+     "closed": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ]
+    },
+    "changed": true,
+    "commands": [
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "51826",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "tcp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "8089",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "10.0.0.0/8",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "172.16.0.0/12",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ],
+     [
+      "sudo",
+      "-n",
+      "ufw",
+      "allow",
+      "proto",
+      "udp",
+      "from",
+      "192.168.0.0/16",
+      "to",
+      "any",
+      "port",
+      "5353",
+      "comment",
+      "TailCam"
+     ]
+    ],
+    "check_after": {
+     "firewall": "ufw",
+     "closed": []
+    },
+    "marker_after": {
+     "firewall": "ufw",
+     "ports": [
+      "tcp/51826",
+      "tcp/8089",
+      "udp/5353"
+     ],
+     "zone": ""
+    },
+    "marker_text": "{\"firewall\": \"ufw\", \"ports\": [\"tcp/51826\", \"tcp/8089\", \"udp/5353\"], \"zone\": \"\"}",
+    "hand_over": [
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 51826",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 51826",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 51826",
+     "sudo ufw delete allow proto tcp from 10.0.0.0/8 to any port 8089",
+     "sudo ufw delete allow proto tcp from 172.16.0.0/12 to any port 8089",
+     "sudo ufw delete allow proto tcp from 192.168.0.0/16 to any port 8089",
+     "sudo ufw delete allow proto udp from 10.0.0.0/8 to any port 5353",
+     "sudo ufw delete allow proto udp from 172.16.0.0/12 to any port 5353",
+     "sudo ufw delete allow proto udp from 192.168.0.0/16 to any port 5353"
+    ]
+   }
+  }
+ ],
+ "sentences": {
+  "listed": [
+   [
+    [
+     [
+      "tcp",
+      8089,
+      "Home Assistant video"
+     ]
+    ],
+    "Home Assistant video (TCP 8089)"
+   ],
+   [
+    [
+     [
+      "tcp",
+      8089,
+      "Home Assistant video"
+     ],
+     [
+      "udp",
+      5353,
+      "being found"
+     ]
+    ],
+    "Home Assistant video (TCP 8089) and being found (UDP 5353)"
+   ],
+   [
+    [
+     [
+      "tcp",
+      51826,
+      "Apple Home"
+     ],
+     [
+      "tcp",
+      8089,
+      "Home Assistant video"
+     ],
+     [
+      "udp",
+      5353,
+      "being found"
+     ]
+    ],
+    "Apple Home (TCP 51826), Home Assistant video (TCP 8089) and being found (UDP 5353)"
+   ]
+  ],
+  "closed": "ufw on this computer may keep out Home Assistant video (TCP 8089) and being found (UDP 5353). Run `tailcam network-setup` in a terminal on this computer to let your home network in.",
+  "windows_change": "Remove-NetFirewallRule -Group 'TailCam' -ErrorAction SilentlyContinue\nNew-NetFirewallRule -Group 'TailCam' -DisplayName 'TailCam: Apple Home' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 51826 -RemoteAddress LocalSubnet -Profile Any | Out-Null\nNew-NetFirewallRule -Group 'TailCam' -DisplayName 'TailCam: Home Assistant video' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8089 -RemoteAddress LocalSubnet -Profile Any | Out-Null\nNew-NetFirewallRule -Group 'TailCam' -DisplayName 'TailCam: being found' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 5353 -RemoteAddress LocalSubnet -Profile Any | Out-Null",
+  "windows_change_none": "Remove-NetFirewallRule -Group 'TailCam' -ErrorAction SilentlyContinue",
+  "windows_check": "\n$on = @(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { $_.Enabled -eq 'True' })\n$open = @(Get-NetFirewallRule -Group 'TailCam' -ErrorAction SilentlyContinue |\n  Where-Object { $_.Enabled -eq 'True' } | ForEach-Object {\n    $p = $_ | Get-NetFirewallPortFilter; \"$($p.Protocol)/$($p.LocalPort)\".ToLower() })\n$blocked = @(foreach ($program in @('C:\\Program Files\\TailCam\\tailcam.exe','C:\\Users\\O''Neil\\py\\python.exe')) {\n  Get-NetFirewallApplicationFilter -Program $program -ErrorAction SilentlyContinue |\n    Get-NetFirewallRule | Where-Object { $_.Enabled -eq 'True' -and\n      $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } })\n@{ on = $on.Count -gt 0; open = $open; blocked = $blocked.Count -gt 0 } | ConvertTo-Json -Compress\n",
+  "windows_elevate": "\n$p = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList `\n  '-NoProfile', '-NonInteractive', '-EncodedCommand', 'JABFAHIAcgBvAHIAQQBjAHQAaQBvAG4AUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwB0AG8AcAAnADsAIAAkAFAAcgBvAGcAcgBlAHMAcwBQAHIAZQBmAGUAcgBlAG4AYwBlAD0AJwBTAGkAbABlAG4AdABsAHkAQwBvAG4AdABpAG4AdQBlACcACgBXAHIAaQB0AGUALQBPAHUAdABwAHUAdAAgACcAaABpACcA'\nexit $p.ExitCode\n",
+  "windows_encode": "JABFAHIAcgBvAHIAQQBjAHQAaQBvAG4AUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwB0AG8AcAAnADsAIAAkAFAAcgBvAGcAcgBlAHMAcwBQAHIAZQBmAGUAcgBlAG4AYwBlAD0AJwBTAGkAbABlAG4AdABsAHkAQwBvAG4AdABpAG4AdQBlACcACgBXAHIAaQB0AGUALQBPAHUAdABwAHUAdAAgACcAaADpAGwAbABvACcA",
+  "apple_home": [
+   [
+    {
+     "enabled": false
+    },
+    ""
+   ],
+   [
+    {
+     "enabled": true,
+     "paired": true
+    },
+    "Apple Home: already added."
+   ],
+   [
+    {
+     "enabled": true,
+     "paired": false,
+     "running": true,
+     "pin": "031-45-154",
+     "bridge_name": "TailCam\u001b[31m den"
+    },
+    "Apple Home: on your iPhone open Home, tap +, Add Accessory, More options, pick \"TailCam[31m den\" and type 031-45-154."
+   ],
+   [
+    {
+     "enabled": true,
+     "paired": false,
+     "running": false,
+     "pin": "031-45-154",
+     "error": "Port 51826 is in use."
+    },
+    "Apple Home: not running yet. Port 51826 is in use."
+   ],
+   [
+    {
+     "enabled": true,
+     "paired": false,
+     "running": false,
+     "pin": "",
+     "error": ""
+    },
+    "Apple Home: not running yet."
+   ],
+   [
+    {
+     "enabled": true,
+     "paired": false,
+     "running": true,
+     "pin": "",
+     "error": null
+    },
+    "Apple Home: not running yet."
+   ]
+  ],
+  "home_assistant": [
+   [
+    {
+     "state": "connected",
+     "home": {
+      "name": "My Home",
+      "url": "http://192.168.1.5:8123",
+      "version": "2026.12.4"
+     },
+     "found": []
+    },
+    "Home Assistant: connected to \"My Home\" at http://192.168.1.5:8123."
+   ],
+   [
+    {
+     "state": "found",
+     "home": null,
+     "found": [
+      {
+       "name": "Home\u0007 Assistant",
+       "url": "http://192.168.1.5:8123",
+       "version": "2026.12.4",
+       "id": "x"
+      }
+     ]
+    },
+    "Home Assistant: found \"Home Assistant\" at http://192.168.1.5:8123. To add your cameras, open https://cam.tail1.ts.net/settings#integrations and press Connect."
+   ],
+   [
+    {
+     "state": "needs_approval",
+     "home": {
+      "name": "My Home",
+      "url": "http://192.168.1.5:8123",
+      "version": "2026.12.4"
+     },
+     "found": []
+    },
+    "Home Assistant: found \"My Home\" at http://192.168.1.5:8123. To add your cameras, open https://cam.tail1.ts.net/settings#integrations and press Connect."
+   ],
+   [
+    {
+     "state": "not_found",
+     "home": null,
+     "found": []
+    },
+    "Home Assistant: none found on your network. TailCam keeps looking. If you have one, type its address here: https://cam.tail1.ts.net/settings#integrations"
+   ],
+   [
+    {
+     "state": "searching",
+     "home": null,
+     "found": []
+    },
+    "Home Assistant: none found on your network. TailCam keeps looking. If you have one, type its address here: https://cam.tail1.ts.net/settings#integrations"
+   ],
+   [
+    {},
+    "Home Assistant: none found on your network. TailCam keeps looking. If you have one, type its address here: https://cam.tail1.ts.net/settings#integrations"
+   ]
+  ]
+ }
+}

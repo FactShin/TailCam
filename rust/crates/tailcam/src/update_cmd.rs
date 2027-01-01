@@ -186,6 +186,31 @@ fn install(release: &Release, exe: &Path, fetch: Download) -> Result<(), String>
     Ok(())
 }
 
+/// Let the new version open the firewall for Apple Home and Home Assistant
+/// and say how to add TailCam to them. The update has worked by now, so
+/// nothing here may fail it.
+fn home_setup(exe: &Path) {
+    for step in [&[][..], &["--summary"][..]] {
+        let mut command = std::process::Command::new(exe);
+        command.arg("network-setup").args(step);
+        let Ok(mut child) = command.spawn() else { return };
+        let deadline = std::time::Instant::now() + Duration::from_secs(300);
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return;
+                }
+            }
+        }
+    }
+}
+
 /// `tailcam update [--check]`
 pub fn command(check: bool) -> Result<u8, String> {
     let mut out = std::io::stdout();
@@ -231,7 +256,10 @@ pub fn command(check: bool) -> Result<u8, String> {
     say!(out, "{message}");
     // This process is still the old program; ask the new one what it is.
     match version_of(&exe) {
-        Some(now) if now == release.version => say!(out, "Updated to {}.", release.version),
+        Some(now) if now == release.version => {
+            say!(out, "Updated to {}.", release.version);
+            home_setup(&exe);
+        }
         Some(now) => say!(
             out,
             "The new program reports version {now}, not {}; check with `tailcam version`.",

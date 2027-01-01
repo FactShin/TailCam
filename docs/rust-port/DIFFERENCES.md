@@ -30,6 +30,19 @@ a bug.
 | Security headers on a 403 from the host or origin check | Absent | Present |
 | JSON body with no `Content-Type` | Depends on the FastAPI version | Accepted |
 
+## Home Assistant, Apple Home and the firewall (1.11)
+
+| What | 1.11 | 2.0 | Why |
+|---|---|---|---|
+| `tailcam homekit` | Asks the running service | The same, and the same words. The settings table 1.10 printed is gone in both | |
+| Setup code in the terminal | Drawn by a Python library | Drawn by the program itself; same size and border | |
+| `firewall.json`, the note of what `network-setup` opened | Believed as written | Only `tcp/` and `udp/` ports and plain zone names are believed, and the file is made private even if it already existed with another mode | What it says ends up in commands run as root |
+| Taking rules back when `--remove` may not | The uninstaller asked the Python module | `tailcam network-setup --hand-over` prints the commands and forgets them. It is left out of `--help` | There is no Python module to ask |
+| Whether Windows runs it as administrator | Asked Windows through `ctypes` | Asked through PowerShell | No Windows-only code to maintain for one question |
+| Windows: the programs checked for a blocking rule | `python.exe`, `pythonw.exe` | `tailcam.exe`, `tailcamw.exe`, and the Python behind the add-on when there is one | Those are the programs that listen |
+| What the macOS and Windows notes call the program | Python | TailCam, or Python where HomeKit is meant | That is the name the system's prompt shows |
+| Two of `--check`, `--remove`, `--summary` at once | Refused in a frame drawn by the `rich` library | Plain, like every other usage error in 2.0 | |
+
 ## Not carried over
 
 | What | Why |

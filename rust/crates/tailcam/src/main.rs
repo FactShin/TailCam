@@ -19,10 +19,11 @@ mod app_cmd;
 mod config_cmd;
 mod doctor;
 mod fleet;
-mod homekit;
+mod home_cmd;
 mod logging;
 mod mcp_cmd;
 mod migrate;
+mod netsetup;
 mod plugins_cmd;
 mod probe;
 mod run;
@@ -90,8 +91,12 @@ enum Command {
     PluginInstall { plugin_id: String },
     /// Uninstall a drop-in plugin by id (file stem).
     PluginRemove { plugin_id: String },
-    /// Show the Apple HomeKit bridge configuration and readiness.
-    Homekit,
+    /// Let Apple Home and Home Assistant on your home network reach TailCam.
+    NetworkSetup(home_cmd::NetworkSetupArgs),
+    /// Apple HomeKit: setup code, state, on and off.
+    Homekit(home_cmd::HomekitArgs),
+    /// Home Assistant: find it, connect it, see its status.
+    Homeassistant(home_cmd::HomeAssistantArgs),
     /// Tailscale integration commands.
     #[command(subcommand, arg_required_else_help = true)]
     Tailscale(tailscale_cmd::TailscaleCommand),
@@ -158,7 +163,7 @@ fn verbosity(command: &Command) -> Option<Verbosity> {
         | Command::Mcp(_)
         | Command::App(_) => None,
         Command::InstallService | Command::UninstallService => Some(Verbosity::FromEnv),
-        Command::Doctor => Some(Verbosity::Errors),
+        Command::Doctor | Command::NetworkSetup(_) => Some(Verbosity::Errors),
         _ => Some(Verbosity::Warnings),
     }
 }
@@ -215,7 +220,9 @@ fn main() -> ExitCode {
         Some(Command::PluginRemove { plugin_id }) => {
             finish(plugins_cmd::remove_command(&plugin_id))
         }
-        Some(Command::Homekit) => finish(homekit::command()),
+        Some(Command::NetworkSetup(args)) => home_cmd::network_setup(&args),
+        Some(Command::Homekit(args)) => finish(home_cmd::homekit(&args)),
+        Some(Command::Homeassistant(args)) => finish(home_cmd::home_assistant(args)),
         Some(Command::Tailscale(command)) => finish(tailscale_cmd::command(command)),
         Some(Command::Mcp(McpCommand::Stdio)) => finish(mcp_cmd::stdio_command()),
         Some(Command::Addon(command)) => finish(addon_cmd::command(command)),
