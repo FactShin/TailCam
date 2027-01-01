@@ -190,11 +190,12 @@ class CameraWorker:
                             break
                         time.sleep(0.05)
                         continue
+                    captured_at = source.captured_at or time.monotonic()
                     failures = 0
                     transform = self.state.transform
                     if not transform.is_identity():
                         image = transform.apply(image)
-                    self.buffer.publish(image)
+                    self.buffer.publish(image, captured_at)
                     self._record_fps()
             finally:
                 source.close()

@@ -315,10 +315,12 @@ class ActiveLearningService:
             buffer = self._manager.get_buffer(camera_id)
             if buffer is None:
                 continue
-            frame = buffer.await_latest(-1, timeout=1.0)
+            frame = buffer.await_fresh()
             if frame is None:
                 continue
-            self._handle_frame(frame.image, camera_id=camera_id)
+            self._handle_frame(
+                frame.image, camera_id=camera_id, captured_ts=frame.timestamp
+            )
 
     def _process_dataset_batch(self, batch: int = 8) -> bool:
         """Run inference over a source dataset's not-yet-labeled samples.
@@ -368,6 +370,7 @@ class ActiveLearningService:
         image: np.ndarray,
         camera_id: str = "",
         existing_sample: DatasetSampleRecord | None = None,
+        captured_ts: float | None = None,
     ) -> None:
         backend = self._backend
         if backend is None:  # pragma: no cover - loop only runs after start()
@@ -400,7 +403,9 @@ class ActiveLearningService:
             )
             for d in (detections or [])
         ]
-        sample = existing_sample or self._save_sample(image, camera_id, decision, annotations)
+        sample = existing_sample or self._save_sample(
+            image, camera_id, decision, annotations, captured_ts
+        )
         if sample is None or sample.id is None:
             return
         if decision == "auto":
@@ -497,10 +502,12 @@ class ActiveLearningService:
         camera_id: str,
         decision: str,
         annotations: list[FrameAnnotation],
+        captured_ts: float | None = None,
     ) -> DatasetSampleRecord | None:
         self._role_check()
         from tailcam.streaming.encoder import encode_jpeg
 
+        ts = time.time() if captured_ts is None else captured_ts
         dataset_id = self._stats.dataset_id
         if enabled(self._storage_service):
             service = self._storage_service
@@ -521,14 +528,13 @@ class ActiveLearningService:
                 source=SAMPLE_SOURCE_AUTO if decision == "auto" else SAMPLE_SOURCE_REVIEW,
                 camera_id=camera_id,
                 host=self._host,
-                created_ts=time.time(),
+                created_ts=ts,
                 confidence=min(confidences) if confidences else None,
             )
             record.id = self._store.add_sample(record)
             alias(service, "sample", record.id, "file", artifact)
             alias(service, "sample", record.id, "thumbnail", thumb)
             return record
-        ts = time.time()
         stamp = datetime.fromtimestamp(ts).strftime("%Y%m%d-%H%M%S-%f")[:-3]
         safe = safe_filename(camera_id or "frame")
         frames_dir = paths.datasets_dir() / str(dataset_id) / "frames"

@@ -32,6 +32,11 @@ class CameraDescriptor:
 
 
 class CameraSource(ABC):
+    # When the device delivered the frame read() last returned, on
+    # time.monotonic(). None if the source cannot tell it apart from the moment
+    # read() returned.
+    captured_at: float | None = None
+
     @abstractmethod
     def open(self) -> bool: ...
 
@@ -228,9 +233,16 @@ class OpenCVCameraSource(CameraSource):
     def read(self) -> np.ndarray | None:
         if self._cap is None:
             return None
-        ok, frame = self._cap.read()
+        # VideoCapture.read() is these two calls. Apart, the frame's time is when
+        # the device delivered it, not when it was decoded, which on a Pi is
+        # tens of milliseconds later.
+        if not self._cap.grab():
+            return None
+        captured_at = time.monotonic()
+        ok, frame = self._cap.retrieve()
         if not ok or frame is None:
             return None
+        self.captured_at = captured_at
         return frame
 
     def grab(self) -> bool:
