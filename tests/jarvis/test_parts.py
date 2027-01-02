@@ -422,8 +422,9 @@ def test_a_bad_value_while_the_hub_is_running(store: Store) -> None:
     assert hub.config.daily_usd == 7 and '"daily_usd"' in hub.problem and "goes on as before" in hub.problem
     with pytest.raises(ConfigError):
         _ = Store(store.home).config
-    store.config_path.write_text('{"daily_usd": 9}')
-    assert hub.config.daily_usd == 9 and not hub.problem
+    # Another length, because Windows' clock may show the same time for both of these edits.
+    store.config_path.write_text('{"daily_usd": 12}')
+    assert hub.config.daily_usd == 12 and not hub.problem
 
 
 def test_two_changes_in_the_same_moment(store: Store) -> None:

@@ -206,6 +206,7 @@ def test_windows_setup_executes_before_services(isolated_env):
     harness.write_text(
         '$ErrorActionPreference = "Stop"\n'
         '$VenvPy = $env:TEST_PYTHON\n'
+        '$VenvDir = Split-Path $VenvPy\n'
         '$Preset = "hub"; $Port = 9123; $NodeName = "Windows hub"\n'
         '$HadPrevious = $false\n'
         'function Fail($why) { throw $why }\n'
