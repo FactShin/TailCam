@@ -86,7 +86,7 @@ class Store:
         self.home.mkdir(parents=True, exist_ok=True)
         if os.name == "posix":
             self.home.chmod(0o700)
-        self._cache: dict[Path, tuple[int, dict[str, Any]]] = {}
+        self._cache: dict[Path, tuple[tuple[int, int, int], dict[str, Any]]] = {}
 
     @property
     def config_path(self) -> Path:
@@ -133,9 +133,12 @@ class Store:
 
     def _read(self, path: Path) -> dict[str, Any]:
         try:
-            stamp = path.stat().st_mtime_ns
+            now = path.stat()
         except FileNotFoundError:
             return {}
+        # Windows' clock moves in steps of 15 ms, so the time alone misses the second of two quick
+        # changes. Every save makes a new file, and that has another number.
+        stamp = (now.st_mtime_ns, now.st_ino, now.st_size)
         cached = self._cache.get(path)
         if cached and cached[0] == stamp:
             return cached[1]

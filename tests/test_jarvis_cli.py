@@ -146,6 +146,7 @@ def test_where_tailcam_listens(isolated_env, monkeypatch, host, address):
 
 def test_without_its_packages(monkeypatch, pip, isolated_env):
     monkeypatch.setattr(jarvis_cli, "_missing", lambda: ["openai"])
+    monkeypatch.setattr(service, "is_installed", lambda: False)
     for words in (["setup"], ["doctor"], ["install-service"], ["start"]):
         done = jarvis(*words)
         assert done.exit_code == 1

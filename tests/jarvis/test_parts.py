@@ -356,6 +356,17 @@ def test_a_port_the_computer_keeps_for_itself(store: Store, capsys: pytest.Captu
     assert f"won't let Jarvis use port {port}" in said and "config.json" in said
 
 
+def test_two_changes_in_the_same_moment(store: Store) -> None:
+    """A login in one window and the running hub: both have to see what the other saved last."""
+    hub = Store(store.home)
+    store.save_config(brain="chatgpt")
+    stamp = store.config_path.stat().st_mtime_ns
+    assert hub.config.brain == "chatgpt"
+    store.save_config(brain="claude")
+    os.utime(store.config_path, ns=(stamp, stamp))  # as on a computer with a coarse clock
+    assert hub.config.brain == "claude"
+
+
 def test_doctor(store: Store, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     store.save_config(tailcam_url="http://127.0.0.1:9", port=9)
     monkeypatch.setattr(cli, "_tailnet_link", lambda store, set_up: cli.Link(problem="No tailnet.", fix="Join one."))
