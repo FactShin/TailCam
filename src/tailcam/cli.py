@@ -12,6 +12,7 @@ from rich.table import Table
 
 from tailcam import __version__, paths
 from tailcam.config import AppConfig, NodeConfig
+from tailcam.jarvis_cli import jarvis_app
 from tailcam.logging_setup import setup_logging
 from tailcam.node import ROLE_PRESETS, NodeConfigError, validate_node_name, validate_roles
 
@@ -19,6 +20,8 @@ app = typer.Typer(
     help="TailCam — view any webcam from anywhere over Tailscale.",
     no_args_is_help=True,
     rich_markup_mode="rich",
+    # A crash report must not print the keys and tokens a command was working with.
+    pretty_exceptions_show_locals=False,
 )
 tailscale_app = typer.Typer(help="Tailscale integration commands.", no_args_is_help=True)
 app.add_typer(tailscale_app, name="tailscale")
@@ -29,6 +32,7 @@ desktop_app = typer.Typer(
     invoke_without_command=True,
 )
 app.add_typer(desktop_app, name="app")
+app.add_typer(jarvis_app, name="jarvis")
 
 console = Console()
 
@@ -504,7 +508,7 @@ def restart() -> None:
 @tailscale_app.command("serve")
 def tailscale_serve(
     https_port: int | None = typer.Option(
-        None, "--https-port", help="Tailnet HTTPS port (443, 8443, or 10000). Saved to config."
+        None, "--https-port", help="Tailnet HTTPS port (default 8443). Saved to config."
     ),
 ) -> None:
     """Expose the TailCam web UI over HTTPS within your tailnet.
@@ -684,11 +688,14 @@ def update(
     if not upd.run_pip_upgrade():
         typer.echo("pip install failed — try re-running the install script.")
         raise typer.Exit(code=1)
-    from tailcam.service import installer
+    from tailcam.service import installer, jarvis
 
     # install(), not restart(): re-rendering the unit migrates nodes still on
     # the legacy anycam.service/com.anycam names, and it restarts either way.
-    msg = installer.install() if installer.is_installed() else installer.restart()
+    if installer.is_installed():
+        msg = installer.install()
+    else:  # TailCam is run by hand; Jarvis may still be a service
+        msg = installer.restart() + jarvis.bring_along()
     typer.echo(msg)
     # This process still has the old module loaded; ask a fresh interpreter
     # what pip actually left on disk before claiming success.

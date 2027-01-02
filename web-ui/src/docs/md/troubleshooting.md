@@ -26,7 +26,7 @@ processes (`tailscale status` polls, ffmpeg, PowerShell) used to open a visible
 console each time they ran — which was constantly. All background subprocesses
 now start with the no-window flag, and Tailscale status is cached so it spawns
 far less often. Update TailCam and restart the service
-(`tailcam service restart`) if you still see them.
+(`tailcam restart`) if you still see them.
 
 ## A camera is "offline" or "degraded"
 
@@ -85,6 +85,18 @@ The training engine (Ultralytics/PyTorch) isn't installed. Install it to enable
   verified identity? Unverified callers get 401. See [MCP security](mcp-security).
 - Admin tools denied? The caller's tailnet role isn't `admin`. See
   [Security](security).
+
+## Jarvis doesn't answer, or can't do something
+
+Ask it what is wrong:
+
+```bash
+tailcam jarvis doctor
+```
+
+It checks the OpenAI key, the brain, TailCam, the background service and Tailscale, and
+says how to fix each one. The [Jarvis](jarvis#when-something-goes-wrong) page lists the
+messages you may see on the phone.
 
 ## Config got into a bad state
 

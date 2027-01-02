@@ -8,10 +8,27 @@ $LegacyVenvDir = Join-Path $env:LOCALAPPDATA "AnyCam\venv"
 $DataDirs = @((Join-Path $env:LOCALAPPDATA "TailCam"), (Join-Path $env:LOCALAPPDATA "AnyCam"))
 $TailcamBin = Join-Path $VenvDir "Scripts\tailcam.exe"
 $LegacyBin = Join-Path $LegacyVenvDir "Scripts\anycam.exe"
+# Jarvis (the optional voice assistant) keeps API keys in its folder, so that
+# folder gets a question of its own.
+$JarvisTask = "TailCam Jarvis"
+$JarvisDirs = @(Join-Path $env:LOCALAPPDATA "jarvis-hub")
+if ($env:JARVIS_HOME) { $JarvisDirs += $env:JARVIS_HOME }
+if ($env:TAILCAM_DATA_DIR) { $JarvisDirs += Join-Path $env:TAILCAM_DATA_DIR "jarvis" }
 
 function Info($m) { Write-Host "==> $m" -ForegroundColor Cyan }
 
 Info "Removing TailCam"
+# Jarvis first, while the virtualenv is still there: its own command also turns
+# off its Tailscale address. No stdin, so that it never stops to ask something.
+if (Get-ScheduledTask -TaskName $JarvisTask -ErrorAction SilentlyContinue) {
+  if (Test-Path $TailcamBin) { $null | & $TailcamBin jarvis uninstall-service }
+  if (Get-ScheduledTask -TaskName $JarvisTask -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName $JarvisTask -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $JarvisTask -Confirm:$false -ErrorAction SilentlyContinue
+    Info "Removed the Jarvis logon task"
+    Info "If Tailscale still shares port 8444 for it, run: tailscale serve --https 8444 off"
+  }
+}
 if (Test-Path $TailcamBin) { & $TailcamBin app uninstall 2>$null; & $TailcamBin uninstall-service }
 elseif (Test-Path $LegacyBin) { & $LegacyBin uninstall-service }
 # Cover the desktop shortcut even if the venv is already gone.
@@ -58,7 +75,18 @@ foreach ($v in @($VenvDir, $LegacyVenvDir)) {
 if (-not $KeepData) {
   foreach ($d in $DataDirs) {
     if (Test-Path $d) {
-      $ans = Read-Host "Delete stored media and database at $d? [y/N]"
+      $note = ""
+      foreach ($j in $JarvisDirs) {
+        if ((Test-Path $j) -and $j.StartsWith("$d\", [StringComparison]::OrdinalIgnoreCase)) { $note = " Jarvis's settings and API keys are in there too." }
+      }
+      $ans = Read-Host "Delete stored media and database at ${d}?$note [y/N]"
+      if ($ans -match '^[yY]') { Remove-Item -Recurse -Force $d; Info "Deleted $d" }
+      else { Info "Kept $d" }
+    }
+  }
+  foreach ($d in $JarvisDirs) {
+    if (Test-Path $d) {
+      $ans = Read-Host "Delete Jarvis's settings, API keys and notes at ${d}? [y/N]"
       if ($ans -match '^[yY]') { Remove-Item -Recurse -Force $d; Info "Deleted $d" }
       else { Info "Kept $d" }
     }

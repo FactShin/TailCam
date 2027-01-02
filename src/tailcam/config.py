@@ -102,8 +102,8 @@ class StorageConfig:
 class TailscaleConfig:
     auto_serve: bool = True
     # Tailnet-facing HTTPS port. 8443 keeps TailCam off the root URL (443) so it
-    # won't clobber another app already served there. Tailscale allows 443,
-    # 8443, and 10000 for serve/funnel.
+    # won't clobber another app already served there. Only Tailscale's public
+    # Funnel is limited to 443, 8443 and 10000.
     serve_port: int = 8443
 
 

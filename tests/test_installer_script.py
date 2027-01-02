@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = (ROOT / "install.ps1").read_text(encoding="utf-8")
+UNINSTALL = (ROOT / "uninstall.ps1").read_text(encoding="utf-8")
 
 
 def test_fail_never_exits_the_host():
@@ -75,7 +76,12 @@ def test_failed_install_restores_previous():
     assert "Move-Item $BackupDir $VenvDir" in body
     assert "Stop-TailCamProcesses" in body
     assert 'Disable-ScheduledTask -TaskName "TailCam"' in body
-    assert "Start-ScheduledTask" not in body
+    # TailCam stays stopped. Jarvis, if there is one and it was running, doesn't.
+    assert re.findall(r"Start-ScheduledTask.*", body) == [
+        'Start-ScheduledTask -TaskName "TailCam Jarvis" -ErrorAction SilentlyContinue'
+    ]
+    restored = body.index("Move-Item $BackupDir $VenvDir")
+    assert restored < body.index("if ($JarvisWasRunning)") < body.index("Start-ScheduledTask")
     # Every install failure path routes through the restore helper.
     assert SCRIPT.count("Restore-Previous ") >= 3  # venv fail, pip fail(s), exe missing
     # The backup is only discarded after tailcam.exe is verified present.
@@ -148,6 +154,40 @@ def test_tray_relaunched_after_install():
     assert "'-m','tailcam','app','--no-window'" in tail
 
 
+def test_jarvis_survives_the_rebuilt_venv():
+    # A new venv has no extras, and every `tailcam update` on Windows builds one.
+    looked = SCRIPT.index("$HadJarvis = Test-JarvisPackages $VenvDir")
+    assert looked < SCRIPT.index("Move-Item $VenvDir $BackupDir")
+    start = SCRIPT.index("  if ($HadJarvis) {")
+    block = SCRIPT[start:SCRIPT.index("  # New install verified", start)]
+    # Same source and version as TailCam, after it and before the service step that
+    # starts Jarvis again.
+    assert SCRIPT.index("& $VenvPy -m pip install $Spec") < start
+    assert start < SCRIPT.index("& $VenvPy -m tailcam install-service")
+    assert '$JarvisSpec = "tailcam[jarvis]==$Version"' in block
+    assert 'if ($Ref) { $JarvisSpec = "tailcam[jarvis] @ $Spec" }' in block
+    # Best effort: it says what to do, and never undoes the install.
+    assert "run: tailcam jarvis install" in block
+    assert "Restore-Previous" not in block and "Fail" not in block
+    # Its service holds files of the old venv open, so it stops with the others.
+    stop = SCRIPT[SCRIPT.index("function Stop-TailCamProcesses"):]
+    assert 'Stop-ScheduledTask -TaskName "TailCam Jarvis"' in stop[:stop.index("\n}\n")]
+
+
+def test_uninstaller_takes_jarvis_service_first_and_asks_about_its_keys():
+    block = UNINSTALL[UNINSTALL.index("if (Get-ScheduledTask -TaskName $JarvisTask"):]
+    block = block[:block.index("\n}\n")]
+    assert "& $TailcamBin jarvis uninstall-service" in block
+    assert "Unregister-ScheduledTask -TaskName $JarvisTask -Confirm:$false" in block
+    assert UNINSTALL.index(block) < UNINSTALL.index("Remove-Item -Recurse -Force $v")
+    # The folder holds API keys: gone only after a yes to a question that says so.
+    tail = UNINSTALL[UNINSTALL.index("if (-not $KeepData)"):]
+    ask = tail.index('Read-Host "Delete Jarvis\'s settings, API keys and notes at ${d}? [y/N]"')
+    assert "if ($ans -match '^[yY]') { Remove-Item -Recurse -Force $d" in tail[ask:]
+    # "$d?" would be a variable of that name, and the question would lack the folder.
+    assert "$d?" not in UNINSTALL
+
+
 def test_windows_setup_executes_before_services(isolated_env):
     import os
     import subprocess
@@ -181,15 +221,16 @@ def test_windows_setup_executes_before_services(isolated_env):
     assert AppConfig.load().node.roles == []
     assert AppConfig.load().server.port == 9123
     original = paths.config_file().read_bytes()
-    # Also parse the complete installer with the actual Windows parser.
+    # Also parse the complete scripts with the actual Windows parser.
     command = (
         '$tokens=$null; $errors=$null; '
         '[System.Management.Automation.Language.Parser]::ParseFile('
         '$env:TEST_INSTALLER, [ref]$tokens, [ref]$errors) | Out-Null; '
         'if ($errors.Count) { throw ($errors | Out-String) }'
     )
-    subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
-        env=dict(os.environ, TEST_INSTALLER=str(ROOT / "install.ps1")), check=True,
-    )
+    for name in ("install.ps1", "uninstall.ps1"):
+        subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+            env=dict(os.environ, TEST_INSTALLER=str(ROOT / name)), check=True,
+        )
     assert paths.config_file().read_bytes() == original

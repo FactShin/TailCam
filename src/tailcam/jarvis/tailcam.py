@@ -1,0 +1,237 @@
+"""Talks to TailCam, the owner's camera system, over its own web API.
+
+Cameras on other computers are reached through the one TailCam we talk to: it
+gives each camera a proxy_prefix and passes the request on.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import difflib
+import time
+from collections.abc import AsyncGenerator, Awaitable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, TypeVar
+from urllib.parse import quote
+
+import httpx2
+
+T = TypeVar("T")
+
+
+class TailCamError(Exception):
+    """Something the owner or the model should be told, in plain words."""
+
+
+class TailCamRefused(TailCamError):
+    """TailCam answered, and the answer was no. Nothing was done."""
+
+
+@dataclass(frozen=True)
+class Camera:
+    id: str
+    name: str
+    host: str
+    prefix: str
+    status: str
+    recording: bool
+    problem: str
+
+    @property
+    def online(self) -> bool:
+        return self.status == "online"
+
+    def path(self, before: str, after: str) -> str:
+        """Camera ids can hold slashes (/dev/video0); TailCam's routes expect them bare."""
+        return f"{self.prefix}{before}{quote(self.id, safe='/')}{after}"
+
+
+@dataclass(frozen=True)
+class Event:
+    camera: str
+    start: datetime
+    seconds: float | None
+    label: str
+    description: str
+
+
+@dataclass(frozen=True)
+class Picture:
+    camera: Camera
+    jpeg: bytes
+    taken: datetime
+
+
+class TailCam:
+    def __init__(self, url: str, *, timeout: float = 6.0) -> None:
+        self.url = url.rstrip("/")
+        # trust_env off: a system proxy must never sit between us and the owner's own network.
+        self._http = httpx2.AsyncClient(
+            base_url=self.url, timeout=httpx2.Timeout(timeout, connect=3.0), trust_env=False, follow_redirects=False
+        )
+
+    async def close(self) -> None:
+        await self._http.aclose()
+
+    async def cameras(self) -> list[Camera]:
+        rows = await self._json("GET", "/api/cameras")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) and "id" in row for row in rows):
+            raise TailCamError(f"Something answers at {self.url}, but it isn't TailCam.")
+        names = [str(row.get("name") or row["id"]) for row in rows]
+        return [
+            Camera(
+                id=str(row["id"]),
+                # Two cameras can share a name on different computers; the host tells them apart.
+                name=f"{name} on {row.get('host')}" if names.count(name) > 1 and row.get("host") else name,
+                host=str(row.get("host") or ""),
+                prefix=str(row.get("proxy_prefix") or ""),
+                status=str(row.get("status") or "offline"),
+                recording=bool(row.get("recording")),
+                problem=str(row.get("last_error") or ""),
+            )
+            for name, row in zip(names, rows, strict=True)
+        ]
+
+    async def find(self, wanted: str) -> Camera:
+        """The camera the owner means, from a name said out loud."""
+        cameras = await self.cameras()
+        if not cameras:
+            raise TailCamError("TailCam is running but has no cameras.")
+        key = wanted.strip().lower()
+        names = ", ".join(camera.name for camera in cameras)
+        exact = [camera for camera in cameras if key in (camera.name.lower(), camera.id.lower())]
+        near = exact or [camera for camera in cameras if key and key in camera.name.lower()]
+        if not near:
+            close = difflib.get_close_matches(key, [camera.name.lower() for camera in cameras], n=1, cutoff=0.6)
+            near = [camera for camera in cameras if camera.name.lower() in close]
+        if len(near) == 1:
+            return near[0]
+        if len(near) > 1:
+            raise TailCamError(f"More than one camera fits '{wanted}': {', '.join(c.name for c in near)}. Which one?")
+        raise TailCamError(f"There is no camera called '{wanted}'. The cameras are: {names}.")
+
+    async def look(self, camera: Camera, *, timeout: float = 9.0) -> Picture:
+        """A picture taken now.
+
+        TailCam stops decoding a camera nobody has watched for a few seconds. The
+        first frame of its stream is then the last picture it had, however old,
+        and before TailCam 1.10.1 its snapshots were too. The second frame of the
+        stream is new with every version, so that is the one to use.
+        """
+        if not camera.online:
+            raise TailCamError(f"{camera.name} is offline. {camera.problem}".strip())
+        frames = self._frames(camera)
+
+        async def second_frame() -> bytes:
+            await frames.__anext__()
+            return await frames.__anext__()
+
+        try:
+            jpeg = await _within(timeout, second_frame())
+        except (asyncio.TimeoutError, StopAsyncIteration):
+            raise TailCamError(f"{camera.name} is on but isn't sending new pictures right now.") from None
+        finally:
+            await frames.aclose()
+        return Picture(camera, jpeg, datetime.now().astimezone())
+
+    async def _frames(self, camera: Camera) -> AsyncGenerator[bytes, None]:
+        path = camera.path("/stream/", ".mjpg")
+        try:
+            async with self._http.stream("GET", path, params={"fps": 10, "w": 1280, "q": 85}) as reply:
+                if reply.status_code != 200:
+                    await reply.aread()
+                    raise TailCamError(f"TailCam could not open {camera.name}: {_detail(reply)}")
+                buffer = b""
+                async for chunk in reply.aiter_bytes():
+                    buffer += chunk
+                    while True:
+                        head, gap, rest = buffer.partition(b"\r\n\r\n")
+                        length = _content_length(head) if gap else None
+                        if length is None or len(rest) < length:
+                            if len(buffer) > 20_000_000:
+                                raise TailCamError(f"{camera.name} sent something that isn't a picture.")
+                            break
+                        buffer = rest[length:]
+                        yield rest[:length]
+        except httpx2.HTTPError as exc:
+            raise self._unreachable(exc) from exc
+
+    async def events(self, *, hours: float, camera: Camera | None = None, limit: int = 15) -> list[Event]:
+        params: dict[str, Any] = {"limit": 100}
+        if camera is not None:
+            params["camera_id"] = camera.id
+        rows, cameras = await asyncio.gather(self._json("GET", "/api/events", params=params), self.cameras())
+        names = {(item.host, item.id): item.name for item in cameras}
+        since = time.time() - hours * 3600
+        events = []
+        for row in rows if isinstance(rows, list) else []:
+            start = float(row.get("start_ts") or 0)
+            end = row.get("end_ts")
+            host = str(row.get("host") or "")
+            if start < since or (camera is not None and host != camera.host):
+                continue
+            events.append(
+                Event(
+                    camera=names.get((host, str(row.get("camera_id"))), str(row.get("camera_id"))),
+                    start=datetime.fromtimestamp(start).astimezone(),
+                    seconds=round(end - start, 1) if end else None,
+                    label=str(row.get("label") or "movement"),
+                    description=str(row.get("description") or ""),
+                )
+            )
+        return events[:limit]
+
+    async def start_recording(self, camera: Camera) -> None:
+        await self._json("POST", camera.path("/api/cameras/", "/recording/start"))
+
+    async def stop_recording(self, camera: Camera) -> bool:
+        """True if a recording was stopped, False if nothing was recording."""
+        path = camera.path("/api/cameras/", "/recording/stop")
+        try:
+            reply = await self._http.post(path)
+        except httpx2.HTTPError as exc:
+            raise self._unreachable(exc) from exc
+        if reply.status_code == 409:
+            return False
+        if reply.status_code != 200:
+            raise TailCamError(f"TailCam would not stop {camera.name}: {_detail(reply)}")
+        return True
+
+    async def _json(self, method: str, path: str, **kwargs: Any) -> Any:
+        try:
+            reply = await self._http.request(method, path, **kwargs)
+        except httpx2.HTTPError as exc:
+            raise self._unreachable(exc) from exc
+        if reply.status_code >= 300:
+            kind = TailCamRefused if reply.status_code < 500 else TailCamError
+            raise kind(f"TailCam said no: {_detail(reply)}.")
+        try:
+            return reply.json()
+        except ValueError as exc:
+            raise TailCamError(f"Something answers at {self.url}, but it isn't TailCam.") from exc
+
+    def _unreachable(self, exc: httpx2.HTTPError) -> TailCamError:
+        if isinstance(exc, httpx2.ConnectError | httpx2.ConnectTimeout):
+            return TailCamError(f"TailCam isn't answering at {self.url}. Is it running?")
+        return TailCamError(f"TailCam at {self.url} took too long or dropped the line.")
+
+
+async def _within(seconds: float, work: Awaitable[T]) -> T:
+    return await asyncio.wait_for(work, seconds)
+
+
+def _content_length(head: bytes) -> int | None:
+    for line in head.split(b"\r\n"):
+        name, _, value = line.partition(b":")
+        if name.strip().lower() == b"content-length" and value.strip().isdigit():
+            return int(value)
+    return None
+
+
+def _detail(reply: httpx2.Response) -> str:
+    try:
+        detail = reply.json().get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    return str(detail) if detail else f"error {reply.status_code}"

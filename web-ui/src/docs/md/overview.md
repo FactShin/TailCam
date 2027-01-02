@@ -26,6 +26,7 @@ never have to leave the app.
   camera across every device in one grid. See [Fleet](fleet).
 - **Agent control (MCP).** Drive TailCam from Codex, Claude, Hermes, or
   OpenClaw through the built-in Model Context Protocol server. See [MCP overview](mcp-overview).
+- **Jarvis voice assistant (optional).** Talk to your cameras from your phone. It uses your own OpenAI API key and is not installed until you add it. See [Jarvis](jarvis).
 
 ## How it's built
 
@@ -33,7 +34,8 @@ TailCam is a single Python application that serves a FastAPI backend and this
 React dashboard. Capture and storage run on your devices. Tailscale provides
 the network and identity for remote access. Optional notification and
 AI-provider integrations can send events or frames to configured external
-services; see the [FAQ](faq).
+services, and the optional [Jarvis](jarvis) sends your voice and pictures to OpenAI
+while you talk to it; see the [FAQ](faq).
 
 ## Where to go next
 
@@ -41,6 +43,7 @@ services; see the [FAQ](faq).
 - Setting up remote access? See [Tailscale setup](tailscale).
 - Running more than one node? See [Fleet](fleet).
 - Connecting an AI agent? See [MCP overview](mcp-overview) and [Connecting agents](mcp-connect).
+- Want to ask your cameras out loud? See [Jarvis](jarvis).
 - Looking for a specific setting or command? See the [Configuration reference](configuration),
   [CLI reference](cli), and [API reference](api).
 - Something not working? See [Troubleshooting](troubleshooting) and the [FAQ](faq).

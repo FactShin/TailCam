@@ -12,6 +12,14 @@ for d in "${TAILCAM_DATA_DIR:-}" "${ANYCAM_DATA_DIR:-}" \
          "${HOME}/.local/share/tailcam" "${HOME}/.local/share/anycam"; do
     [ -n "$d" ] && [ -d "$d" ] && DATA_DIRS+=("$d")
 done
+# Jarvis (the optional voice assistant) keeps API keys in its folder, so that
+# folder gets a question of its own.
+JARVIS_DIRS=()
+for d in "${JARVIS_HOME:-}" "${TAILCAM_DATA_DIR:+${TAILCAM_DATA_DIR}/jarvis}" \
+         "${XDG_DATA_HOME:-${HOME}/.local/share}/jarvis-hub"; do
+    [ -n "$d" ] && [ -d "$d" ] && JARVIS_DIRS+=("$d")
+done
+JARVIS_UNIT="${HOME}/.config/systemd/user/tailcam-jarvis.service"
 BIN=""
 [ -x "${VENV_DIR}/bin/tailcam" ] && BIN="${VENV_DIR}/bin/tailcam"
 [ -z "$BIN" ] && [ -x "${LEGACY_VENV_DIR}/bin/anycam" ] && BIN="${LEGACY_VENV_DIR}/bin/anycam"
@@ -24,20 +32,35 @@ LINGER_MARKER="${HOME}/.local/share/tailcam/.linger-enabled-by-installer"
 UVC_CONF=/etc/modprobe.d/tailcam-uvcvideo.conf
 
 # Ask on the terminal even under `curl … | bash` (stdin is the pipe there).
+# The question goes to stderr: callers read the answer from stdout.
 ask() {
     local prompt="$1" reply=""
-    printf '%s' "$prompt"
+    printf '%s' "$prompt" >&2
     if [ -t 0 ]; then
         read -r reply
     elif [ -c /dev/tty ]; then
         read -r reply </dev/tty || reply=""
     else
-        echo "(no terminal — keeping)"
+        echo "(no terminal — keeping)" >&2
     fi
     printf '%s' "$reply"
 }
 
 log "Removing TailCam"
+# Jarvis first, while the virtualenv is still there: its own command also turns
+# off its Tailscale address. No stdin, so that it never stops to ask something.
+if [ -f "$JARVIS_UNIT" ]; then
+    if [ -n "$BIN" ]; then "$BIN" jarvis uninstall-service </dev/null || true; fi
+    if [ -f "$JARVIS_UNIT" ]; then
+        systemctl --user disable --now tailcam-jarvis.service 2>/dev/null || true
+        rm -f "$JARVIS_UNIT"
+        systemctl --user daemon-reload 2>/dev/null || true
+        log "Removed the Jarvis service"
+        if tailscale serve status 2>/dev/null | grep -q ':8444'; then
+            log "Tailscale still shares port 8444. If that was Jarvis: tailscale serve --https=8444 off"
+        fi
+    fi
+fi
 if [ -n "$BIN" ]; then
     "$BIN" uninstall-service || true
     "$BIN" tailscale serve-off >/dev/null 2>&1 || true
@@ -76,7 +99,16 @@ fi
 
 for d in ${DATA_DIRS[@]+"${DATA_DIRS[@]}"}; do
     [ -d "$d" ] || continue
-    reply="$(ask "Delete stored media and database at $d? [y/N] ")"
+    note=""
+    for j in ${JARVIS_DIRS[@]+"${JARVIS_DIRS[@]}"}; do
+        case "$j" in "$d"/*) note=" Jarvis's settings and API keys are in there too." ;; esac
+    done
+    reply="$(ask "Delete stored media and database at $d?${note} [y/N] ")"
+    case "$reply" in [yY]*) rm -rf "$d"; log "Deleted ${d}" ;; *) log "Kept ${d}" ;; esac
+done
+for d in ${JARVIS_DIRS[@]+"${JARVIS_DIRS[@]}"}; do
+    [ -d "$d" ] || continue
+    reply="$(ask "Delete Jarvis's settings, API keys and notes at $d? [y/N] ")"
     case "$reply" in [yY]*) rm -rf "$d"; log "Deleted ${d}" ;; *) log "Kept ${d}" ;; esac
 done
 log "TailCam uninstalled."

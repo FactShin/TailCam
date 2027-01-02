@@ -81,6 +81,24 @@ florence2 = ["torch>=2.2", "transformers>=4.44", "timm>=1.0", "einops>=0.8", "pi
 # unsloth pins CUDA-specific wheels, so it is deliberately not an extra here.
 qwen-vl = ["torch>=2.2", "transformers>=4.49", "qwen-vl-utils>=0.0.8",
            "accelerate>=1.0", "pillow>=10"]
+# The voice assistant (`tailcam jarvis`). `tailcam jarvis install` adds it.
+jarvis = [
+    "anthropic>=2.25,<3",
+    "openai[realtime]>=3.76,<4",
+    "httpx2>=2.12,<3",
+    "pyjwt[crypto]>=2.10,<3",
+    "starlette>=1.0,<2",
+    "uvicorn>=0.40,<1",
+    "qrcode>=8,<9",
+    "platformdirs>=4,<5",
+]
+# What Jarvis's own tests (tests/jarvis) need on top of it.
+jarvis-dev = [
+    "aiortc>=1.14",
+    "pillow>=11",
+    # The last aiortc for Python 3.10 can't shake hands with a newer pyOpenSSL.
+    "pyopenssl<26.5; python_version < '3.11'",
+]
 dev = [
     "pytest~=8.3",
     "pytest-asyncio~=0.24",
@@ -115,6 +133,11 @@ target-version = "py310"
 select = ["E", "F", "I", "UP", "B", "W"]
 # B008: FastAPI uses `Depends()` as a default argument by design.
 ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+# A copy of the hub, written for lines of 120.
+"src/tailcam/jarvis/**" = ["E501"]
+"tests/jarvis/**" = ["E501"]
 
 [tool.mypy]
 # Typecheck under the running interpreter: numpy ≥2.5 ships PEP 695 `type`

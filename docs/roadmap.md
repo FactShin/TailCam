@@ -1,6 +1,6 @@
 # TailCam: source-of-truth update roadmap and implementation handoff
 
-Prepared for Wayne Scire · 13 September 2026 · Document revision **r9**
+Prepared for Wayne Scire · 2 January 2027 · Document revision **r10**
 
 **Status:** PRs #85–#90 are merged. Readiness release 1.9.2 is on main at `ea6559678e0177e603b1d0db1919372f42e75d86`; [main tests](https://github.com/FactShin/TailCam/actions/runs/34769299687), [automatic publication](https://github.com/FactShin/TailCam/actions/runs/34769439994), and a fresh [PyPI 1.9.2](https://pypi.org/project/tailcam/1.9.2/) install are verified. The live Mac was upgraded with its configuration, identity and media references preserved. Unified storage 1.10.0 is locally validated in [PR #91](https://github.com/FactShin/TailCam/pull/91) on `feat/unified-storage-1.10.0`; platform CI remains a merge gate. The current user request continues through 1.13, with a separate dependent PR per feature release. **Authoritative implementation roadmap:** this repository file, imported from the supplied r2 planning snapshot on 2026-09-11. Document revisions and application release versions are separate.
 
@@ -189,6 +189,8 @@ Keep live frames latest-only. Persist recording/transfer/export jobs. Keep SQLit
 ## 4. Exact proposed release sequence
 
 This sequence began from the reviewed 1.8.4 baseline. The 1.8.5 fixes and 1.8.6 dependency-security patch are merged; 1.9.0 feature work has begun. Later versions remain proposed and must be reconciled with published releases before implementation. A release can contain several related features; each subtask does not need its own version.
+
+**Numbers from 1.11.0 on have moved.** Release 1.11.0 is the optional [Jarvis voice assistant](releases/1.11.0.md), which was not in this plan. Everything this document plans as 1.11.0 or later keeps its order and its dependencies, and ships under the next free number. Jarvis is not the local voice assistant planned as 1.15.0: its voice always runs at OpenAI and does not work offline. That work stays planned.
 
 | Release | Deliverable | Why this bump | Dependency |
 |---|---|---|---|
@@ -581,6 +583,7 @@ The original 1.8.4 review below remains historical evidence.
 | 1.9.2 | Runtime readiness | Released; [PR #90](https://github.com/FactShin/TailCam/pull/90) merged and PyPI verified | Six conservative task checks, CPU/RAM/media observations, explicit bounded Ollama inventory, passive Settings and safe fleet/health errors, and protection against older polling responses replacing explicit probe results. 919 Python tests and 17 browser tests passed; hardware, preview and lean-package gates remain open. See [1.9.2 notes](releases/1.9.2.md) |
 | 1.10.0 | Unified storage | Locally validated; [PR #91](https://github.com/FactShin/TailCam/pull/91) | Real HTTP between isolated processes verifies capture-only remote snapshots, zero source JPEGs, offline catalog and receiver crash/resume. Migration, policy, security, producer and browser tests are implemented. See [release notes](releases/1.10.0.md) |
 | 1.10.1 | Snapshots taken when asked | Validated; [PR #98](https://github.com/FactShin/TailCam/pull/98) | Every one-shot read waits for a frame captured after the request; dashboard dependency security from PRs #94–#97. See [release notes](releases/1.10.1.md) |
+| 1.11.0 | Jarvis voice assistant (optional) | In progress; implementation under validation | A separate program, added with `tailcam jarvis install`; without it nothing changes. Tested against stand-ins for OpenAI and Anthropic, not with real accounts. It takes the number 1.11.0, so the planned rows below move to the next free numbers (section 4). See [release notes](releases/1.11.0.md) |
 | 1.11.0 | Workload routing + Training Supervisor | Planned | Durable jobs, enforced budgets, no model activation |
 | 1.12.0 | Timelapse projects | Planned | Long capture/re-render recovery |
 | 1.13.0 | Granular UI/settings/privacy | Planned | Effective settings, scope, source masks |
@@ -603,7 +606,7 @@ Update this record in the authoritative file before handing work back. Replace o
 
 | Field | Current value |
 |---|---|
-| Document revision/date | r9 / 2026-09-13 |
+| Document revision/date | r10 / 2027-01-02. This revision adds the 1.11.0 row, the note on numbers in section 4 and its history line; the fields below are as of r9 |
 | Last verified code baseline | main / ea6559678e0177e603b1d0db1919372f42e75d86 / 1.9.2; main CI, public wheel/sdist and fresh install verified |
 | Active implementation branch/PR | `feat/unified-storage-1.10.0`; [PR #91](https://github.com/FactShin/TailCam/pull/91) |
 | Completed in this session | Validated and merged #90; verified automatic PyPI 1.9.2 publication and exact package contents; upgraded the live Mac preserving configuration and identity; implemented 1.10 with three parallel agents |
@@ -645,6 +648,7 @@ Measure and record numeric Pi memory/CPU targets, maximum camera modes/counts, s
 | r7 | Reconciles the existing installer PR, fixes setup dry-run and startup rollback gaps, and records exact-source review and release checks before continuing readiness work |
 | r8 | Records the verified installer merge, task readiness implementation and validation, passive Settings fixes, and credential-safe fleet diagnostics |
 | r9 | Records verified PR #90 merge/publication/live Mac upgrade and unified storage implementation with separate release PRs requested through 1.13 |
+| r10 | Adds the optional Jarvis voice assistant as 1.11.0, moves the features planned as 1.11.0 and later to the next free numbers, and keeps the local voice work planned as 1.15.0 open |
 
 ## Validation recorded for the original architecture review
 

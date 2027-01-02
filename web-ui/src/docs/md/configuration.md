@@ -13,6 +13,7 @@ in SQLite instead.
 - An unreadable or invalid existing file stops startup and stays intact. Fix it
   with `tailcam config --edit`, then restart. TailCam never replaces a broken
   hub configuration with defaults that could enable cameras or AI.
+- The optional [Jarvis](jarvis#settings-and-limits) voice assistant is not configured here. It has its own folder with a `config.json`.
 
 ## `[node]`
 
@@ -146,7 +147,7 @@ See [Tailscale setup](tailscale).
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `auto_serve` | `true` | Run `tailscale serve` on startup. |
-| `serve_port` | `8443` | Tailnet HTTPS port — **443, 8443, or 10000 only**. |
+| `serve_port` | `8443` | Tailnet HTTPS port. Any free port works; use the same one on every node of a fleet. |
 
 ## `[peers]`
 

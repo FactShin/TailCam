@@ -74,3 +74,4 @@ automatically — its cameras appear in your grid. See [Fleet](fleet).
 - [AI analysis](ai-analysis) — label motion events locally
 - [Training](training) — build your own detection models
 - [MCP overview](mcp-overview) — let an AI agent drive TailCam
+- [Jarvis](jarvis) — optional: talk to your cameras from your phone

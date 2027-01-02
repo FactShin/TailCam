@@ -104,11 +104,16 @@ def _launchd_plist_path(label: str = LAUNCHD_LABEL) -> Path:
 
 
 def install() -> str:
+    """Register and (re)start the service. Every update ends here, so Jarvis comes along too."""
+    from tailcam.service import jarvis
+
     if sys.platform == "win32":
-        return _install_windows()
-    if sys.platform == "darwin":
-        return _install_launchd()
-    return _install_systemd()
+        message = _install_windows()
+    elif sys.platform == "darwin":
+        message = _install_launchd()
+    else:
+        message = _install_systemd()
+    return message + jarvis.bring_along()
 
 
 def uninstall() -> str:

@@ -206,6 +206,26 @@ and jot anything weird in **Notes**.
 
 ---
 
+## 16. Jarvis voice assistant (optional; costs money on your OpenAI key)
+
+Set it up first with the in-app page **Docs → Jarvis voice assistant**.
+
+| # | Action | Expect | P/F |
+|---|--------|--------|-----|
+|16.1| Run `tailcam jarvis doctor` on the host. | Every line says PASS. | |
+|16.2| Run `tailcam jarvis pair` and scan the code with the phone (Tailscale on). | The page opens and says **Ready**, with the right number of cameras. | |
+|16.3| Tap **Start**, allow microphone and camera, ask "What am I looking at?" | It answers out loud and is right. | |
+|16.4| Ask about a camera by name: "Is anyone at the front door?" | It looks through that camera, and the answer matches the live view. | |
+|16.5| "Did anything move today?" | The answer matches the Events page. | |
+|16.6| "Record the driveway for one minute." | The camera shows REC, and the recording stops by itself. | |
+|16.7| Stay quiet for a minute in **Listen**, then speak. | It says **Asleep**, then wakes up and answers. | |
+|16.8| Tap **End**. | The phone's microphone and camera signs go off. The length and cost are shown. | |
+|16.9| Restart the computer and don't log in (Linux). Open the page again. | Jarvis answers. | |
+|16.10| Run `tailcam jarvis token --new` and reload the page. | The phone has to pair again. | |
+|16.11| Run `tailcam jarvis uninstall-service` and reload the page. | It no longer opens. TailCam still works. | |
+
+---
+
 ## Quick triage if something fails
 
 - **No video / camera offline** → on the camera page hit **Restart**; check it's plugged in; check it isn't claimed by another app.
@@ -213,4 +233,5 @@ and jot anything weird in **Notes**.
 - **Nothing saves to my drive** → re-check the **Save location** path is exactly right and shows **writable**; the badge should read **custom**.
 - **HomeKit live video black** → install **ffmpeg** on the host (snapshots/pairing work without it).
 - **Can't reach remotely** → confirm Tailscale is connected on both devices; try the tailnet URL from Settings → Access.
+- **Jarvis doesn't answer** → run `tailcam jarvis doctor` on the host; it says what to fix.
 - **Notifications silent** → use **Send test** first; if that fails the channel config is wrong, not the trigger.

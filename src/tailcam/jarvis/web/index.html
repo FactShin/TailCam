@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Jarvis</title>
+  <meta name="description" content="Talk to Jarvis through your glasses.">
+  <meta name="theme-color" content="#07090C">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Jarvis">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preload" href="fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body data-screen="loading">
+<div class="app">
+
+  <header class="bar">
+    <span class="brand">
+      <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M42.23 30.64A19.4 19.4 0 1 0 30.64 42.23"/><circle cx="24" cy="21.8" r="4.4"/></svg>
+      Jarvis
+    </span>
+    <p class="today" id="today" hidden></p>
+    <p class="meter" id="meter" hidden>
+      <span class="sr">Time so far </span><span id="clock">0:00</span><span class="of" id="limit"></span>
+      <span class="sr">Cost so far </span><span id="cost">$0.00</span>
+    </p>
+  </header>
+
+  <div class="stage" id="stage" data-light="off">
+    <canvas id="light" aria-hidden="true"></canvas>
+    <div class="ring" aria-hidden="true"><i></i><b></b></div>
+    <figure class="eye" id="eye" role="region" aria-label="Camera" hidden>
+      <video id="view" playsinline muted autoplay aria-label="What Jarvis sees"></video>
+      <button class="flip" id="flip" type="button" aria-label="Switch to the other camera" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10.5a7.8 7.8 0 0 1 14-3.2M19.5 13.5a7.8 7.8 0 0 1-14 3.2"/><path d="M19 3.5v4h-4M5 20.5v-4h4"/></svg>
+      </button>
+    </figure>
+  </div>
+
+  <main>
+    <div class="head">
+      <h1 id="word" tabindex="-1">Jarvis</h1>
+      <p id="hint">Starting</p>
+    </div>
+
+    <section id="pair" hidden>
+      <form id="pair-form" novalidate>
+        <label for="link">Pairing link</label>
+        <div class="field">
+          <input id="link" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://" aria-describedby="link-error">
+          <button class="inside" id="paste" type="button" hidden>Paste</button>
+        </div>
+        <p class="wrong" id="link-error" role="alert"></p>
+        <button class="go" type="submit">Pair</button>
+      </form>
+    </section>
+
+    <section id="ready" hidden>
+      <ul class="problems" id="problems"></ul>
+      <fieldset class="modes">
+        <legend class="sr">How Jarvis should behave</legend>
+        <label class="mode">
+          <input type="radio" name="mode" value="listen" checked>
+          <span class="name">Listen</span>
+          <span class="about">Sleeps when it's quiet, wakes when you talk.</span>
+          <span class="price"><span><b>$0.07/min</b> awake</span> <span><b>$0.02/min</b> asleep</span></span>
+        </label>
+        <label class="mode">
+          <input type="radio" name="mode" value="watch">
+          <span class="name">Watch</span>
+          <span class="about">Stays awake and may speak up about what it sees.</span>
+          <span class="price"><span><b>$0.07/min</b></span></span>
+        </label>
+      </fieldset>
+      <div class="actions">
+        <p class="mic" id="ready-mic"></p>
+        <button class="go" id="start" type="button">Start</button>
+        <p class="aside" id="app-link" hidden>
+          <a id="open-app" href="#">Open in the Jarvis app</a>
+          <span id="app-missing" role="status"></span>
+        </p>
+      </div>
+    </section>
+
+    <section id="live" hidden>
+      <p class="mic" id="live-mic"></p>
+      <ol class="talk" id="talk" tabindex="0" aria-label="What was said"></ol>
+      <div class="notice" id="notice" role="status" hidden><p id="notice-text"></p><button class="small" id="notice-do" type="button" hidden></button></div>
+      <div class="controls">
+        <button class="round" id="mute" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg>
+          <span>Mute</span>
+        </button>
+        <button class="round end" id="end" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+          <span>End</span>
+        </button>
+        <button class="round" id="camera" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="12" height="11" rx="2.5"/><path d="M15 11l5.5-3.2v8.4L15 13"/><path class="slash" d="M4 4l16 16"/></svg>
+          <span>Camera off</span>
+        </button>
+      </div>
+    </section>
+
+    <section id="ended" hidden>
+      <dl class="sums" id="sums">
+        <div><dt>Length</dt><dd id="end-time"></dd></div>
+        <div><dt>Cost, about</dt><dd id="end-cost"></dd></div>
+      </dl>
+      <p class="aside" id="end-note"></p>
+      <div class="actions">
+        <button class="go" id="again" type="button">Start again</button>
+        <button class="plain" id="back" type="button">Back</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="mics" aria-labelledby="mics-title">
+  <form method="dialog">
+    <h2 id="mics-title">Microphone</h2>
+    <div id="mic-list" class="mic-list"></div>
+    <p class="aside">If your glasses aren't listed, connect them in this device's Bluetooth settings.</p>
+    <button class="plain" value="close">Close</button>
+  </form>
+</dialog>
+
+<audio id="voice" autoplay playsinline></audio>
+<p class="sr" id="say" role="status"></p>
+<noscript><p class="noscript">Jarvis needs JavaScript. Turn it on for this page, then reload.</p></noscript>
+</body>
+</html>

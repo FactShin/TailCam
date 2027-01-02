@@ -2,11 +2,28 @@
 
 ## Does TailCam send anything to the cloud?
 
-There is no TailCam cloud service. Capture, storage, and built-in detection run
-on your machines, with [Tailscale](tailscale) providing remote connectivity.
+Not by itself: there is no TailCam cloud service. Capture, storage, and built-in
+detection run on your machines, with [Tailscale](tailscale) providing remote connectivity.
 Downloads and update checks contact package, model, plugin, and GitHub services.
 Optional notifications and AI-provider plugins may send events or frames to
 the services you configure; review them before enabling them.
+
+The optional [Jarvis](jarvis) voice assistant does use a cloud. While you talk to it,
+your voice, the phone's camera picture and any TailCam picture you ask about go to
+OpenAI, and to Anthropic too if you let Claude do the thinking. It isn't installed until
+you add it, and it sends no sound or pictures when no session is running.
+
+## Can I talk to my cameras?
+
+Yes, with [Jarvis](jarvis). You open it in your phone's browser, ask "Is the garage door
+shut?", and it looks and answers out loud. It is new, experimental and optional.
+
+## What does Jarvis cost?
+
+TailCam and Jarvis are free. OpenAI charges your own API key about 7 US cents a minute
+while you talk, and more for harder questions unless a ChatGPT or Claude plan does that
+part. Jarvis stops at 15 minutes a session and 5 dollars a day until you change that.
+See [Jarvis](jarvis#what-it-costs).
 
 ## Do I need Tailscale?
 
@@ -22,13 +39,14 @@ streaming, recording, motion detection, and timelapse all work without it.
 ## What's the difference between the two ports?
 
 `server.port` (default 8088) is the local HTTP port. `tailscale.serve_port`
-(default 8443) is the tailnet HTTPS port, and Tailscale only allows 443, 8443, or
-10000 there. See [Tailscale setup](tailscale).
+(default 8443) is the tailnet HTTPS port. See [Tailscale setup](tailscale).
+[Jarvis](jarvis), if you add it, has two of its own: 8765 and 8444.
 
 ## Can I change the port?
 
-Yes — `tailcam config --port <n>` for the local port, `--serve-port <n>` (443 /
-8443 / 10000) for the tailnet port. See the [CLI reference](cli).
+Yes — `tailcam config --port <n>` for the local port, `--serve-port <n>` for the
+tailnet port. Use the same tailnet port on every node: each one looks for the others
+on the port it uses itself. See the [CLI reference](cli).
 
 ## How do I see cameras from all my machines in one place?
 

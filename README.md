@@ -20,8 +20,9 @@ port forwarding.
 
 [Install](#install-in-60-seconds) · [Tour](#a-quick-tour) ·
 [Multi-host](#multi-host-every-camera-from-any-device) · [Local AI](#local-ai) ·
-[Agents / MCP](#ai-agents-mcp) · [Plugins](#plugins--marketplace) ·
-[Security](#security-model) · [Development](#development)
+[Agents / MCP](#ai-agents-mcp) · [Jarvis](#jarvis-voice-assistant-optional) ·
+[Plugins](#plugins--marketplace) · [Security](#security-model) ·
+[Development](#development)
 
 <img src="https://raw.githubusercontent.com/factshin/tailcam/main/docs/screenshots/dashboard.png" alt="TailCam dashboard — live camera grid across four devices" width="100%" />
 
@@ -40,7 +41,9 @@ already running. TailCam puts them to work as a monitoring system that is genuin
 
 - **Private by construction** — the server binds to `127.0.0.1` and is only reachable
   over your tailnet. Tailscale's encryption and identity are the security boundary;
-  there is nothing to expose to the internet and no vendor in the loop.
+  there is nothing to expose to the internet, and no vendor in the loop unless you
+  add one, such as [Jarvis](#jarvis-voice-assistant-optional), which sends sound and
+  pictures to OpenAI while you talk to it.
 - **A real product, not a science project** — a polished installable PWA dashboard,
   desktop tray apps for all three OSes, an optional browser extension, motion
   detection with recording, object detection out of the box, timelapses, a plugin
@@ -174,7 +177,7 @@ irm https://raw.githubusercontent.com/factshin/tailcam/main/install.ps1 -OutFile
 .\install.ps1 -Port 9000 -NoTailscale
 ```
 
-Installers pin the PyPI package version (currently **1.10.1**) and configure the
+Installers pin the PyPI package version (currently **1.11.0**) and configure the
 node before starting services. Select `--preset hub` on Linux/macOS or `-Preset hub`
 on Windows; other choices are `camera`, `storage`, `compute`, and `all-in-one`.
 `--node-name` / `-NodeName` sets its display name. Rerunning without a preset or
@@ -203,7 +206,9 @@ until the machine joins your tailnet, then enables `tailscale serve`. Pass
 fails the install — TailCam always works locally.
 
 To uninstall: run `uninstall-linux.sh` / `uninstall-macos.sh` / `uninstall.ps1`, or
-`tailcam uninstall-service` to just remove the background service.
+`tailcam uninstall-service` to just remove the background service. The scripts also
+remove the service of [Jarvis](#jarvis-voice-assistant-optional) if you set it up;
+`tailcam jarvis uninstall-service` removes only that one.
 
 </details>
 
@@ -271,6 +276,10 @@ the environment paths used by the OS installers.
 - **GitHub installer / development channel:** `tailcam update` checks and
   installs GitHub `main`; `tailcam update --check` only checks. The dashboard
   and desktop update actions use this same channel, even for a PyPI install.
+
+If you use [Jarvis](#jarvis-voice-assistant-optional), `tailcam update` keeps its
+packages and restarts its service. After a pipx or pip upgrade, run
+`tailcam jarvis install` once to do the same.
 
 Restart the running server after a package upgrade (`tailcam restart` for a
 registered service), then check `tailcam version`. To stay on published PyPI
@@ -366,6 +375,9 @@ in the in-app **Docs → Running in Docker** page (also served at `/docs/docker`
 - **MCP server** — agents (Claude, Codex, …) can inspect cameras, events, and health
   and run guarded admin workflows, over a stateless (session-free) HTTP endpoint or
   local stdio; see [`docs/mcp.md`](https://github.com/factshin/tailcam/blob/main/docs/mcp.md).
+- **Jarvis voice assistant (optional)** — talk to your cameras from your phone's
+  browser. Needs your own OpenAI API key, and sends sound and pictures to OpenAI while
+  you talk; see [below](#jarvis-voice-assistant-optional).
 - **Tailscale-native** — secure access over your tailnet; fully usable on a LAN too.
 
 ## Multi-host: every camera, from any device
@@ -526,6 +538,51 @@ that send a session id anyway are simply ignored, never bounced.
 See [`docs/mcp.md`](https://github.com/factshin/tailcam/blob/main/docs/mcp.md) and
 [`docs/mcp-security.md`](https://github.com/factshin/tailcam/blob/main/docs/mcp-security.md).
 
+## Jarvis voice assistant (optional)
+
+Jarvis is an assistant you talk to from your phone's browser: it hears you, sees
+through the phone's camera, and answers out loud. It can also look through your
+TailCam cameras, tell you what moved, start and stop a recording, keep notes, and
+search the web.
+
+**It uses OpenAI, and it costs money.** You need:
+
+- An [OpenAI API key](https://platform.openai.com/api-keys) with credit. It pays for the
+  voice and the eyes, about $0.07 a minute while you talk (list price, December 2026).
+  Harder questions go to a second model, the brain. That runs on the same key, your
+  ChatGPT or Claude plan, or an Anthropic API key.
+- [Tailscale](https://tailscale.com/download) on the computer and on the phone. There is
+  no phone app to install.
+
+Jarvis stops at 15 minutes a session and $5 a day. You can change both. The amounts are
+its own estimates and leave out ChatGPT and Claude plans, so set a limit in your OpenAI
+account too.
+
+**Where sound and pictures go:** during a session, your voice, the phone's camera
+picture, and whatever Jarvis looks up for you (a picture from a TailCam camera, events,
+notes) go to OpenAI. With Claude as the brain, what it looks up and the conversation in
+words go to Anthropic. No sound or pictures are sent when no session is running.
+
+To start, on the computer that runs TailCam:
+
+```bash
+tailcam update                   # to 1.11.0 or newer; from PyPI: pipx upgrade tailcam
+tailcam jarvis install           # adds Jarvis's packages
+tailcam jarvis setup             # asks for your OpenAI key and which brain to use
+tailcam jarvis install-service   # runs it in the background and shows a pairing code
+```
+
+Then scan the code with your phone. If something doesn't work, `tailcam jarvis doctor`
+says what and how to fix it.
+
+Jarvis is new and experimental: so far it has been tested against stand-ins for OpenAI
+and Anthropic, not with real accounts. It isn't in the Docker image. Until you run
+`tailcam jarvis install`, its packages aren't there and nothing of it runs.
+
+Everything else (the brains, settings, privacy, and fixes) is in the in-app
+**Docs → Jarvis voice assistant** page (also served at `/docs/jarvis`), which you can
+[read on GitHub](https://github.com/factshin/tailcam/blob/main/web-ui/src/docs/md/jarvis.md) first.
+
 ## Plugins & marketplace
 
 TailCam is extensible: **AI providers, notification channels, and motion-event
@@ -575,6 +632,10 @@ per-browser install instructions live in
 | `tailcam tailscale serve` / `serve-off` / `status` | Manage tailnet exposure |
 | `tailcam config [--init] [--port N] [--serve-port N] [--host H]` | Show or update config |
 | `tailcam mcp stdio` | Run the MCP server for local agents |
+| `tailcam jarvis install` / `setup` | Add the optional [Jarvis](#jarvis-voice-assistant-optional) voice assistant, then give it your OpenAI key |
+| `tailcam jarvis install-service` / `uninstall-service` | Run Jarvis in the background, or stop that (`start` / `stop` / `restart` work too) |
+| `tailcam jarvis pair` / `doctor` | Show the phone's pairing code again, or check everything |
+| `tailcam jarvis login` / `brain` | Choose what does Jarvis's thinking: an API key, ChatGPT, or Claude |
 | `tailcam app` | Launch the desktop app |
 
 Tab-completion: `tailcam --install-completion`. `tailcam --version` prints the version.
@@ -588,7 +649,11 @@ There are two separate ports:
 
 TailCam serves on **`https://<host>.<tailnet>.ts.net:8443/`** by default rather than the
 root (`:443`), so it won't clobber another app (e.g. OpenClaw) already served at the root
-URL. Tailscale permits `443`, `8443`, and `10000` for serve/funnel.
+URL. TailCam uses `tailscale serve`, which takes any free port. Only Tailscale Funnel, which
+TailCam never uses, is limited to `443`, `8443`, and `10000`.
+
+[Jarvis](#jarvis-voice-assistant-optional), if you set it up, has its own two ports: `8765`
+on the computer and `8444` on the tailnet.
 
 To change the tailnet port:
 
@@ -623,6 +688,12 @@ over your tailnet, with no per-request login. On top of that, TailCam ships defe
   downloads, and Tailscale setup contact their respective services. Optional
   notification and AI-provider plugins can send events or frames to the endpoints
   you configure; review those integrations before enabling them.
+- **Jarvis**, if you set it up, is a separate program on `127.0.0.1:8765`, shared on your
+  tailnet only. During a session it sends sound, pictures, and questions to OpenAI, and to
+  Anthropic with a Claude brain. A phone needs its pairing code, and anyone on your tailnet
+  who has that code can talk to Jarvis at your cost and ask about your cameras;
+  `tailcam jarvis token --new` makes every phone pair again. Its keys are in its own
+  settings folder, not `config.toml`, in cleartext and readable only by you.
 
 Keep the default `127.0.0.1` bind — don't expose TailCam directly to a public network; let
 Tailscale handle access.

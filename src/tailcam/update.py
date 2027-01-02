@@ -11,6 +11,7 @@ restarts.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import subprocess
 import sys
@@ -71,12 +72,25 @@ def update_available(use_cache: bool = True) -> tuple[str, str | None, bool]:
     return __version__, latest, newer
 
 
+def jarvis_installed() -> bool:
+    """Whether the packages of the optional [jarvis] extra are in this environment.
+
+    Both have to be there. The AI extras (training, florence2, qwen-vl) bring in
+    httpx2 as well, through packages they depend on; only Jarvis needs qrcode too.
+    """
+    return all(importlib.util.find_spec(name) is not None for name in ("httpx2", "qrcode"))
+
+
 def run_pip_upgrade() -> bool:
     """In-place upgrade of the current environment (POSIX)."""
+    # With the bare address pip leaves an extra's packages at their old versions
+    # without a word, even when the new TailCam needs newer ones. Naming the
+    # extra makes it follow the new requirements.
+    target = f"tailcam[jarvis] @ {ZIP_URL}" if jarvis_installed() else ZIP_URL
     # --no-cache-dir: the zip URL never changes, so a cached download would
     # happily reinstall the version we already have.
     proc = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--upgrade", ZIP_URL]
+        [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--upgrade", target]
     )
     return proc.returncode == 0
 
