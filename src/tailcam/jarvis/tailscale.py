@@ -93,21 +93,23 @@ class Tailscale:
         if not set_up:
             return Link(problem=NOT_SHARED, fix="Start Jarvis; it does this by itself.")
 
+        self._note()  # first, because the hub may be killed at any moment
         said = self._run("serve", "--bg", f"--https={self._https_port}", f"http://127.0.0.1:{self._port}")
         if self._port_state(name)[0] == "ours":
-            self._note()
             return Link(url=url)
+        self._forget()
         return Link(problem="Tailscale would not share Jarvis with your phone.", fix=_serve_fix(said))
 
     def stop_sharing(self) -> None:
         """Takes the hub off the tailnet again. Left there while the hub is off, the address would lead to
-        whatever else on this computer takes the hub's port, and phones would hand it their token."""
-        if self._binary is None:
+        whatever else on this computer takes the hub's port, and phones would hand it their token.
+        Only what this hub shared: the same ports may be those of another user's Jarvis by now."""
+        https_port, port = self._noted() if self._notes else (self._https_port, self._port)
+        if self._binary is None or not https_port:
             return
         name = str((self._json("status", "--json").get("Self") or {}).get("DNSName") or "").rstrip(".")
-        if name:
-            self._clear_up(name)
-            self._turn_off(name, self._https_port, self._port)
+        if name and self._turn_off(name, https_port, port):
+            self._forget()
 
     def _clear_up(self, name: str) -> None:
         """Turns off what an earlier run shared, if the settings have changed since."""
@@ -115,13 +117,20 @@ class Tailscale:
         if https_port and (https_port, port) != (self._https_port, self._port):
             self._turn_off(name, https_port, port)
 
-    def _turn_off(self, name: str, https_port: int, port: int) -> None:
-        if self._port_state(name, https_port, port)[0] == "ours":
-            self._run("serve", f"--https={https_port}", "off")
+    def _turn_off(self, name: str, https_port: int, port: int) -> bool:
+        """False if it was there and would not go away."""
+        if self._port_state(name, https_port, port)[0] != "ours":
+            return True
+        self._run("serve", f"--https={https_port}", "off")
+        return self._port_state(name, https_port, port)[0] != "ours"
 
     def _note(self) -> None:
         if self._notes and self._noted() != (self._https_port, self._port):
             self._notes.write_text(json.dumps({"https_port": self._https_port, "port": self._port}), encoding="utf-8")
+
+    def _forget(self) -> None:
+        if self._notes:
+            self._notes.unlink(missing_ok=True)
 
     def _noted(self) -> tuple[int, int]:
         try:

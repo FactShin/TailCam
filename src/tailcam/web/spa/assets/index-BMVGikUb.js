@@ -1807,8 +1807,9 @@ notepad "$env:LOCALAPPDATA\\jarvis-hub\\config.json"
 | \`port\` | \`8765\` | Jarvis's port on this computer. |
 | \`https_port\` | \`8444\` | Its port on your tailnet. TailCam's own is 8443. |
 
-Leave the quotes and commas as they are. Changes count from the next session. If a value
-can't be used, a running Jarvis says so on the phone and goes on with the one before. After
+Leave the quotes and commas as they are. Changes count from the next session. If the
+file or a value in it can't be used, a running Jarvis says so on the phone and goes on with
+what it had before. After
 changing a port, run \`tailcam jarvis restart\`, and pair your phones again if it was
 \`https_port\`.
 
@@ -1820,7 +1821,7 @@ to run. Give the installer \`--no-service\` (on Windows \`-NoService\`), so that
 start a second one. On a computer that runs the container too, this is a must: both would
 want the same port. There, also give it \`--no-tailscale\` if Tailscale is set up already.
 On Windows, update such a TailCam with the installer and \`-NoService\` again, not with
-\`tailcam update\`.
+\`tailcam update\`. Then run \`tailcam jarvis start\`, because the installer stops Jarvis.
 
 Then run \`tailcam jarvis setup\`. At the third question, paste the address you open the
 dashboard with, such as \`https://tailcam.your-tailnet.ts.net:8443\`. If setup found the
@@ -1912,6 +1913,7 @@ Start with \`tailcam jarvis doctor\`. It finds most of these by itself.
 | "That's today's budget" | It starts again at midnight. Or raise \`daily_usd\`. |
 | "Already in use" | Another phone or tab is talking to Jarvis. Tap **Start here instead** to take over. |
 | The session ends when you switch apps or lock the phone | Keep the page open and the screen on while you talk. |
+| "Jarvis could not be stopped", or \`systemctl\` can't connect | On Linux, this happens after \`su\` or \`sudo\`. Log in as this user instead, for example with SSH, and try again. |
 | Another program, or another user's Jarvis, is using port 8765 | Change \`port\` in \`config.json\`, then run \`tailcam jarvis restart\`. |
 | Jarvis is gone after a restart of a Linux computer | Run \`sudo loginctl enable-linger $USER\` once, so your services start without a login. |
 

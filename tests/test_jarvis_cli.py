@@ -30,7 +30,10 @@ def jarvis(*words: str, answers: str = ""):
 
 @pytest.fixture(autouse=True)
 def jarvis_as_it_was(monkeypatch):
-    """These commands tell Jarvis where TailCam is. Its own tests don't want to know."""
+    """These commands tell Jarvis about TailCam. Its own tests don't want to know."""
+    for name in ("LAUNCHER", "PHONE_APP", "HOME", "START"):
+        monkeypatch.setenv(f"JARVIS_{name}", "")  # so that it is put back afterwards
+        monkeypatch.delenv(f"JARVIS_{name}")
     if find_spec("platformdirs"):  # else Jarvis's packages aren't here, and it can't be told
         from tailcam.jarvis import config
 
@@ -63,9 +66,6 @@ def hub(monkeypatch, isolated_env):
     monkeypatch.setitem(sys.modules, "tailcam.jarvis.cli", module)
     monkeypatch.setattr(jarvis_cli, "_missing", lambda: [])
     monkeypatch.setattr(service, "is_installed", lambda: False)
-    for name in ("LAUNCHER", "PHONE_APP", "HOME", "START"):
-        monkeypatch.setenv(f"JARVIS_{name}", "")
-        monkeypatch.delenv(f"JARVIS_{name}")
     return heard
 
 
@@ -170,6 +170,17 @@ def test_where_tailcam_listens(isolated_env, monkeypatch, host, address):
     assert jarvis_cli._tailcam_url() == address
     monkeypatch.setenv("TAILCAM_URL", "http://127.0.0.1:7000")
     assert jarvis_cli._tailcam_url() == "http://127.0.0.1:7000"
+
+
+@pytest.mark.parametrize("line", ["port = 'abc'", "host = 5", "port = ", "host = ['a']"])
+def test_where_tailcam_listens_with_a_mistake_in_its_settings(isolated_env, monkeypatch, line):
+    """Jarvis asks this all the time, and a recording of its own may be running meanwhile."""
+    from tailcam import paths
+
+    monkeypatch.delenv("TAILCAM_URL", raising=False)
+    paths.config_file().parent.mkdir(parents=True, exist_ok=True)
+    paths.config_file().write_text(f"[server]\n{line}\n")
+    assert jarvis_cli._tailcam_url() == "http://127.0.0.1:8088"
 
 
 def test_without_its_packages(monkeypatch, pip, isolated_env):
@@ -298,6 +309,35 @@ def test_stop_while_jarvis_also_runs_in_a_window(hub, monkeypatch):
     module.answers = lambda store: False
     done = jarvis("stop")
     assert done.exit_code == 0 and "has stopped" in done.output and left
+
+
+@pytest.mark.parametrize("command", ["stop", "uninstall-service", "install-service"])
+def test_a_service_that_does_not_stop_is_not_called_a_window(hub, monkeypatch, command):
+    from tailcam.jarvis import config
+
+    store = types.SimpleNamespace(secrets=types.SimpleNamespace(token="t"))
+    monkeypatch.setattr(config, "Store", lambda: store)
+    monkeypatch.setattr(jarvis_cli, "_store", lambda: store)
+    module = sys.modules["tailcam.jarvis.cli"]
+    module.answers = lambda store: True
+    module.show_pairing = lambda store: pytest.fail("went on")
+    monkeypatch.setattr(service, "is_installed", lambda: True)
+    monkeypatch.setattr(service, "stop", lambda: False)
+    monkeypatch.setattr(service, "uninstall", lambda: pytest.fail("nobody could stop it then"))
+    done = jarvis(command)
+    assert done.exit_code == 1 and "window" not in done.output and "be stopped" in done.output
+
+
+def test_a_service_that_never_worked_can_be_removed(hub, monkeypatch, isolated_env):
+    """On Linux without systemd: nothing can be stopped there, and nothing is running."""
+    module = sys.modules["tailcam.jarvis.cli"]
+    module.answers = lambda store: False
+    module.tailscale = lambda store: types.SimpleNamespace(stop_sharing=lambda: None)
+    monkeypatch.setattr(service, "is_installed", lambda: True)
+    monkeypatch.setattr(service, "stop", lambda: False)
+    monkeypatch.setattr(service, "uninstall", lambda: "Removed the Jarvis service.")
+    done = jarvis("uninstall-service")
+    assert done.exit_code == 0 and "Removed" in done.output
 
 
 def test_what_is_missing(monkeypatch):

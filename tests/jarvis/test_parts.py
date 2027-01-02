@@ -217,7 +217,39 @@ def test_an_address_left_under_other_settings(tmp_path: Path) -> None:
     assert "http://127.0.0.1:18765" in script.state.read_text()
     assert hub(18765, 8445).link(set_up=True).ok and script.serving == ["laptop.tail1.ts.net:8445"]
     hub(28765, 8446).stop_sharing()
+    assert script.serving == [] and not notes.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe splits --https=8444 at the equals sign")
+def test_two_people_with_jarvis_on_one_computer(tmp_path: Path) -> None:
+    """Both with the normal ports, so the address of one looks just like that of the other."""
+    script = TailscaleScript(tmp_path)
+    script.state.write_text(json.dumps({"calls": [], "status": RUNNING, "serve": {}}))
+    hers, his = (Tailscale(8765, 8444, str(script.program), tmp_path / name) for name in ("hers", "his"))
+    assert hers.link(set_up=True).ok
+    his.stop_sharing()
+    assert script.serving == ["laptop.tail1.ts.net:8444"]
+    hers.stop_sharing()
     assert script.serving == []
+    assert his.link(set_up=True).ok
+    hers.stop_sharing()  # she shared it once, and that is over
+    assert script.serving == ["laptop.tail1.ts.net:8444"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe splits --https=8444 at the equals sign")
+def test_an_address_that_will_not_go_away_is_remembered(tmp_path: Path) -> None:
+    script = TailscaleScript(tmp_path)
+    notes = tmp_path / "shared.json"
+    script.state.write_text(json.dumps({"calls": [], "status": RUNNING, "serve": {}}))
+    hub = Tailscale(8765, 8444, str(script.program), notes)
+    assert hub.link(set_up=True).ok
+    shared = json.loads(script.state.read_text())
+    script.state.write_text(json.dumps({**shared, "refuses": "Access denied"}))
+    hub.stop_sharing()
+    assert script.serving and notes.exists()
+    script.state.write_text(json.dumps(shared))
+    hub.stop_sharing()
+    assert not script.serving and not notes.exists()
 
 
 def test_no_tailscale(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -270,6 +302,44 @@ def test_setup_finds_a_tailcam_the_owner_does_not_mean(
     cli._ask_for_tailcam(store)
     assert store.config.tailcam_url == "https://den.tail1.ts.net:8443"
     assert "Found it at https://den.tail1.ts.net:8443: 3 cameras." in capsys.readouterr().out
+
+
+def test_setup_takes_the_usual_address_at_its_word(
+    store: Store, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A container on the usual port, and beside it an installed TailCam on another one."""
+
+    async def found(url: str) -> tuple[bool, str]:
+        return "127.0.0.1" in url, "3 cameras" if "127.0.0.1" in url else "isn't answering"
+
+    monkeypatch.setattr(cli, "_try_tailcam", found)
+    monkeypatch.setenv("JARVIS_TAILCAM_URL", "http://127.0.0.1:9000")
+    answers(monkeypatch, "127.0.0.1:8088")
+    cli._ask_for_tailcam(store)
+    assert tailcam_url(store.config) == "http://127.0.0.1:8088"
+    answers(monkeypatch, "")
+    cli._ask_for_tailcam(store)
+    assert tailcam_url(store.config) == "http://127.0.0.1:8088"
+
+    store.save_config(tailcam_url="http://127.0.0.1:8088")
+    capsys.readouterr()
+    answers(monkeypatch, "wrong-pc", "")
+    cli._ask_for_tailcam(store)
+    said = capsys.readouterr().out
+    assert "Using http://127.0.0.1:9000." in said and "without cameras" not in said
+    answers(monkeypatch, "y")
+    cli._ask_for_tailcam(store)
+    assert tailcam_url(store.config) == "http://127.0.0.1:9000"
+
+
+@pytest.mark.parametrize("typed", ["192.168.1.5:port", "den.tail1.ts.net:port", "ftp://den", "http://"])
+def test_setup_with_something_that_is_no_address(
+    store: Store, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], typed: str
+) -> None:
+    store.save_config(tailcam_url="http://127.0.0.1:9")
+    answers(monkeypatch, typed, "")
+    cli._ask_for_tailcam(store)
+    assert "isn't an address" in capsys.readouterr().out
 
 
 def test_setup_without_questions(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -422,9 +492,13 @@ def test_a_bad_value_while_the_hub_is_running(store: Store) -> None:
     assert hub.config.daily_usd == 7 and '"daily_usd"' in hub.problem and "goes on as before" in hub.problem
     with pytest.raises(ConfigError):
         _ = Store(store.home).config
-    # Another length, because Windows' clock may show the same time for both of these edits.
+    # Each of another length, because Windows' clock may show the same time for two of these edits.
     store.config_path.write_text('{"daily_usd": 12}')
     assert hub.config.daily_usd == 12 and not hub.problem
+    store.config_path.write_text('{"daily_usd": 2,50}')
+    assert hub.config.daily_usd == 12 and "can't be read" in hub.problem and "goes on as before" in hub.problem
+    store.config_path.write_text('{"daily_usd": 2.505}')
+    assert hub.config.daily_usd == 2.505 and not hub.problem
 
 
 def test_two_changes_in_the_same_moment(store: Store) -> None:

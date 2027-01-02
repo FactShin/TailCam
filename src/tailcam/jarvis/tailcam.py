@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import re
 import time
 from collections.abc import AsyncGenerator, Awaitable
 from dataclasses import dataclass
@@ -63,6 +64,35 @@ class Picture:
     taken: datetime
 
 
+_COUNT = "one two three four five six seven eight nine ten".split()
+_ORDER = "first second third fourth fifth sixth seventh eighth ninth tenth".split()
+_DIGITS = {word: str(number) for words in (_COUNT, _ORDER) for number, word in enumerate(words, 1)}
+
+
+def _said(name: str) -> str:
+    """A name the way it sounds, so that "C920 number one" and "the first C920" both hold a 1."""
+    words = re.findall(r"\w+", re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", name.lower()))
+    return " ".join(_DIGITS.get(word, word) for word in words if word not in ("number", "the"))
+
+
+def _numbers(said: str) -> set[str]:
+    return {word for word in said.split() if word.isdigit()}
+
+
+def _nearest(key: str, cameras: list[Camera]) -> list[Camera]:
+    """The cameras whose names come closest to what was said: several if it fits them equally well.
+    A number has to be right, because "number 1" is no slip of the tongue for "number 2"."""
+    matcher = difflib.SequenceMatcher()
+    matcher.set_seq2(" ".join(word for word in key.split() if not word.isdigit()))
+    scores = []
+    for camera in cameras:
+        name = _said(camera.name)
+        matcher.set_seq1(" ".join(word for word in name.split() if not word.isdigit()))
+        scores.append(matcher.ratio() if _numbers(key) <= _numbers(name) else 0)
+    best = max(scores)
+    return [camera for camera, score in zip(cameras, scores, strict=True) if score == best >= 0.6]
+
+
 def _names(rows: list[dict[str, Any]]) -> list[str]:
     """A different name for each camera, so that saying one always picks one."""
     places = [(str(row.get("name") or row["id"]), str(row.get("host") or "")) for row in rows]
@@ -79,10 +109,15 @@ def _names(rows: list[dict[str, Any]]) -> list[str]:
 class TailCam:
     def __init__(self, url: str, *, timeout: float = 6.0) -> None:
         self.url = url.rstrip("/")
-        # trust_env off: a system proxy must never sit between us and the owner's own network.
-        self._http = httpx2.AsyncClient(
-            base_url=self.url, timeout=httpx2.Timeout(timeout, connect=3.0), trust_env=False, follow_redirects=False
-        )
+        waits = httpx2.Timeout(timeout, connect=3.0)
+        try:
+            # trust_env off: a system proxy must never sit between us and the owner's own network.
+            self._http = httpx2.AsyncClient(base_url=self.url, timeout=waits, trust_env=False, follow_redirects=False)
+            good = self._http.base_url.scheme in ("http", "https") and bool(self._http.base_url.host)
+        except (httpx2.InvalidURL, ValueError):
+            good = False
+        if not good:
+            raise TailCamError(f"{url} isn't an address TailCam can have.")
 
     async def close(self) -> None:
         await self._http.aclose()
@@ -110,13 +145,16 @@ class TailCam:
         cameras = await self.cameras()
         if not cameras:
             raise TailCamError("TailCam is running but has no cameras.")
-        key = wanted.strip().lower()
+        plain, key = wanted.strip().lower(), _said(wanted)
         names = ", ".join(camera.name for camera in cameras)
-        exact = [camera for camera in cameras if key in (camera.name.lower(), camera.id.lower())]
-        near = exact or [camera for camera in cameras if key and key in camera.name.lower()]
-        if not near:
-            close = difflib.get_close_matches(key, [camera.name.lower() for camera in cameras], n=1, cutoff=0.6)
-            near = [camera for camera in cameras if camera.name.lower() in close]
+        near = [camera for camera in cameras if plain in (camera.name.lower(), camera.id.lower())]
+        if not near and key:
+            said = [(camera, _said(camera.name)) for camera in cameras]
+            near = (
+                [camera for camera, name in said if name == key]
+                or [camera for camera, name in said if key in name and _numbers(key) <= _numbers(name)]
+                or _nearest(key, cameras)
+            )
         if len(near) == 1:
             return near[0]
         if len(near) > 1:

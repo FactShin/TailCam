@@ -29,6 +29,7 @@ jarvis_app = typer.Typer(
 )
 
 CANT_RUN = 78  # tells a service manager that trying again is no use
+CANT_STOP = "Jarvis could not be stopped."
 # TailCam's own web server uses these too.
 _SHARED = ("fastapi", "starlette", "uvicorn")
 
@@ -144,10 +145,13 @@ def install_service() -> None:
     from tailcam.jarvis.cli import answers, show_pairing
     from tailcam.service import jarvis as service
 
-    if service.is_installed():
-        service.stop()
+    stopped = not service.is_installed() or service.stop()
     if answers(store):
-        typer.echo("Jarvis is running in a window. Stop it there with Ctrl+C, then run this again.")
+        if stopped:
+            typer.echo("Jarvis is running in a window. Stop it there with Ctrl+C,")
+            typer.echo("then run this again.")
+        else:
+            typer.echo(CANT_STOP)
         raise typer.Exit(code=1)
     ok, message = service.install(store.home.resolve())
     typer.echo(message)
@@ -165,6 +169,10 @@ def uninstall_service() -> None:
     """Stop Jarvis in the background and don't start it again. Its settings stay."""
     from tailcam.service import jarvis as service
 
+    if service.is_installed() and not service.stop() and _answers_to_us():
+        # Without the service nobody could stop it any more.
+        typer.echo(f"{CANT_STOP} Its service was not removed.")
+        raise typer.Exit(code=1)
     typer.echo(service.uninstall())
     _still_runs_in_a_window()
 
@@ -183,11 +191,12 @@ def stop() -> None:
     if not service.is_installed():
         typer.echo(service.NOT_INSTALLED)
         raise typer.Exit(code=1)
-    stopped = service.stop()
+    if not service.stop():
+        typer.echo(CANT_STOP)
+        raise typer.Exit(code=1)
     if _still_runs_in_a_window():
         raise typer.Exit(code=1)
-    typer.echo("Jarvis has stopped." if stopped else "Jarvis could not be stopped.")
-    raise typer.Exit(0 if stopped else 1)
+    typer.echo("Jarvis has stopped.")
 
 
 @jarvis_app.command()
@@ -265,16 +274,14 @@ def _tailcam_url() -> str:
     if url := os.environ.get("TAILCAM_URL"):
         return url
     from tailcam.config import AppConfig
-    from tailcam.node import NodeConfigError
 
+    here = {"": "127.0.0.1", "0.0.0.0": "127.0.0.1", "localhost": "127.0.0.1", "::": "::1"}
     try:
         server = AppConfig.load().server
-    except (NodeConfigError, ValueError, OSError):
-        return "http://127.0.0.1:8088"  # TailCam's own commands say what is wrong with the file
-    host = {"": "127.0.0.1", "0.0.0.0": "127.0.0.1", "localhost": "127.0.0.1", "::": "::1"}.get(
-        server.host, server.host
-    )
-    return f"http://{f'[{host}]' if ':' in host else host}:{server.port}"
+        host, port = here.get(server.host, server.host), int(server.port)
+        return f"http://{f'[{host}]' if ':' in host else host}:{port}"
+    except Exception:  # a typing mistake in the file can show up as anything
+        return "http://127.0.0.1:8088"  # TailCam's own commands say what is wrong with it
 
 
 def _wait_until_it_answers(store: Store, seconds: float = 45) -> bool:
@@ -319,6 +326,20 @@ def _answers() -> bool:
     from tailcam.jarvis.cli import answers
 
     return answers(store)
+
+
+def _answers_to_us() -> bool:
+    """Whether Jarvis is running, also for when its packages or settings may be gone."""
+    try:
+        _introduce_tailcam()
+        from tailcam.jarvis.cli import answers
+        from tailcam.jarvis.config import ConfigError, Store
+    except ImportError:
+        return False
+    try:
+        return answers(Store())
+    except ConfigError:
+        return False
 
 
 def _stops_at_logout() -> str:

@@ -197,7 +197,8 @@ def test_native_install_takes_jarvis_along(platform, stage, tmp_path):
         assert ("run: tailcam jarvis install" in result.stdout) is (stage == "jarvis-pip")
         assert not (venv / "previous").exists()
         assert (tmp_path / "jarvis-up").exists() is (stage != "no-service")
-        assert ("Jarvis is stopped as well" in result.stdout) is (stage == "no-service")
+        # It doesn't send the owner to TailCam's service, which they asked not to have.
+        assert ("with: tailcam jarvis start" in result.stdout) is (stage == "no-service")
     else:
         assert result.returncode != 0
         assert (venv / "previous").read_text() == "keep"

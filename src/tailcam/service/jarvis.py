@@ -80,8 +80,8 @@ def install(home: Path) -> tuple[bool, str]:
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "darwin":
-        if path.exists():
-            _unload()
+        if path.exists() and not _unload():
+            return False, "The Jarvis that was running doesn't stop. Try this again in a minute."
         path.write_bytes(_plist(home))
         if not _load():
             return False, f"launchd did not start it. The service is written to {path}."
@@ -100,12 +100,16 @@ def install(home: Path) -> tuple[bool, str]:
 
 def uninstall() -> str:
     """Stop the service and remove it. Jarvis's settings stay."""
+    if not is_installed():
+        return "There is no Jarvis service."
     if sys.platform == "win32":
         installer._powershell(
             f"Stop-ScheduledTask -TaskName '{SCHTASK_NAME}' -ErrorAction SilentlyContinue; "
             f"Unregister-ScheduledTask -TaskName '{SCHTASK_NAME}' -Confirm:$false "
             "-ErrorAction SilentlyContinue"
         )
+        if is_installed():
+            return f"Windows did not remove the task '{SCHTASK_NAME}'."
     elif sys.platform == "darwin":
         _unload()
         _path().unlink(missing_ok=True)
@@ -157,19 +161,23 @@ def _control(what: str) -> bool:
             installer._powershell(f"Start-ScheduledTask {name}")
         return True
     if sys.platform == "darwin":
-        if what in ("stop", "restart"):
-            _unload()
-        return not _loaded() if what == "stop" else _load()
+        if what in ("stop", "restart") and not _unload():
+            return False
+        return what == "stop" or _load()
     return installer._run_checked(["systemctl", "--user", what, SYSTEMD_LABEL])[0]
 
 
-def _unload() -> None:
+def _unload() -> bool:
     """`launchctl stop` would leave it loaded; this is the real stop. Waits until it is gone,
-    because launchd doesn't load it again before that."""
+    because launchd doesn't load it again before that. False if it is still there, which is after
+    the time at which launchd kills it."""
     run_hidden(["launchctl", "unload", str(_path())], check=False, capture_output=True)
-    until = time.monotonic() + _SECONDS_TO_STOP
-    while _loaded() and time.monotonic() < until:
+    until = time.monotonic() + _SECONDS_TO_STOP + 15
+    while there := _loaded():
+        if time.monotonic() > until:
+            break
         time.sleep(0.5)
+    return not there
 
 
 def _load() -> bool:

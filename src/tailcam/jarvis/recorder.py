@@ -99,7 +99,7 @@ class Recorder:
         """None if TailCam can't say."""
         try:
             cameras = await self._tailcam().cameras()
-        except TailCamError:
+        except Exception:  # whatever it is, the recording still has to stop when its time comes
             return None
         return next((now.recording for now in cameras if (now.host, now.id) == (camera.host, camera.id)), None)
 

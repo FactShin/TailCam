@@ -65,6 +65,50 @@ async def test_two_webcams_of_the_same_model(fake: tuple[FakeTailCam, TailCam]) 
     assert [(await client.find(name)).id for name in names] == list(names.values())
 
 
+@pytest.mark.parametrize(
+    "said, camera",
+    [
+        ("C920 number one", "a"),
+        ("C920 number two", "b"),
+        ("the third C920", "c"),
+        ("c 920 number 2", ""),
+        ("C920 1", "a"),
+        ("my webcam C920 two", ""),
+        ("C920 number 4", ""),
+        ("C920", ""),
+        ("C290", ""),
+        ("second floor", "d"),
+        ("floor two", "d"),
+        ("2nd flor", "d"),
+        ("3rd floor", ""),
+        ("Back-Door", "e"),
+    ],
+)
+async def test_a_number_said_out_loud(fake: tuple[FakeTailCam, TailCam], said: str, camera: str) -> None:
+    """The wrong one of two alike would be recorded without anybody noticing, so it asks when in doubt."""
+    server, client = fake
+    server.cameras = [server._camera(name, "C920", "office", "") for name in "cab"]
+    server.cameras += [server._camera("d", "Floor 2", "office", ""), server._camera("e", "back door", "office", "")]
+    if camera:
+        assert (await client.find(said)).id == camera
+    else:
+        with pytest.raises(TailCamError, match="Which one|no camera called"):
+            await client.find(said)
+
+
+async def test_the_other_of_two_is_unplugged(fake: tuple[FakeTailCam, TailCam]) -> None:
+    server, client = fake
+    server.cameras = [server._camera("a", "HD Pro Webcam C920", "office", "")]
+    with pytest.raises(TailCamError, match="no camera called 'HD Pro Webcam C920 number 2'"):
+        await client.find("HD Pro Webcam C920 number 2")
+
+
+@pytest.mark.parametrize("url", ["http://192.168.1.5:port", "ftp://den:21", "http://", "den"])
+def test_what_is_no_address(url: str) -> None:
+    with pytest.raises(TailCamError, match="isn't an address"):
+        TailCam(url)
+
+
 async def test_the_old_first_frame_is_thrown_away(fake: tuple[FakeTailCam, TailCam]) -> None:
     server, client = fake
     for name in ("Front Door", "Garage"):
@@ -121,6 +165,23 @@ async def test_a_recording_stops_by_itself(fake: tuple[FakeTailCam, TailCam], tm
     server.hang = False
     await until(lambda: not server.recording)
     await until(lambda: not recorder._booked())
+
+
+async def test_a_recording_stops_after_a_mistake_in_the_settings(fake: tuple[FakeTailCam, TailCam], tmp_path) -> None:
+    server, client = fake
+    mistakes = [ValueError("port"), TypeError("host"), TailCamError("address")]
+
+    def tailcam() -> TailCam:
+        if looking and mistakes:
+            raise mistakes.pop()
+        return client
+
+    looking = False
+    recorder = Recorder(open_db(tmp_path / "a.db"), tailcam, look_seconds=0.1)
+    await recorder.start(await client.find("Garage"), 0.8 / 60)
+    looking = True
+    await until(lambda: not server.recording)
+    assert not mistakes
 
 
 async def test_what_the_owner_records_next_is_left_alone(fake: tuple[FakeTailCam, TailCam], tmp_path) -> None:

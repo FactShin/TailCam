@@ -355,7 +355,7 @@ setup_service() {
         [ ! -d "${VENV_DIR}.bak" ] || warn "Previous installation retained at ${VENV_DIR}.bak."
         retire_jarvis
         if [ "$JARVIS_WAS_RUNNING" -eq 1 ] && tailcam_has_jarvis; then
-            warn "Jarvis is stopped as well; 'tailcam install-service' starts both."
+            warn "Jarvis is stopped as well. Start it again with: tailcam jarvis start"
         fi
         return 0
     fi
@@ -575,5 +575,5 @@ echo
 if [ "$DO_SERVICE" -eq 1 ]; then
     log "Open the web UI at one of the URLs above."
 else
-    warn "Service not started. Start it when ready with: tailcam install-service"
+    warn "TailCam's own service was not started. To run TailCam on this computer: tailcam install-service"
 fi

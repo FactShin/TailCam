@@ -78,8 +78,11 @@ def test_linux(machine):
         "enable tailcam-jarvis.service",
         "restart tailcam-jarvis.service",
     ]
+    machine.fails = "disable"  # there may be no service manager at all
     jarvis.uninstall()
     assert not path.exists() and asked[3][2:] == ["disable", "--now", "tailcam-jarvis.service"]
+    asked.clear()
+    assert jarvis.uninstall() == "There is no Jarvis service." and not asked
 
 
 def test_linux_without_a_service_manager(machine):
@@ -107,6 +110,20 @@ def test_mac(machine):
     assert not jarvis.start() and not jarvis.install(HOME)[0]
     jarvis.uninstall()
     assert not path.exists()
+
+
+def test_mac_when_the_old_one_does_not_end(machine, monkeypatch):
+    """It would vanish a moment later, with nothing loaded in its place."""
+    asked = machine.on("darwin")
+    jarvis.install(HOME)
+    passed = iter(range(0, 10_000, 10))
+    monkeypatch.setattr(jarvis.time, "monotonic", lambda: next(passed))
+    machine.stopping = 100
+    assert not jarvis.restart() and "did not restart" in jarvis.bring_along()
+    assert not jarvis.stop() and not jarvis.install(HOME)[0]
+    assert jarvis.is_installed() and [c[1] for c in asked].count("load") == 1
+    machine.stopping = 0
+    assert jarvis.restart()
 
 
 def test_windows(machine):

@@ -25,7 +25,17 @@ import uvicorn
 from tailcam.jarvis import __version__, accounts
 from tailcam.jarvis.accounts import WAYS, ask
 from tailcam.jarvis.app import WEB, make_app
-from tailcam.jarvis.config import BRAINS, ConfigError, Store, command, new_token, proof, tailcam_url
+from tailcam.jarvis.config import (
+    BRAINS,
+    DEFAULT_TAILCAM_URL,
+    Config,
+    ConfigError,
+    Store,
+    command,
+    new_token,
+    proof,
+    tailcam_url,
+)
 from tailcam.jarvis.redact import set_up_logging
 from tailcam.jarvis.sessions import check_brain, check_key
 from tailcam.jarvis.tailcam import TailCam, TailCamError
@@ -69,22 +79,31 @@ def setup(store: Store, *, interactive: bool) -> int:
 
 def _ask_for_tailcam(store: Store) -> None:
     url, typed = tailcam_url(store.config), False
+    first = ""  # the one that stays in use without an answer
     while True:
         found, message = asyncio.run(_try_tailcam(url))
-        if found:
+        if found and typed:
             print(f"  Found it at {url}: {message}.")
-            answer = "" if typed else ask(input, "  Enter to use that one, or the address of another TailCam: ").strip()
-            if not answer:
-                store.save_config(**{"tailcam_url": url} if typed else {})
-                return
+            if url == DEFAULT_TAILCAM_URL != tailcam_url(Config()):
+                url += "/"  # as it stands it would mean "find it yourself", and that is another one here
+            store.save_config(tailcam_url=url)
+            return
+        if found:
+            first = url
+            print(f"  Found it at {url}: {message}.")
+            answer = ask(input, "  Enter to use that one, or the address of another TailCam: ").strip()
         else:
             print(f"  {message}")
             print("  If TailCam runs on another computer, paste the address you open it with.")
-            answer = ask(input, "  Address, or Enter to go on without cameras: ").strip()
-            if not answer:
-                store.save_config()
+            otherwise = f"use {first}" if first else "go on without cameras"
+            answer = ask(input, f"  Address, or Enter to {otherwise}: ").strip()
+        if not answer or (first and answer.lower() in ("y", "yes")):
+            store.save_config()
+            if not first:
                 print("  Going on without cameras. Jarvis will use TailCam if it starts later.")
-                return
+            elif typed:
+                print(f"  Using {first}.")
+            return
         url, typed = _as_url(answer), True
 
 
@@ -93,7 +112,7 @@ def _as_url(answer: str) -> str:
     if "://" not in answer:
         tailnet = ".ts.net" in answer
         answer = ("https://" if tailnet else "http://") + answer
-        if tailnet and not urlsplit(answer).port:
+        if tailnet and ":" not in urlsplit(answer).netloc:
             return f"https://{urlsplit(answer).hostname}:8443"  # where TailCam puts itself
     parts = urlsplit(answer)
     netloc = parts.netloc
@@ -103,14 +122,15 @@ def _as_url(answer: str) -> str:
 
 
 async def _try_tailcam(url: str) -> tuple[bool, str]:
-    tailcam = TailCam(url)
+    try:
+        tailcam = TailCam(url)
+    except TailCamError as exc:
+        return False, str(exc)
     try:
         count = len(await tailcam.cameras())
         return True, f"{count} camera{'' if count == 1 else 's'}"
     except TailCamError as exc:
         return False, str(exc)
-    except (httpx2.InvalidURL, httpx2.UnsupportedProtocol):
-        return False, "That isn't an address."
     finally:
         await tailcam.close()
 
@@ -352,7 +372,7 @@ async def _is_hub(store: Store, url: str = "", timeout: float = 5) -> bool:
         async with httpx2.AsyncClient(timeout=timeout, trust_env=False) as http:
             where = url or f"http://{HOST}:{store.config.port}"
             answer = (await http.get(f"{where}/api/health", params={"prove": asked})).json()
-            return bool(token) and hmac.compare_digest(str(answer.get("proof")), proof(token, asked))
+            return bool(token) and hmac.compare_digest(str(answer.get("proof")).encode(), proof(token, asked).encode())
     except (httpx2.HTTPError, ValueError, AttributeError, TypeError):
         return False
 

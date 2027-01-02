@@ -314,7 +314,7 @@ function Install-TailCam {
   } else {
     Warn "Service not started (-NoService); startup has not been verified."
     if ($HadPrevious) { Warn "Previous installation retained at $BackupDir." }
-    if ($JarvisWasRunning -and $HasJarvis) { Warn "Jarvis is stopped as well; 'tailcam install-service' starts both." }
+    if ($JarvisWasRunning -and $HasJarvis) { Warn "Jarvis is stopped as well. Start it again with: tailcam jarvis start" }
   }
   if ($HadJarvis -and -not $HasJarvis) {
     # An older TailCam stays: there the task could only fail, at every login.
@@ -496,7 +496,7 @@ function Install-TailCam {
   Info "TailCam installed."
   & $VenvPy -m tailcam status
   Write-Host ""
-  if ($NoService) { Warn "Service not started. Start it when ready with: tailcam install-service" }
+  if ($NoService) { Warn "TailCam's own service was not started. To run TailCam on this computer: tailcam install-service" }
   else { Info "Open the web UI at one of the URLs above." }
   Info "Manage it with: $TailcamBin <command>   (status, tailscale serve, uninstall-service, ...)"
   Info "Install log: $LogPath"

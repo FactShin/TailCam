@@ -73,7 +73,8 @@ def anthropic_url() -> str:
 
 def tailcam_url(config: Config) -> str:
     """The address the owner gave, else the one this computer's TailCam is set to, else the usual one."""
-    return config.tailcam_url if config.tailcam_url != DEFAULT_TAILCAM_URL else find_tailcam()
+    given = config.tailcam_url
+    return (given if given != DEFAULT_TAILCAM_URL else find_tailcam()).rstrip("/")
 
 
 def _tailcam_here() -> str:
@@ -131,12 +132,12 @@ class Store:
     @property
     def config(self) -> Config:
         try:
-            self._good = _checked_config(self._read(self.config_path), self.config_path)
+            self._good = _checked_config(self._read(self.config_path, strict=True), self.config_path)
             self.problem = ""
         except ConfigError as exc:
             if self._good is None:
                 raise
-            problem = f"{exc} Until that is fixed, Jarvis goes on as before."
+            problem = f"Jarvis goes on as before until this is fixed: {exc}"
             if problem != self.problem:
                 log.warning("%s", problem)
             self.problem = problem
@@ -161,7 +162,7 @@ class Store:
     def save_chatgpt(self, account: dict[str, Any]) -> None:
         self._write(self.chatgpt_path, account)
 
-    def _read(self, path: Path) -> dict[str, Any]:
+    def _read(self, path: Path, *, strict: bool = False) -> dict[str, Any]:
         try:
             now = path.stat()
         except FileNotFoundError:
@@ -178,7 +179,7 @@ class Store:
             if not isinstance(data, dict):
                 raise ValueError("it should hold one JSON object")
         except ValueError as exc:
-            if cached:  # a half-finished edit must not break a hub that is running
+            if cached and not strict:  # a half-finished edit must not break a hub that is running
                 return cached[1]
             fix = f"Fix it, or delete it and run: {command('setup')}"
             raise ConfigError(f"{path} can't be read ({exc}). {fix}") from exc
