@@ -156,9 +156,9 @@ def test_tray_relaunched_after_install():
 
 def test_jarvis_survives_the_rebuilt_venv():
     # A new venv has no extras, and every `tailcam update` on Windows builds one.
-    looked = SCRIPT.index("$HadJarvis = Test-JarvisPackages $VenvDir")
+    looked = SCRIPT.index("$HadJarvis = [bool]$JarvisTask -or (Test-JarvisPackages $VenvDir)")
     assert looked < SCRIPT.index("Move-Item $VenvDir $BackupDir")
-    start = SCRIPT.index("  if ($HadJarvis) {")
+    start = SCRIPT.index("  if ($HadJarvis -and $HasJarvis) {")
     block = SCRIPT[start:SCRIPT.index("  # New install verified", start)]
     # Same source and version as TailCam, after it and before the service step that
     # starts Jarvis again.

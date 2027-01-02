@@ -101,9 +101,6 @@ class Attempt:
         if known.get("scopes") and PLAN not in known["scopes"]:
             ask["prompt"] = "consent"  # it was declined before, and now the owner is asking for it
         self.url = f"{_auth_url()}/api/accounts/authorize?{urlencode(ask)}"
-        # Skips choosing the account. Not for showing on a screen.
-        hint = {"id_token_hint": known["id_token"]} if known.get("id_token") else {}
-        self.url_for_browser = f"{self.url}&{urlencode(hint)}" if hint else self.url
 
     def answer_in(self, address: str) -> dict[str, str]:
         """What OpenAI said in the address the browser ended on. Empty if it isn't the answer to this try."""
@@ -194,7 +191,7 @@ async def sign_in(store: Store, say: Callable[[str], None], *, other: bool = Fal
         attempt = Attempt(store, other=other, port=server.sockets[0].getsockname()[1])
         await server.start_serving()
         say(attempt.url)
-        await asyncio.to_thread(webbrowser.open, attempt.url_for_browser)
+        await asyncio.to_thread(webbrowser.open, attempt.url)
         try:
             given = await asyncio.wait_for(answer, wait)
         except asyncio.TimeoutError:

@@ -86,7 +86,7 @@ it is installed until you run the first command here.
 | `tailcam jarvis install-service` | Run Jarvis in the background, also after a restart, and show the pairing code. |
 | `tailcam jarvis uninstall-service` | Stop that and remove it. Settings and keys stay. |
 | `tailcam jarvis start` | Start the background service. |
-| `tailcam jarvis stop` | Stop it. It starts again with the computer. |
+| `tailcam jarvis stop` | Stop it, until the next start of the computer or the next update. |
 | `tailcam jarvis restart` | Restart it. |
 | `tailcam jarvis run` | Run Jarvis in this window instead. Ctrl+C stops it. |
 | `tailcam jarvis run --no-tailscale` | The same, without sharing it on your tailnet. |

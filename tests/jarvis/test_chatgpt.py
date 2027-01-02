@@ -10,7 +10,6 @@ import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
@@ -103,7 +102,7 @@ async def test_signing_in_again(
     assert again["client_id"] == first["client_id"] and again["ext_agent_host_id"] == first["ext_agent_host_id"]
     assert again["login_hint"] == "owner@example.com"
     said = capsys.readouterr().out
-    assert "id_token_hint" not in said and "You're using your ChatGPT plan" not in said  # said once is enough
+    assert "You're using your ChatGPT plan" not in said  # said once is enough
     assert len(plan.chatgpt.authorizations) == 2 and plan.store.chatgpt["access_token"] != first["access_token"]
 
 
@@ -125,12 +124,13 @@ async def test_another_account(
     assert plan.chatgpt.revoked == [first["refresh_token"]]
 
 
-async def test_the_browser_gets_the_hint_and_the_screen_does_not(plan: World) -> None:
+async def test_nothing_secret_is_in_the_address(plan: World) -> None:
+    """Every user of a Linux computer can read how the browser was started."""
     await jarvis("login", "chatgpt")
-    shown: list[str] = []
-    await chatgpt_login.sign_in(plan.store, shown.append)
-    assert "id_token_hint" in plan.chatgpt.authorizations[-1]
-    assert "id_token_hint" not in parse_qs(urlsplit(shown[0]).query)
+    saved = plan.store.chatgpt
+    await chatgpt_login.sign_in(plan.store, lambda url: None)
+    sent = json.dumps(plan.chatgpt.authorizations[-1])
+    assert not any(saved[name] in sent for name in ("id_token", "access_token", "refresh_token"))
 
 
 async def test_login_on_a_computer_without_a_screen(

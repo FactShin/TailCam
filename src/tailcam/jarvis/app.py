@@ -26,7 +26,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from tailcam.jarvis import __version__
-from tailcam.jarvis.config import Store, tailcam_url
+from tailcam.jarvis.config import Store, proof, tailcam_url
 from tailcam.jarvis.costs import BRAIN, Ledger
 from tailcam.jarvis.door import PATH as DOOR
 from tailcam.jarvis.errors import ApiError
@@ -138,7 +138,11 @@ def _hub(request: Request) -> Hub:
 
 
 async def health(request: Request) -> Response:
-    return JSONResponse({"ok": True, "name": "jarvis-hub", "version": __version__})
+    answer = {"ok": True, "name": "jarvis-hub", "version": __version__}
+    token = _hub(request).store.secrets.token
+    if token and (asked := request.query_params.get("prove")):
+        answer["proof"] = proof(token, asked)
+    return JSONResponse(answer)
 
 
 async def status(request: Request) -> Response:
@@ -151,7 +155,7 @@ async def status(request: Request) -> Response:
     blocking = [key_problem] if key_problem else []
     if spent >= config.daily_usd:
         blocking.append(f"Today's spending limit of ${config.daily_usd:.2f} is used up. It starts again at midnight.")
-    others = [brain_problem] if brain_problem else []
+    others = [problem for problem in (hub.store.problem, brain_problem) if problem]
     if not tailcam["connected"]:
         others.append(f"{tailcam['message']} Jarvis works without it, but can't see your home cameras.")
     if paid_by_use(config) and brain_model(config) not in BRAIN:

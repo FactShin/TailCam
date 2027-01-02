@@ -197,16 +197,17 @@ def test_desktop_apply_update_mirrors_cli(monkeypatch):
     # The tray's updater must re-render the unit (install) when a service is
     # registered, exactly like `tailcam update`, and only restart otherwise.
     from tailcam.desktop import updates
-    from tailcam.service import installer
+    from tailcam.service import installer, jarvis
 
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(upd, "run_pip_upgrade", lambda: True)
+    monkeypatch.setattr(jarvis, "bring_along", lambda: " with Jarvis")
     monkeypatch.setattr(installer, "install", lambda: "Installed")
     monkeypatch.setattr(installer, "restart", lambda: "Restarted")
     monkeypatch.setattr(installer, "is_installed", lambda: True)
     assert updates.apply_update() == "Installed"
     monkeypatch.setattr(installer, "is_installed", lambda: False)
-    assert updates.apply_update() == "Restarted"
+    assert updates.apply_update() == "Restarted with Jarvis"
     monkeypatch.setattr(upd, "run_pip_upgrade", lambda: False)
     assert "failed" in updates.apply_update()
 

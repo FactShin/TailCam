@@ -71,6 +71,7 @@ async def test_in_the_background(tmp_path: Path) -> None:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     Store(home).save_config(port=port)
+    Store(home).save_secrets(token=TOKEN)
     env = {**os.environ, "JARVIS_HOME": str(home), "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}"}
     command = [sys.executable, "-m", "tailcam.jarvis", "run", "--background"]
     with (tmp_path / "output").open("wb") as output:

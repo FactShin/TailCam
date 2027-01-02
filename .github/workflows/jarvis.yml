@@ -146,12 +146,17 @@ jobs:
           tailcam jarvis doctor < /dev/null | tee doctor.txt || true
           grep "PASS  The hub is running" doctor.txt
           tailcam jarvis restart
+          sleep 15 # by then an old one that was ending is gone
+          tailcam jarvis doctor < /dev/null | tee doctor.txt || true
+          grep "PASS  The hub is running" doctor.txt
           tailcam jarvis stop
           tailcam jarvis doctor < /dev/null | tee doctor.txt || true
           grep "FAIL  The hub is not running" doctor.txt
           grep "tailcam jarvis start" doctor.txt
           tailcam jarvis start
           tailcam jarvis uninstall-service
+          tailcam jarvis doctor < /dev/null | tee doctor.txt || true
+          grep "FAIL  The hub is not running" doctor.txt
           tailcam jarvis start && exit 1
           echo "there is no service any more, as it should be"
       - name: What the hub wrote down

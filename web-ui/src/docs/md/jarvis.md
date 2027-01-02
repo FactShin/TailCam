@@ -45,8 +45,12 @@ comes out of a ChatGPT or Claude plan. Set a spending limit in your OpenAI accou
 | Your keys, logins and cost history, and your notes until Jarvis looks one up | They stay on your computer, in a folder only you can read |
 | TailCam's recordings | They stay where TailCam saves them |
 
-No sound or pictures are sent when no session is running. Jarvis is reached over your
-own tailnet, never from the internet, and a phone needs the pairing code.
+No sound or pictures are sent when no session is running. While Jarvis is asleep, the
+session goes on, and so do the sound and the camera picture: that is how it hears you
+wake it. Tap **End** when you are done, or use **Mute** and **Camera off**.
+
+Jarvis is reached over your own tailnet, never from the internet, and a phone needs the
+pairing code.
 
 ## Set it up
 
@@ -59,8 +63,10 @@ TailCam. Then run these commands one at a time.
 tailcam update
 ```
 
-`tailcam version` should now say 1.11.0 or newer. If Linux or macOS can't find
-`tailcam`, type `~/.local/share/tailcam/venv/bin/tailcam` in its place.
+`tailcam version` should now say 1.11.0 or newer. On Windows the update goes on in the
+background for a few minutes: open a new window, and go on when `tailcam version` says
+so. If Linux or macOS can't find `tailcam`, type `~/.local/share/tailcam/venv/bin/tailcam`
+in its place.
 
 ### 2. Add Jarvis
 
@@ -82,7 +88,7 @@ It asks three things:
 
 1. **The voice.** Paste your OpenAI key and press Enter. Nothing shows while you paste. That is normal.
 2. **The brain**, which answers the harder questions. Press Enter to leave it on the same key. You can [change it later](#choose-what-does-the-thinking).
-3. **TailCam.** On the same computer it is found by itself. If it isn't running yet, press Enter and start it later.
+3. **TailCam.** On the same computer it is found by itself, and you only press Enter. If it isn't running yet, press Enter too and start it later.
 
 ### 4. Run it in the background
 
@@ -90,8 +96,8 @@ It asks three things:
 tailcam jarvis install-service
 ```
 
-Jarvis now runs in the background, and again after a restart. You can close the SSH
-window. When Jarvis answers, this command shows a pairing code. If it warns that Jarvis
+Jarvis now runs in the background, and again after a restart (on macOS and Windows, once
+you log in). You can close the SSH window. When Jarvis answers, this command shows a pairing code. If it warns that Jarvis
 stops when you log out, run the line it gives you.
 
 ### 5. Pair your phone
@@ -121,7 +127,7 @@ tailcam jarvis doctor
 
 Before you tap **Start**, choose how it behaves:
 
-- **Listen** goes to sleep after a minute of quiet and wakes when you speak. Start with this one.
+- **Listen** goes to sleep after a minute of quiet and wakes when you speak. Asleep costs less, but it isn't off. Start with this one.
 - **Watch** stays awake and may speak up about something it sees. It costs more.
 
 Keep the page open while you talk. **Mute**, **Camera off** and **End** are at the
@@ -142,7 +148,8 @@ The camera is always the phone's own.
 | "Remember I parked on level three." | It saves a note on your computer. "Forget that" deletes it. |
 
 It can use every camera your dashboard shows, on your other [nodes](fleet) too, and knows
-them by their names in TailCam. So give them names you would say. See [Cameras](cameras).
+them by their names in TailCam. So give them names you would say. Two cameras with the
+same name on one computer get a number: "C920 number 1". See [Cameras](cameras).
 
 ## Choose what does the thinking
 
@@ -235,10 +242,10 @@ tailcam jarvis brain openai-key
 | `tailcam jarvis install` | Add Jarvis's packages to TailCam's environment, or repair them. |
 | `tailcam jarvis setup` | Ask for the OpenAI key and the brain, and find TailCam. Run it again to change them. |
 | `tailcam jarvis setup --non-interactive` | Ask nothing. Take the keys from `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. |
-| `tailcam jarvis install-service` | Run Jarvis in the background, now and after every restart, and show the pairing code. |
+| `tailcam jarvis install-service` | Run Jarvis in the background, now and after every restart, and show the pairing code. Run it again if you move the settings folder. |
 | `tailcam jarvis uninstall-service` | Stop that and remove it. Settings and keys stay. |
 | `tailcam jarvis start` | Start the background service. |
-| `tailcam jarvis stop` | Stop it. It starts again with the computer. |
+| `tailcam jarvis stop` | Stop it, until the next start of the computer or the next update. To keep it off, use `uninstall-service`. |
 | `tailcam jarvis restart` | Restart it. |
 | `tailcam jarvis run` | Run Jarvis in this window instead. Ctrl+C stops it, and so does closing the window or the SSH connection. |
 | `tailcam jarvis run --no-tailscale` | The same, without sharing it on your tailnet. Phones can't reach it then. |
@@ -272,7 +279,19 @@ The log is `hub.log` in the [settings folder](#settings-and-limits). On Linux:
 tail -n 50 ~/.local/share/jarvis-hub/hub.log
 ```
 
-What systemd has to say about it:
+On macOS:
+
+```bash
+tail -n 50 "$HOME/Library/Application Support/jarvis-hub/hub.log"
+```
+
+On Windows, in PowerShell:
+
+```powershell
+Get-Content -Tail 50 "$env:LOCALAPPDATA\jarvis-hub\hub.log"
+```
+
+What systemd has to say about it, on Linux:
 
 ```bash
 journalctl --user -u tailcam-jarvis -n 50
@@ -295,10 +314,25 @@ If `TAILCAM_DATA_DIR` is set, the folder is `jarvis` inside that one. `JARVIS_HO
 overrides both. Your keys are in `secrets.json`, a ChatGPT login in `chatgpt.json`, and
 your notes and the cost history in `jarvis.db`.
 
+On Windows, keep that folder inside your own user folder. On another drive, other people
+who use the computer may be able to read it.
+
 The limits are in `config.json` there. To change them on Linux:
 
 ```bash
 nano ~/.local/share/jarvis-hub/config.json
+```
+
+On macOS:
+
+```bash
+nano "$HOME/Library/Application Support/jarvis-hub/config.json"
+```
+
+On Windows, in PowerShell:
+
+```powershell
+notepad "$env:LOCALAPPDATA\jarvis-hub\config.json"
 ```
 
 | Key | Normal value | Meaning |
@@ -313,20 +347,25 @@ nano ~/.local/share/jarvis-hub/config.json
 | `port` | `8765` | Jarvis's port on this computer. |
 | `https_port` | `8444` | Its port on your tailnet. TailCam's own is 8443. |
 
-Leave the quotes and commas as they are. Changes count from the next session. After
+Leave the quotes and commas as they are. Changes count from the next session. If a value
+can't be used, a running Jarvis says so on the phone and goes on with the one before. After
 changing a port, run `tailcam jarvis restart`, and pair your phones again if it was
 `https_port`.
 
 ## TailCam in Docker, or on another computer
 
-Jarvis isn't in the Docker image, and it isn't supported inside a container. Install
-TailCam [the normal way](installation) on a computer and add Jarvis there. TailCam itself
-doesn't have to run on that computer.
+Jarvis isn't in the Docker image, and it isn't supported inside a container. It needs a
+normal TailCam [installation](installation) on a computer, but that TailCam doesn't have
+to run. Give the installer `--no-service` (on Windows `-NoService`), so that it doesn't
+start a second one. On a computer that runs the container too, this is a must: both would
+want the same port. There, also give it `--no-tailscale` if Tailscale is set up already.
+On Windows, update such a TailCam with the installer and `-NoService` again, not with
+`tailcam update`.
 
-Then run `tailcam jarvis setup`. When it can't find TailCam, paste the address you open
-the dashboard with, such as `https://tailcam.your-tailnet.ts.net:8443`. A plain computer
-name such as `office-pc` won't work, because TailCam refuses it. Use the `.ts.net` name
-or an IP address.
+Then run `tailcam jarvis setup`. At the third question, paste the address you open the
+dashboard with, such as `https://tailcam.your-tailnet.ts.net:8443`. If setup found the
+right TailCam by itself, just press Enter. A plain computer name such as `office-pc` won't
+work, because TailCam refuses it. Use the `.ts.net` name or an IP address.
 
 ## Updating
 
@@ -334,8 +373,9 @@ or an IP address.
 tailcam update
 ```
 
-This keeps Jarvis's packages and restarts its service. Your settings stay, and your
-phones stay paired. If you update with pipx or pip instead, run this afterwards:
+This keeps Jarvis's packages and restarts its service, also if you had stopped it. Your
+settings stay, and your phones stay paired. If you update with pipx or pip instead, run
+this afterwards:
 
 ```bash
 tailcam jarvis install
@@ -355,11 +395,22 @@ Then remove the service. This also takes Jarvis off your tailnet.
 tailcam jarvis uninstall-service
 ```
 
-Delete the settings folder, with your keys, notes and cost history in it. This is the
-Linux one. For the others see [Settings and limits](#settings-and-limits).
+Delete the settings folder, with your keys, notes and cost history in it. On Linux:
 
 ```bash
 rm -rf ~/.local/share/jarvis-hub
+```
+
+On macOS, with the quotes:
+
+```bash
+rm -rf "$HOME/Library/Application Support/jarvis-hub"
+```
+
+On Windows, in PowerShell:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\jarvis-hub"
 ```
 
 TailCam's own uninstaller does both of these too, and asks before it deletes the folder.
@@ -380,7 +431,8 @@ Start with `tailcam jarvis doctor`. It finds most of these by itself.
 
 | You see | Do this |
 | --- | --- |
-| "No such command 'jarvis'" | TailCam is older than 1.11.0. Run `tailcam update`. |
+| "No such command 'jarvis'" | TailCam is older than 1.11.0. Run `tailcam update`. On Windows, give an update you have just started a few minutes first. |
+| "No module named pip" | TailCam was installed with uv, or with pipx and uv. `tailcam jarvis install` from 1.11.0 on knows what to do. If it can't, it prints the command to use. |
 | "Your phone can't reach Jarvis yet" instead of a code | The reason and the fix are printed under it. Then run `tailcam jarvis pair`. |
 | The fix is about `tailscale set --operator` | Run `sudo tailscale set --operator=$USER` once, then `tailcam jarvis pair`. |
 | The phone says "Can't reach your hub" | Turn on Tailscale on the phone, and check that the TailCam computer is on. |
@@ -395,12 +447,12 @@ Start with `tailcam jarvis doctor`. It finds most of these by itself.
 | "Jarvis isn't signed in to ChatGPT" | Run `tailcam jarvis login chatgpt`. |
 | "Claude Code isn't signed in" | Run `tailcam jarvis login claude`. |
 | Your plan's limit is used up | Wait, or switch for now with `tailcam jarvis brain openai-key`. |
-| "TailCam isn't answering" | Run `tailcam status`, and `tailcam start` if it is off. |
+| "TailCam isn't answering" | Run `tailcam status`, and `tailcam start` if it is off. If the address in the message is the wrong one, run `tailcam jarvis setup`. |
 | "Time is up" | The session reached its 15 minutes. Start again, or raise `max_session_minutes`. |
 | "That's today's budget" | It starts again at midnight. Or raise `daily_usd`. |
 | "Already in use" | Another phone or tab is talking to Jarvis. Tap **Start here instead** to take over. |
 | The session ends when you switch apps or lock the phone | Keep the page open and the screen on while you talk. |
-| Another program is using port 8765 | Change `port` in `config.json`, then run `tailcam jarvis restart`. |
+| Another program, or another user's Jarvis, is using port 8765 | Change `port` in `config.json`, then run `tailcam jarvis restart`. |
 | Jarvis is gone after a restart of a Linux computer | Run `sudo loginctl enable-linger $USER` once, so your services start without a login. |
 
 ## Known limits

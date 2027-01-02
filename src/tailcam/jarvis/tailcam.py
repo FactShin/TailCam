@@ -63,6 +63,19 @@ class Picture:
     taken: datetime
 
 
+def _names(rows: list[dict[str, Any]]) -> list[str]:
+    """A different name for each camera, so that saying one always picks one."""
+    places = [(str(row.get("name") or row["id"]), str(row.get("host") or "")) for row in rows]
+    names = []
+    for (name, host), row in zip(places, rows, strict=True):
+        # TailCam names a camera after its model, so two webcams of one kind start out with the same name.
+        alike = sorted(str(r["id"]) for r, place in zip(rows, places, strict=True) if place == (name, host))
+        number = f" number {alike.index(str(row['id'])) + 1}" if len(alike) > 1 else ""
+        elsewhere = host and any(name == other and host != where for other, where in places)
+        names.append(name + number + (f" on {host}" if elsewhere else ""))
+    return names
+
+
 class TailCam:
     def __init__(self, url: str, *, timeout: float = 6.0) -> None:
         self.url = url.rstrip("/")
@@ -78,12 +91,11 @@ class TailCam:
         rows = await self._json("GET", "/api/cameras")
         if not isinstance(rows, list) or not all(isinstance(row, dict) and "id" in row for row in rows):
             raise TailCamError(f"Something answers at {self.url}, but it isn't TailCam.")
-        names = [str(row.get("name") or row["id"]) for row in rows]
+        names = _names(rows)
         return [
             Camera(
                 id=str(row["id"]),
-                # Two cameras can share a name on different computers; the host tells them apart.
-                name=f"{name} on {row.get('host')}" if names.count(name) > 1 and row.get("host") else name,
+                name=name,
                 host=str(row.get("host") or ""),
                 prefix=str(row.get("proxy_prefix") or ""),
                 status=str(row.get("status") or "offline"),

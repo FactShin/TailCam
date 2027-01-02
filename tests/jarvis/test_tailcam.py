@@ -48,6 +48,23 @@ async def test_finding_a_camera_by_its_spoken_name(fake: tuple[FakeTailCam, Tail
     assert (await client.find("garage on office")).id == "9"
 
 
+async def test_two_webcams_of_the_same_model(fake: tuple[FakeTailCam, TailCam]) -> None:
+    """TailCam names them after the model. Every name that is offered has to pick exactly one."""
+    server, client = fake
+    server.cameras = [
+        server._camera("/dev/video2", "C920", "office", ""),
+        server._camera("/dev/video0", "C920", "office", ""),
+        server._camera("0", "C920", "shed", "/proxy/shed"),
+    ]
+    names = {camera.name: camera.id for camera in await client.cameras()}
+    assert names == {
+        "C920 number 1 on office": "/dev/video0",
+        "C920 number 2 on office": "/dev/video2",
+        "C920 on shed": "0",
+    }
+    assert [(await client.find(name)).id for name in names] == list(names.values())
+
+
 async def test_the_old_first_frame_is_thrown_away(fake: tuple[FakeTailCam, TailCam]) -> None:
     server, client = fake
     for name in ("Front Door", "Garage"):
@@ -104,6 +121,18 @@ async def test_a_recording_stops_by_itself(fake: tuple[FakeTailCam, TailCam], tm
     server.hang = False
     await until(lambda: not server.recording)
     await until(lambda: not recorder._booked())
+
+
+async def test_what_the_owner_records_next_is_left_alone(fake: tuple[FakeTailCam, TailCam], tmp_path) -> None:
+    server, client = fake
+    recorder = Recorder(open_db(tmp_path / "a.db"), lambda: client, look_seconds=0.1)
+    await recorder.start(await client.find("Garage"), 1.5 / 60)
+    await asyncio.sleep(0.4)
+    server.recording.clear()  # stopped in TailCam
+    await until(lambda: not recorder._booked())
+    server.recording.add("Garage")
+    await asyncio.sleep(1.5)
+    assert server.recording == {"Garage"}
 
 
 async def test_the_stop_survives_a_restart(fake: tuple[FakeTailCam, TailCam], tmp_path) -> None:

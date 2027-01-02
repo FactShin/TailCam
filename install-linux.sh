@@ -222,6 +222,8 @@ JARVIS_SERVICE="tailcam-jarvis.service"
 HAD_JARVIS=0
 JARVIS_WAS_RUNNING=0
 
+# Releases before 1.11.0 don't have it.
+tailcam_has_jarvis() { ls "$VENV_DIR"/lib/python*/site-packages/tailcam/jarvis_cli.py >/dev/null 2>&1; }
 jarvis_packages_in() {
     # Both folders: httpx2 alone also comes with the AI training extras.
     local site
@@ -254,7 +256,7 @@ start_jarvis_again() {
 # A new virtualenv comes without extras. Takes what TailCam was just installed
 # from, so that both are the same version. Best effort: this never fails the install.
 put_jarvis_back() {
-    [ "$HAD_JARVIS" -eq 1 ] || return 0
+    [ "$HAD_JARVIS" -eq 1 ] && tailcam_has_jarvis || return 0
     local spec="$1"
     case "$spec" in
         tailcam==*) spec="tailcam[jarvis]==${spec#tailcam==}" ;;
@@ -265,6 +267,16 @@ put_jarvis_back() {
     if ! "${VENV_DIR}/bin/pip" install "$spec" || ! jarvis_packages_in "$VENV_DIR"; then
         warn "Jarvis's packages could not be put back; run: tailcam jarvis install"
     fi
+}
+# Once it is certain that an older TailCam stays: there the service could only fail, again and again.
+retire_jarvis() {
+    [ "$HAD_JARVIS" -eq 1 ] && ! tailcam_has_jarvis || return 0
+    if jarvis_registered; then
+        systemctl --user disable "$JARVIS_SERVICE" 2>/dev/null || true
+        rm -f "${HOME}/.config/systemd/user/${JARVIS_SERVICE}"
+        systemctl --user daemon-reload 2>/dev/null || true
+    fi
+    warn "This version of TailCam has no Jarvis. Its settings are kept. After the next update, run: tailcam jarvis install"
 }
 
 install_tailcam() {
@@ -284,7 +296,8 @@ install_tailcam() {
     # system site-packages for `tailcam app` to work.
     [ "$DO_DESKTOP" -eq 1 ] && venv_opts="--system-site-packages"
     # Jarvis first: on its way out it still ends recordings through TailCam.
-    if jarvis_packages_in "$VENV_DIR"; then HAD_JARVIS=1; fi
+    # Its service counts as well: its packages may have got lost in an earlier run.
+    if jarvis_packages_in "$VENV_DIR" || jarvis_registered; then HAD_JARVIS=1; fi
     if jarvis_running; then JARVIS_WAS_RUNNING=1; fi
     stop_jarvis
     # Stop a running service so the upgrade actually takes effect (an active
@@ -340,7 +353,10 @@ setup_service() {
     if [ "$DO_SERVICE" -eq 0 ]; then
         warn "Service not started (--no-service); startup has not been verified."
         [ ! -d "${VENV_DIR}.bak" ] || warn "Previous installation retained at ${VENV_DIR}.bak."
-        [ "$JARVIS_WAS_RUNNING" -eq 0 ] || warn "Jarvis is stopped as well; 'tailcam install-service' starts both."
+        retire_jarvis
+        if [ "$JARVIS_WAS_RUNNING" -eq 1 ] && tailcam_has_jarvis; then
+            warn "Jarvis is stopped as well; 'tailcam install-service' starts both."
+        fi
         return 0
     fi
     log "Registering systemd --user service"
@@ -353,6 +369,7 @@ setup_service() {
         rollback_install "Service startup verification failed; inspect the service and install logs."
     fi
     rm -rf "${VENV_DIR}.bak"
+    retire_jarvis
     # Lingering lets the user service start at boot without an interactive login
     # (important for a headless Pi). Remember when *we* turned it on so the
     # uninstaller can turn it back off.

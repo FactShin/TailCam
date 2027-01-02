@@ -54,6 +54,10 @@ Every non-2xx body is `{"error": {"code": "<code>", "message": "<one plain sente
 ### `GET /api/health` (no token)
 `{"ok": true, "name": "jarvis-hub", "version": "0.1.0"}`
 
+With `?prove=<any text>` the answer also has `proof`: the HMAC-SHA256 of `jarvis-hub <that text>`, in hex,
+with the pairing token as the key. It shows that this is the owner's own hub, without giving the token
+away. Any program could answer with the name alone.
+
 ### `GET /api/status`
 ```json
 {
@@ -67,7 +71,7 @@ Every non-2xx body is `{"error": {"code": "<code>", "message": "<one plain sente
   "limits": {"max_session_seconds": 900, "daily_usd": 5.0},
   "spend": {"today_usd": 0.42, "estimate": true},
   "active_session": null,
-  "phone_app": true
+  "phone_app": false
 }
 ```
 `brain` is `openai-key`, `chatgpt`, `claude` or `claude-key`. `brain_model` is its model, or the name of
@@ -76,7 +80,7 @@ the login when the plan decides that.
 `ready` is false when a session cannot start. A missing TailCam, or a brain that can't be
 used, is a problem but does not make `ready` false.
 
-`phone_app` is false where the hub comes without a phone app. The web app then doesn't offer to open it.
+`phone_app` is always false.
 
 ### `POST /api/sessions`
 Request:
@@ -84,7 +88,7 @@ Request:
 {
   "sdp": "<WebRTC offer>",
   "mode": "listen",
-  "client": {"platform": "web|android|ios", "version": "0.1.0", "video": "glasses|phone|none"}
+  "client": {"platform": "web", "version": "0.1.0", "video": "phone|none"}
 }
 ```
 - `mode: "listen"` (default): goes on standby after 60 s of quiet and wakes on speech. Cheaper.

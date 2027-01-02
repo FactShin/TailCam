@@ -561,7 +561,8 @@ account too.
 **Where sound and pictures go:** during a session, your voice, the phone's camera
 picture, and whatever Jarvis looks up for you (a picture from a TailCam camera, events,
 notes) go to OpenAI. With Claude as the brain, what it looks up and the conversation in
-words go to Anthropic. No sound or pictures are sent when no session is running.
+words go to Anthropic. No sound or pictures are sent when no session is running. A
+session in which Jarvis is asleep is still running, until you tap **End**.
 
 To start, on the computer that runs TailCam:
 
@@ -571,6 +572,9 @@ tailcam jarvis install           # adds Jarvis's packages
 tailcam jarvis setup             # asks for your OpenAI key and which brain to use
 tailcam jarvis install-service   # runs it in the background and shows a pairing code
 ```
+
+On Windows the update goes on in the background for a few minutes, so wait until
+`tailcam version` says 1.11.0 in a new window before you run the other three.
 
 Then scan the code with your phone. If something doesn't work, `tailcam jarvis doctor`
 says what and how to fix it.

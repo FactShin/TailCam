@@ -14,8 +14,10 @@ import os
 import plistlib
 import subprocess
 import sys
+import time
 from pathlib import Path
 
+from tailcam import jarvis_cli
 from tailcam.logging_setup import get_logger
 from tailcam.proc import run as run_hidden
 from tailcam.service import installer
@@ -30,16 +32,10 @@ NOT_INSTALLED = "Jarvis isn't set up to run in the background. Run: tailcam jarv
 _WORDS = ["-m", "tailcam", "jarvis", "run", "--background"]
 # A service doesn't get the environment of the window it was installed from. PATH is for the
 # `tailscale` and `claude` programs. None of these holds a secret.
-_KEEP = (
-    "PATH",
-    "JARVIS_HOME",
-    "JARVIS_CLAUDE",
-    "CLAUDE_CONFIG_DIR",
-    "TAILCAM_CONFIG",
-    "TAILCAM_CONFIG_DIR",
-    "TAILCAM_DATA_DIR",
-    "TAILCAM_URL",
-)
+_KEEP = ("PATH", "JARVIS_CLAUDE", "TAILCAM_URL")
+# These are paths, and a service starts in another folder than that window.
+_KEEP_PATHS = ("CLAUDE_CONFIG_DIR", "TAILCAM_CONFIG", "TAILCAM_CONFIG_DIR", "TAILCAM_DATA_DIR")
+_SECONDS_TO_STOP = 45  # it may be ending a session and a recording
 
 _SYSTEMD_UNIT = """[Unit]
 Description=Jarvis voice assistant for TailCam
@@ -53,8 +49,9 @@ ExecStart={exec_start}
 Restart=on-failure
 RestartSec=30
 # 78: the settings file is broken or packages are missing. Somebody has to fix that first.
-RestartPreventExitStatus=78
-TimeoutStopSec=45
+# 2: an older TailCam was put back, and it doesn't know this command.
+RestartPreventExitStatus=2 78
+TimeoutStopSec={seconds_to_stop}
 UMask=0077
 {environment}
 
@@ -72,24 +69,29 @@ def is_installed() -> bool:
     return _path().exists()
 
 
-def install() -> tuple[bool, str]:
-    """Register the service and start it. Says whether that worked, and what to tell the owner."""
+def install(home: Path) -> tuple[bool, str]:
+    """Register the service and start it. Says whether that worked, and what to tell the owner.
+
+    'home' is the settings folder that was set up. The service is told, so that it can't end up
+    with another one.
+    """
     if sys.platform == "win32":
-        return _install_windows()
+        return _install_windows(home)
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "darwin":
-        path.write_bytes(_plist())
-        run_hidden(["launchctl", "unload", str(path)], check=False, capture_output=True)
-        steps = [["launchctl", "load", str(path)]]
-    else:
-        path.write_text(_unit(), encoding="utf-8")
-        steps = [
-            ["systemctl", "--user", "daemon-reload"],
-            ["systemctl", "--user", "enable", SYSTEMD_LABEL],
-            ["systemctl", "--user", "restart", SYSTEMD_LABEL],
-        ]
-    for step in steps:
+        if path.exists():
+            _unload()
+        path.write_bytes(_plist(home))
+        if not _load():
+            return False, f"launchd did not start it. The service is written to {path}."
+        return True, f"Installed the Jarvis service at {path}"
+    path.write_text(_unit(home), encoding="utf-8")
+    for step in (
+        ["systemctl", "--user", "daemon-reload"],
+        ["systemctl", "--user", "enable", SYSTEMD_LABEL],
+        ["systemctl", "--user", "restart", SYSTEMD_LABEL],
+    ):
         ok, err = installer._run_checked(step)
         if not ok:
             return False, f"`{' '.join(step)}` failed: {err}\nThe service is written to {path}."
@@ -105,7 +107,7 @@ def uninstall() -> str:
             "-ErrorAction SilentlyContinue"
         )
     elif sys.platform == "darwin":
-        run_hidden(["launchctl", "unload", str(_path())], check=False, capture_output=True)
+        _unload()
         _path().unlink(missing_ok=True)
     else:
         run_hidden(
@@ -123,7 +125,7 @@ def start() -> bool:
 
 
 def stop() -> bool:
-    """It starts again with the computer, or at the next login."""
+    """It starts again with the computer, at the next login or after an update."""
     return _control("stop")
 
 
@@ -137,6 +139,8 @@ def bring_along() -> str:
     try:
         if not is_installed():
             return ""
+        if jarvis_cli._missing():
+            return "\nJarvis is off: some of its packages are missing. Run: tailcam jarvis install"
         if restart():
             return "\nRestarted the Jarvis service"
     except (OSError, subprocess.SubprocessError) as exc:
@@ -153,12 +157,31 @@ def _control(what: str) -> bool:
             installer._powershell(f"Start-ScheduledTask {name}")
         return True
     if sys.platform == "darwin":
-        path = str(_path())
         if what in ("stop", "restart"):
-            # `launchctl stop` would leave it loaded; unload is the real stop.
-            run_hidden(["launchctl", "unload", path], check=False, capture_output=True)
-        return what == "stop" or installer._run_checked(["launchctl", "load", path])[0]
+            _unload()
+        return not _loaded() if what == "stop" else _load()
     return installer._run_checked(["systemctl", "--user", what, SYSTEMD_LABEL])[0]
+
+
+def _unload() -> None:
+    """`launchctl stop` would leave it loaded; this is the real stop. Waits until it is gone,
+    because launchd doesn't load it again before that."""
+    run_hidden(["launchctl", "unload", str(_path())], check=False, capture_output=True)
+    until = time.monotonic() + _SECONDS_TO_STOP
+    while _loaded() and time.monotonic() < until:
+        time.sleep(0.5)
+
+
+def _load() -> bool:
+    """`launchctl load` can fail and still say that it worked, so look afterwards."""
+    if not _loaded():
+        installer._run_checked(["launchctl", "load", str(_path())])
+    return _loaded()
+
+
+def _loaded() -> bool:
+    look = run_hidden(["launchctl", "list", LAUNCHD_LABEL], check=False, capture_output=True)
+    return getattr(look, "returncode", 1) == 0
 
 
 def _path() -> Path:
@@ -167,14 +190,21 @@ def _path() -> Path:
     return installer._systemd_unit_path(SYSTEMD_LABEL)
 
 
-def _environment() -> dict[str, str]:
-    return {name: os.environ[name] for name in _KEEP if os.environ.get(name)}
+def _environment(home: Path) -> dict[str, str]:
+    kept = {name: os.environ[name] for name in _KEEP if os.environ.get(name)}
+    for name in _KEEP_PATHS:
+        if path := os.environ.get(name):
+            kept[name] = str(Path(path).expanduser().resolve())
+    return {**kept, "JARVIS_HOME": str(home)}
 
 
-def _unit() -> str:
-    lines = [f"Environment={_quoted(f'{name}={value}')}" for name, value in _environment().items()]
-    command = " ".join([_quoted(sys.executable).replace("$", "$$"), *_WORDS])
-    return _SYSTEMD_UNIT.format(exec_start=command, environment="\n".join(lines))
+def _unit(home: Path) -> str:
+    lines = [f"Environment={_quoted(f'{n}={value}')}" for n, value in _environment(home).items()]
+    return _SYSTEMD_UNIT.format(
+        exec_start=" ".join([_quoted(sys.executable), *_WORDS]),
+        environment="\n".join(lines),
+        seconds_to_stop=_SECONDS_TO_STOP,
+    )
 
 
 def _quoted(text: str) -> str:
@@ -182,7 +212,7 @@ def _quoted(text: str) -> str:
     return f'"{text}"'
 
 
-def _plist() -> bytes:
+def _plist(home: Path) -> bytes:
     return plistlib.dumps(
         {
             "Label": LAUNCHD_LABEL,
@@ -190,15 +220,17 @@ def _plist() -> bytes:
             "RunAtLoad": True,
             "KeepAlive": {"SuccessfulExit": False},
             "ThrottleInterval": 30,
-            "EnvironmentVariables": _environment(),
+            "ExitTimeOut": _SECONDS_TO_STOP,
+            "EnvironmentVariables": _environment(home),
         }
     )
 
 
-def _install_windows() -> tuple[bool, str]:
+def _install_windows(home: Path) -> tuple[bool, str]:
     exe = installer._ps_quote(str(installer._windows_pythonw()))
+    words = installer._ps_quote(subprocess.list2cmdline([*_WORDS, "--home", str(home)]))
     installer._powershell(
-        f"$a = New-ScheduledTaskAction -Execute {exe} -Argument '{' '.join(_WORDS)}'; "
+        f"$a = New-ScheduledTaskAction -Execute {exe} -Argument {words}; "
         '$u = "$env:USERDOMAIN\\$env:USERNAME"; '
         "$t = New-ScheduledTaskTrigger -AtLogOn -User $u; "
         "$p = New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive; "

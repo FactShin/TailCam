@@ -3,10 +3,13 @@ tells Jarvis. What the commands themselves do is tested in tests/jarvis."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import types
 from importlib import metadata
+from importlib.util import find_spec
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -25,6 +28,15 @@ def jarvis(*words: str, answers: str = ""):
     return CliRunner().invoke(cli.app, ["jarvis", *words], input=answers)
 
 
+@pytest.fixture(autouse=True)
+def jarvis_as_it_was(monkeypatch):
+    """These commands tell Jarvis where TailCam is. Its own tests don't want to know."""
+    if find_spec("platformdirs"):  # else Jarvis's packages aren't here, and it can't be told
+        from tailcam.jarvis import config
+
+        monkeypatch.setattr(config, "find_tailcam", config.find_tailcam)
+
+
 @pytest.fixture
 def pip(monkeypatch):
     """pip that works, and a look at what it was asked."""
@@ -35,19 +47,23 @@ def pip(monkeypatch):
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(jarvis_cli.subprocess, "run", run)
+    monkeypatch.setattr(
+        "importlib.util.find_spec", lambda name: name if name == "pip" else find_spec(name)
+    )
     return asked
 
 
 @pytest.fixture
 def hub(monkeypatch, isolated_env):
     """Jarvis itself, as far as these commands are concerned."""
+    pytest.importorskip("platformdirs", reason="Jarvis's packages aren't here")
     heard = []
     module = types.ModuleType("tailcam.jarvis.cli")
     module.main = lambda words: heard.append(words) or len(heard[-1]) + 2
     monkeypatch.setitem(sys.modules, "tailcam.jarvis.cli", module)
     monkeypatch.setattr(jarvis_cli, "_missing", lambda: [])
     monkeypatch.setattr(service, "is_installed", lambda: False)
-    for name in ("LAUNCHER", "PHONE_APP", "TAILCAM_URL", "HOME", "START"):
+    for name in ("LAUNCHER", "PHONE_APP", "HOME", "START"):
         monkeypatch.setenv(f"JARVIS_{name}", "")
         monkeypatch.delenv(f"JARVIS_{name}")
     return heard
@@ -110,17 +126,29 @@ def test_words_and_exit_codes_pass_through(hub):
 
 def test_jarvis_is_told_about_this_tailcam(hub, monkeypatch, isolated_env):
     from tailcam.config import AppConfig
+    from tailcam.jarvis.config import Config, tailcam_url
 
+    monkeypatch.delenv("TAILCAM_URL", raising=False)
     config = AppConfig()
     config.server.port = 9123
     config.save()
     jarvis("doctor")
-    import os
-
     assert os.environ["JARVIS_LAUNCHER"] == "tailcam jarvis"
-    assert os.environ["JARVIS_TAILCAM_URL"] == "http://127.0.0.1:9123"
+    assert tailcam_url(Config()) == "http://127.0.0.1:9123"
+    config.server.port = 9124  # moved, while Jarvis goes on running
+    config.save()
+    assert tailcam_url(Config()) == "http://127.0.0.1:9124"
     assert os.environ["JARVIS_HOME"] == str((isolated_env / "data").resolve() / "jarvis")
     assert "JARVIS_START" not in os.environ
+
+
+def test_the_settings_folder(hub, monkeypatch):
+    """The same one wherever a command is typed, and the one a Windows task was told."""
+    monkeypatch.setenv("TAILCAM_DATA_DIR", "~/cams")
+    jarvis("doctor")
+    assert os.environ["JARVIS_HOME"] == str(Path("~/cams").expanduser().resolve() / "jarvis")
+    jarvis("run", "--background", "--home", "/srv/jarvis")
+    assert os.environ["JARVIS_HOME"] == "/srv/jarvis" and hub[-1] == ["run", "--background"]
 
 
 @pytest.mark.parametrize(
@@ -167,9 +195,33 @@ def test_offered_in_a_window(monkeypatch, pip, isolated_env):
         jarvis_cli._need_packages(1)
     assert done.value.exit_code == 0
     assert pip == [
-        ["-m", "pip", "install", "tailcam[jarvis]"],
+        ["-m", "pip", "install", f"tailcam[jarvis]=={metadata.version('tailcam')}"],
         ["-m", "tailcam", "jarvis", "setup"],
     ]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Ctrl+C can't be sent to one program there")
+def test_ctrl_c_lets_jarvis_finish(monkeypatch):
+    """It has to end its session and leave the tailnet. Ctrl+C goes to both programs."""
+    ending = """
+import signal, sys, time
+try:
+    signal.pause()
+except KeyboardInterrupt:
+    time.sleep(1)
+    sys.exit(5)
+"""
+    run = subprocess.run
+
+    def both(command, **kwargs):
+        program = subprocess.Popen([sys.executable, "-c", ending])
+        run(["sh", "-c", f"sleep 1; kill -INT {os.getpid()} {program.pid}"])
+        return types.SimpleNamespace(returncode=program.wait(10))
+
+    monkeypatch.setattr(jarvis_cli.subprocess, "run", both)
+    with pytest.raises(jarvis_cli.typer.Exit) as done:
+        jarvis_cli._start_again()
+    assert done.value.exit_code == 5
 
 
 def test_nobody_there_to_answer(monkeypatch, pip, isolated_env, capsys):
@@ -199,7 +251,53 @@ def test_install(monkeypatch, pip, isolated_env):
     monkeypatch.setattr(jarvis_cli, "_versions", lambda: [])
     monkeypatch.setattr(jarvis_cli, "_missing", lambda: ["openai"])
     done = jarvis("install")
-    assert done.exit_code == 1 and "-m pip install tailcam[jarvis]" in done.output
+    assert done.exit_code == 1 and "-m pip install" in done.output
+    if sys.platform != "win32":  # zsh would look for files called tailcamj, tailcama, ...
+        assert f"'tailcam[jarvis]=={metadata.version('tailcam')}'" in done.output
+
+
+@pytest.mark.parametrize("uv", ["/usr/bin/uv", None])
+def test_install_without_pip(monkeypatch, pip, isolated_env, uv):
+    """uv makes environments like that, and pipx does too where there is uv."""
+    monkeypatch.setattr(jarvis_cli, "_missing", lambda: ["openai"])
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+    monkeypatch.setattr(jarvis_cli.shutil, "which", lambda name: uv)
+    done = jarvis("install")
+    package = f"tailcam[jarvis]=={metadata.version('tailcam')}"
+    if uv:
+        assert pip == [["pip", "install", "--python", sys.executable, package]]
+    else:
+        assert pip == [["-m", "ensurepip"], ["-m", "pip", "install", package]]
+    assert done.exit_code == 1 and "pipx inject tailcam" in done.output
+
+
+def test_install_with_a_service_that_does_not_come_back(monkeypatch, pip, isolated_env):
+    monkeypatch.setattr(jarvis_cli, "_missing", lambda: [])
+    monkeypatch.setattr(service, "is_installed", lambda: True)
+    monkeypatch.setattr(service, "restart", lambda: False)
+    done = jarvis("install")
+    assert done.exit_code == 1 and "tailcam jarvis restart" in done.output
+
+
+def test_stop_while_jarvis_also_runs_in_a_window(hub, monkeypatch):
+    """That one keeps its address in the tailnet: the phone would lose it otherwise."""
+    from tailcam.jarvis import config
+
+    left = []
+    module = sys.modules["tailcam.jarvis.cli"]
+    module.tailscale = lambda store: types.SimpleNamespace(stop_sharing=lambda: left.append(1))
+    monkeypatch.setattr(config, "Store", lambda: None)
+    monkeypatch.setattr(service, "is_installed", lambda: True)
+    monkeypatch.setattr(service, "stop", lambda: True)
+    clock = iter(range(100))
+    monkeypatch.setattr(jarvis_cli.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(jarvis_cli.time, "sleep", lambda seconds: None)
+    module.answers = lambda store: True
+    done = jarvis("stop")
+    assert done.exit_code == 1 and "in a window" in done.output and not left
+    module.answers = lambda store: False
+    done = jarvis("stop")
+    assert done.exit_code == 0 and "has stopped" in done.output and left
 
 
 def test_what_is_missing(monkeypatch):
@@ -224,6 +322,14 @@ def test_what_is_missing(monkeypatch):
     )
     monkeypatch.setattr(metadata, "version", version)
     assert jarvis_cli._missing() == ["openai", "qrcode"]
+
+
+def test_the_service_goes_without_the_packages(monkeypatch, isolated_env):
+    """They may be gone already when somebody cleans up."""
+    monkeypatch.setitem(sys.modules, "tailcam.jarvis.config", None)
+    monkeypatch.setattr(service, "uninstall", lambda: "Removed the Jarvis service.")
+    done = jarvis("uninstall-service")
+    assert done.exit_code == 0 and done.output == "Removed the Jarvis service.\n"
 
 
 def test_control_needs_the_service(monkeypatch, isolated_env):

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hmac
 import logging
 import os
+import secrets
 import signal
 import socket
 import sys
@@ -23,7 +25,7 @@ import uvicorn
 from tailcam.jarvis import __version__, accounts
 from tailcam.jarvis.accounts import WAYS, ask
 from tailcam.jarvis.app import WEB, make_app
-from tailcam.jarvis.config import BRAINS, ConfigError, Store, command, new_token, tailcam_url
+from tailcam.jarvis.config import BRAINS, ConfigError, Store, command, new_token, proof, tailcam_url
 from tailcam.jarvis.redact import set_up_logging
 from tailcam.jarvis.sessions import check_brain, check_key
 from tailcam.jarvis.tailcam import TailCam, TailCamError
@@ -70,16 +72,19 @@ def _ask_for_tailcam(store: Store) -> None:
     while True:
         found, message = asyncio.run(_try_tailcam(url))
         if found:
-            store.save_config(**{"tailcam_url": url} if typed else {})
             print(f"  Found it at {url}: {message}.")
-            return
-        print(f"  {message}")
-        print("  If TailCam runs on another computer, paste the address you open it with.")
-        answer = ask(input, "  Address, or Enter to go on without cameras: ").strip()
-        if not answer:
-            store.save_config()
-            print("  Going on without cameras. Jarvis will use TailCam if it starts later.")
-            return
+            answer = "" if typed else ask(input, "  Enter to use that one, or the address of another TailCam: ").strip()
+            if not answer:
+                store.save_config(**{"tailcam_url": url} if typed else {})
+                return
+        else:
+            print(f"  {message}")
+            print("  If TailCam runs on another computer, paste the address you open it with.")
+            answer = ask(input, "  Address, or Enter to go on without cameras: ").strip()
+            if not answer:
+                store.save_config()
+                print("  Going on without cameras. Jarvis will use TailCam if it starts later.")
+                return
         url, typed = _as_url(answer), True
 
 
@@ -113,9 +118,13 @@ async def _try_tailcam(url: str) -> tuple[bool, str]:
 # pairing
 
 
-def _tailnet_link(store: Store, *, set_up: bool) -> Link:
+def tailscale(store: Store) -> Tailscale:
     config = store.config
-    return Tailscale(config.port, config.https_port).link(set_up=set_up)
+    return Tailscale(config.port, config.https_port, notes=store.home / "shared.json")
+
+
+def _tailnet_link(store: Store, *, set_up: bool) -> Link:
+    return tailscale(store).link(set_up=set_up)
 
 
 def print_pairing(store: Store, link: Link, then: str = "") -> None:
@@ -140,6 +149,8 @@ def show_pairing(store: Store) -> None:
     """For a hub that is running elsewhere. Shares it too, in case Tailscale wasn't ready when it started."""
     if answers(store):
         print_pairing(store, _tailnet_link(store, set_up=True), f"After that, run: {command('pair')}")
+    elif _port_in_use(store.config.port):
+        print(f"\n{_port_taken(store)}\n")
     else:
         print_pairing(store, _tailnet_link(store, set_up=False))
         print(f"  Jarvis isn't running, so nothing above works yet. Start it with: {to_start()}\n")
@@ -163,7 +174,10 @@ def run(store: Store, *, tailnet: bool, check: bool, background: bool = False) -
     set_up_logging(store.log_path, lambda: store.secrets)
     store.config  # noqa: B018 - a broken settings file should say so now, not later
     if not store.secrets.token:  # the first time
-        setup(store, interactive=sys.stdin.isatty() and not check and not background)
+        if background:  # this may also be another settings folder than the owner set up, so don't start anew
+            _give_up(f"Jarvis isn't set up yet in {store.home}. Run: {command('setup')}")
+            return BROKEN_SETTINGS
+        setup(store, interactive=sys.stdin.isatty() and not check)
     port = store.config.port
     if _port_in_use(port):
         if answers(store):
@@ -173,10 +187,7 @@ def run(store: Store, *, tailnet: bool, check: bool, background: bool = False) -
             if tailnet and not check:
                 show_pairing(store)
             return 0
-        return _give_up(
-            f"Another program is using port {port}. Close that program, or change it here:\n"
-            f'  "port" in {store.config_path}'
-        )
+        return _give_up(_port_taken(store))
     if refused := _port_refused(port):
         # Windows keeps ranges of ports for itself when Hyper-V, WSL or Docker is installed.
         return _give_up(
@@ -257,13 +268,15 @@ async def _serve(server: _Server, store: Store, *, tailnet: bool, check: bool, b
         print(f"Jarvis could not start. The reason is in {store.log_path}")
         return 1
     if check:
-        good = await _is_hub(f"http://{HOST}:{store.config.port}")
+        good = await _is_hub(store)
         server.should_exit = True
         await serving
         print("Check passed: the hub starts and answers." if good else "Check failed: the hub does not answer.")
         return 0 if good else 1
     if tailnet:
-        server.shared = Tailscale(store.config.port, store.config.https_port)
+        server.shared = tailscale(store)
+    else:  # an address left over from a hub that was killed
+        await asyncio.to_thread(tailscale(store).stop_sharing)
     if background:
         log.info("Jarvis %s is running in the background", __version__)
         sharing = asyncio.create_task(_share_when_possible(store)) if tailnet else None
@@ -304,6 +317,16 @@ def _port_in_use(port: int) -> bool:
         return probe.connect_ex((HOST, port)) == 0
 
 
+def _port_taken(store: Store) -> str:
+    """Something else has the hub's port, so an address left over in the tailnet would bring phones and
+    their token to it. Takes that away, and gives the reason in words."""
+    tailscale(store).stop_sharing()
+    return (
+        f"Another program, or the Jarvis of another user, is using port {store.config.port}. "
+        f'Close it, or change the port here:\n  "port" in {store.config_path}'
+    )
+
+
 def _port_refused(port: int) -> str:
     """'' if the hub may listen there, else the reason."""
     with socket.socket() as probe:
@@ -318,14 +341,19 @@ def _port_refused(port: int) -> str:
 
 def answers(store: Store) -> bool:
     """Whether a hub is running with these settings."""
-    return asyncio.run(_is_hub(f"http://{HOST}:{store.config.port}"))
+    return asyncio.run(_is_hub(store))
 
 
-async def _is_hub(url: str, timeout: float = 5) -> bool:
+async def _is_hub(store: Store, url: str = "", timeout: float = 5) -> bool:
+    """Whether the owner's own hub answers there. Any program can say that it is one, so it has to show
+    that it knows the token."""
+    token, asked = store.secrets.token, secrets.token_urlsafe(16)
     try:
         async with httpx2.AsyncClient(timeout=timeout, trust_env=False) as http:
-            return bool((await http.get(f"{url}/api/health")).json().get("name") == "jarvis-hub")
-    except (httpx2.HTTPError, ValueError, AttributeError):
+            where = url or f"http://{HOST}:{store.config.port}"
+            answer = (await http.get(f"{where}/api/health", params={"prove": asked})).json()
+            return bool(token) and hmac.compare_digest(str(answer.get("proof")), proof(token, asked))
+    except (httpx2.HTTPError, ValueError, AttributeError, TypeError):
         return False
 
 
@@ -362,13 +390,13 @@ async def _examine(store: Store) -> list[Finding]:
     found.append(
         Finding(good, f"TailCam: {message}", f"Start TailCam, or give its address: {command('setup')}", needed=False)
     )
-    running = await _is_hub(f"http://{HOST}:{config.port}")
+    running = await _is_hub(store)
     found.append(Finding(running, "The hub is running" if running else "The hub is not running", f"Run: {to_start()}"))
     link = await asyncio.to_thread(_tailnet_link, store, set_up=False)
     fix = f"Run: {command('pair')}" if running and link.problem == NOT_SHARED else link.fix
     found.append(Finding(link.ok, f"Tailscale shares it at {link.url}" if link.ok else link.problem, fix, False))
     if link.ok and running:
-        reached = await _is_hub(link.url, timeout=20)
+        reached = await _is_hub(store, link.url, timeout=20)
         found.append(
             Finding(
                 reached,

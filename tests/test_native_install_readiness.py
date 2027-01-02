@@ -54,6 +54,9 @@ if args[:2] == ["-m", "venv"]:
     (venv / "bin").mkdir(parents=True)
     for name in ("pip", "python", "tailcam"):
         shutil.copy2(__file__, venv / "bin" / name)
+    if stage != "no-extra":  # a release from before Jarvis
+        (venv / "lib/python3.12/site-packages/tailcam").mkdir(parents=True)
+        (venv / "lib/python3.12/site-packages/tailcam/jarvis_cli.py").touch()
 elif name == "pip":
     call("pip " + " ".join(args))
     if "jarvis" in args[-1] and stage != "no-extra":
@@ -181,12 +184,17 @@ def test_native_install_takes_jarvis_along(platform, stage, tmp_path):
     if stage in {"success", "jarvis-pip", "no-extra", "no-service"}:
         assert result.returncode == 0, result.stdout + result.stderr
         assert jarvis == ["jarvis stop (previous venv)"]
+        assert "pip install tailcam==1.9.1" in calls
+        if stage == "no-extra":  # an older TailCam: its service could only fail from now on
+            assert again not in calls and not service.exists()
+            assert "has no Jarvis" in result.stdout
+            return
+        assert service.exists() and "has no Jarvis" not in result.stdout
         assert calls.index("pip install tailcam==1.9.1") < calls.index(again)
         if stage != "no-service":
             assert calls.index(again) < calls.index("registration install-service")
         # A failure says what to do, and the new TailCam stays.
-        failed = stage in {"jarvis-pip", "no-extra"}
-        assert ("run: tailcam jarvis install" in result.stdout) is failed
+        assert ("run: tailcam jarvis install" in result.stdout) is (stage == "jarvis-pip")
         assert not (venv / "previous").exists()
         assert (tmp_path / "jarvis-up").exists() is (stage != "no-service")
         assert ("Jarvis is stopped as well" in result.stdout) is (stage == "no-service")
@@ -200,6 +208,18 @@ def test_native_install_takes_jarvis_along(platform, stage, tmp_path):
         assert jarvis[-1] == "jarvis start (previous venv)"
         assert (tmp_path / "jarvis-up").exists()
         assert "Started Jarvis again." in result.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer")
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+def test_packages_that_got_lost_come_back(platform, tmp_path):
+    """An earlier run could not put them back. The service still shows that Jarvis is wanted."""
+    (tmp_path / "venv").mkdir()
+    service = tmp_path / JARVIS_SERVICE[platform]
+    service.parent.mkdir(parents=True)
+    service.write_text("registered")
+    result, calls = run_native_install(platform, "success", tmp_path)
+    assert result.returncode == 0 and "pip install tailcam[jarvis]==1.9.1" in calls
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX installer")
@@ -314,9 +334,16 @@ def test_windows_puts_jarvis_packages_back(stage, tmp_path):
     script = (ROOT / "install.ps1").read_text()
     look = script[script.index("function Test-JarvisPackages"):]
     look = look[:look.index("\n}\n") + 3]
-    block = script[script.index("  if ($HadJarvis) {"):script.index("  # New install verified")]
+    block = script[
+        script.index("  # Releases before 1.11.0"):script.index("  # New install verified")
+    ]
+    retire = script[script.index("  if ($HadJarvis -and -not $HasJarvis) {"):]
+    retire = retire[:retire.index("\n  }\n") + 5]
+    package = tmp_path / "venv/Lib/site-packages/tailcam"
+    package.mkdir(parents=True)
+    if stage != "no-extra":
+        (package / "jarvis_cli.py").touch()
     venv = tmp_path / "venv"
-    venv.mkdir()
     stub = tmp_path / "python.ps1"
     stub.write_text('''
 Add-Content $env:TEST_CALLS ($args -join " ")
@@ -331,9 +358,10 @@ $global:LASTEXITCODE = if ($env:TEST_STAGE -eq "jarvis-pip") { 1 } else { 0 }
     harness.write_text('''
 $ErrorActionPreference = "Stop"
 $VenvDir = $env:TEST_VENV; $VenvPy = $env:TEST_PYTHON; $Version = "1.9.1"; $Ref = ""
-$HadJarvis = $env:TEST_STAGE -ne "without"
+$HadJarvis = $env:TEST_STAGE -ne "without"; $JarvisTask = $HadJarvis
 function Info($text) { Write-Output $text }; function Warn($text) { Write-Output $text }
-''' + look + block)
+function Unregister-ScheduledTask { Write-Output "unregistered" }
+''' + look + block + retire)
     result = subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-File", str(harness)],
         env=dict(os.environ, TEST_VENV=str(venv), TEST_PYTHON=str(stub), TEST_STAGE=stage,
@@ -341,8 +369,10 @@ function Info($text) { Write-Output $text }; function Warn($text) { Write-Output
         text=True, capture_output=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    if stage == "without":
-        assert not (tmp_path / "calls").exists() and not result.stdout.strip()
+    if stage in {"without", "no-extra"}:
+        assert not (tmp_path / "calls").exists()
+        gone = "unregistered" in result.stdout and "has no Jarvis" in result.stdout
+        assert gone if stage == "no-extra" else not result.stdout.strip()
         return
     calls = (tmp_path / "calls").read_text().split("\n")
     assert calls[0].strip() == "-m pip install tailcam[jarvis]==1.9.1"

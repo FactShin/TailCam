@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -46,9 +47,13 @@ class Link:
 
 
 class Tailscale:
-    def __init__(self, port: int, https_port: int, binary: str | None = None) -> None:
+    """'notes' is a file that remembers what was shared. A hub that was killed leaves its address in the
+    tailnet, and after a change of port nothing else would show that the address is the hub's own."""
+
+    def __init__(self, port: int, https_port: int, binary: str | None = None, notes: Path | None = None) -> None:
         self._port = port
         self._https_port = https_port
+        self._notes = notes
         self._binary = binary or shutil.which("tailscale") or next((p for p in _KNOWN if os.path.isfile(p)), None)
 
     def link(self, *, set_up: bool) -> Link:
@@ -69,6 +74,8 @@ class Tailscale:
             )
         url = f"https://{name}:{self._https_port}"
 
+        if set_up:
+            self._clear_up(name)
         state, target = self._port_state(name)
         if state == "public":
             return Link(
@@ -81,12 +88,14 @@ class Tailscale:
                 fix='Set "https_port" to another number, such as 8445, in the hub\'s config.json.',
             )
         if state == "ours":
+            self._note()
             return Link(url=url)
         if not set_up:
             return Link(problem=NOT_SHARED, fix="Start Jarvis; it does this by itself.")
 
         said = self._run("serve", "--bg", f"--https={self._https_port}", f"http://127.0.0.1:{self._port}")
         if self._port_state(name)[0] == "ours":
+            self._note()
             return Link(url=url)
         return Link(problem="Tailscale would not share Jarvis with your phone.", fix=_serve_fix(said))
 
@@ -96,24 +105,47 @@ class Tailscale:
         if self._binary is None:
             return
         name = str((self._json("status", "--json").get("Self") or {}).get("DNSName") or "").rstrip(".")
-        if name and self._port_state(name)[0] == "ours":
-            self._run("serve", f"--https={self._https_port}", "off")
+        if name:
+            self._clear_up(name)
+            self._turn_off(name, self._https_port, self._port)
 
-    def _port_state(self, name: str) -> tuple[str, str]:
+    def _clear_up(self, name: str) -> None:
+        """Turns off what an earlier run shared, if the settings have changed since."""
+        https_port, port = self._noted()
+        if https_port and (https_port, port) != (self._https_port, self._port):
+            self._turn_off(name, https_port, port)
+
+    def _turn_off(self, name: str, https_port: int, port: int) -> None:
+        if self._port_state(name, https_port, port)[0] == "ours":
+            self._run("serve", f"--https={https_port}", "off")
+
+    def _note(self) -> None:
+        if self._notes and self._noted() != (self._https_port, self._port):
+            self._notes.write_text(json.dumps({"https_port": self._https_port, "port": self._port}), encoding="utf-8")
+
+    def _noted(self) -> tuple[int, int]:
+        try:
+            noted = json.loads(self._notes.read_text(encoding="utf-8")) if self._notes else {}
+            return int(noted["https_port"]), int(noted["port"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0, 0
+
+    def _port_state(self, name: str, https_port: int = 0, port: int = 0) -> tuple[str, str]:
         """'free', 'ours', 'taken' or 'public', and what is there now."""
+        https_port, port = https_port or self._https_port, port or self._port
         config = self._json("serve", "status", "--json")
-        key = f"{name}:{self._https_port}"
+        key = f"{name}:{https_port}"
         if (config.get("AllowFunnel") or {}).get(key):
             return "public", ""
         site = (config.get("Web") or {}).get(key)
         if site is None:
-            tcp = (config.get("TCP") or {}).get(str(self._https_port))
+            tcp = (config.get("TCP") or {}).get(str(https_port))
             return ("taken", "a TCP forward") if tcp else ("free", "")
         handlers = site.get("Handlers") or {}
         target = str((handlers.get("/") or {}).get("Proxy") or "")
         if len(handlers) == 1 and target:
             parts = urlsplit(target if "://" in target else f"http://{target}")
-            if parts.hostname in ("127.0.0.1", "localhost") and parts.port == self._port:
+            if parts.hostname in ("127.0.0.1", "localhost") and parts.port == port:
                 return "ours", target
         return "taken", target or "a file share"
 

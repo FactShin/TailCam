@@ -13,11 +13,12 @@ from datetime import date
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from tailcam.jarvis import chatgpt_login, cli, prompts
-from tailcam.jarvis.config import Config, ConfigError, Store, tailcam_url
+from tailcam.jarvis.config import Config, ConfigError, Store, proof, tailcam_url
 from tailcam.jarvis.costs import Ledger, Meter
 from tailcam.jarvis.memory import open_db
 from tailcam.jarvis.tailscale import Tailscale
@@ -201,6 +202,24 @@ def test_the_hub_leaves_the_tailnet(tmp_path: Path) -> None:
     assert script.stop_sharing(Web=someone) == someone
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe splits --https=8444 at the equals sign")
+def test_an_address_left_under_other_settings(tmp_path: Path) -> None:
+    """The hub was killed, as Windows does when it stops a task, and then its port was changed."""
+    script = TailscaleScript(tmp_path)
+    notes = tmp_path / "shared.json"
+    script.state.write_text(json.dumps({"calls": [], "status": RUNNING, "serve": {}}))
+
+    def hub(port: int, https_port: int) -> Tailscale:
+        return Tailscale(port, https_port, str(script.program), notes)
+
+    assert hub(8765, 8444).link(set_up=True).ok and script.serving == ["laptop.tail1.ts.net:8444"]
+    assert hub(18765, 8444).link(set_up=True).ok
+    assert "http://127.0.0.1:18765" in script.state.read_text()
+    assert hub(18765, 8445).link(set_up=True).ok and script.serving == ["laptop.tail1.ts.net:8445"]
+    hub(28765, 8446).stop_sharing()
+    assert script.serving == []
+
+
 def test_no_tailscale(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tailcam.jarvis.tailscale.shutil.which", lambda name: None)
     monkeypatch.setattr("tailcam.jarvis.tailscale._KNOWN", ())
@@ -235,6 +254,22 @@ def test_setup_by_hand(store: Store, monkeypatch: pytest.MonkeyPatch, capsys: py
     answers(monkeypatch, "", "", "")
     assert cli.main(["setup"]) == 0  # Enter keeps the key and the token
     assert Store().secrets == saved.secrets
+
+
+def test_setup_finds_a_tailcam_the_owner_does_not_mean(
+    store: Store, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def found(url: str) -> tuple[bool, str]:
+        return True, "0 cameras" if "127.0.0.1" in url else "3 cameras"
+
+    monkeypatch.setattr(cli, "_try_tailcam", found)
+    answers(monkeypatch, "")
+    cli._ask_for_tailcam(store)
+    assert store.config.tailcam_url == "http://127.0.0.1:8088"
+    answers(monkeypatch, "den.tail1.ts.net")
+    cli._ask_for_tailcam(store)
+    assert store.config.tailcam_url == "https://den.tail1.ts.net:8443"
+    assert "Found it at https://den.tail1.ts.net:8443: 3 cameras." in capsys.readouterr().out
 
 
 def test_setup_without_questions(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -278,12 +313,14 @@ def test_pairing_and_new_token(
 
 
 @contextmanager
-def hub_in_another_window(store: Store) -> Iterator[None]:
+def hub_in_another_window(store: Store, *, knows_the_token: bool = True) -> Iterator[None]:
     class Health(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            asked = parse_qs(urlsplit(self.path).query)["prove"][0]
+            shown = proof(store.secrets.token if knows_the_token else "a guess", asked)
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b'{"ok": true, "name": "jarvis-hub"}')
+            self.wfile.write(json.dumps({"ok": True, "name": "jarvis-hub", "proof": shown}).encode())
 
         def log_message(self, *args: object) -> None:
             pass
@@ -326,6 +363,21 @@ def test_tailscale_is_still_not_ready(
     assert "Leave it on" in said and "sign in.\n  After that, run: jarvis pair" in said
 
 
+@pytest.mark.parametrize("command", [["run"], ["run", "--background"], ["pair"]])
+def test_a_program_that_only_says_it_is_the_hub(
+    store: Store, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    """Another user's, for example. No phone may be sent there, because phones bring their token."""
+    store.save_secrets(token="the-real-token")
+    left: list[bool] = []
+    monkeypatch.setattr(cli.Tailscale, "stop_sharing", lambda self: left.append(True))
+    monkeypatch.setattr(cli, "_tailnet_link", lambda store, set_up: pytest.fail("shared it"))
+    with hub_in_another_window(store, knows_the_token=False):
+        cli.main(command)
+    said = capsys.readouterr().out
+    assert "or the Jarvis of another user, is using port" in said and "the-real-token" not in said and left
+
+
 def test_a_service_manager_tries_again(store: Store, capsys: pytest.CaptureFixture[str]) -> None:
     """Until the one in the window is closed. But not for a settings file that somebody has to mend first."""
     store.save_secrets(token="t")
@@ -335,6 +387,10 @@ def test_a_service_manager_tries_again(store: Store, capsys: pytest.CaptureFixtu
     assert cli.main(["run", "--background"]) == cli.BROKEN_SETTINGS
     log = store.log_path.read_text()
     assert "already running in a window" in log and "config.json can't be read" in log
+    store.config_path.unlink()
+    store.secrets_path.unlink()
+    assert cli.main(["run", "--background"]) == cli.BROKEN_SETTINGS and not store.secrets_path.exists()
+    assert "isn't set up yet in" in store.log_path.read_text()
     assert "token" not in capsys.readouterr().out
 
 
@@ -342,6 +398,8 @@ def test_where_tailcam_is(store: Store, monkeypatch: pytest.MonkeyPatch) -> None
     assert tailcam_url(store.config) == "http://127.0.0.1:8088"
     monkeypatch.setenv("JARVIS_TAILCAM_URL", "http://127.0.0.1:9000")  # from TailCam's own settings
     assert tailcam_url(store.config) == "http://127.0.0.1:9000"
+    monkeypatch.setenv("JARVIS_TAILCAM_URL", "http://127.0.0.1:9001")  # TailCam has moved
+    assert tailcam_url(store.config) == "http://127.0.0.1:9001"
     store.save_config(tailcam_url="https://den.tail1.ts.net:8443")  # from the owner
     assert tailcam_url(store.config) == "https://den.tail1.ts.net:8443"
 
@@ -354,6 +412,18 @@ def test_a_port_the_computer_keeps_for_itself(store: Store, capsys: pytest.Captu
         assert cli.main(["run", "--check"]) == 1
     said = capsys.readouterr().out
     assert f"won't let Jarvis use port {port}" in said and "config.json" in said
+
+
+def test_a_bad_value_while_the_hub_is_running(store: Store) -> None:
+    store.save_config(daily_usd=7)
+    hub = Store(store.home)
+    assert hub.config.daily_usd == 7
+    store.config_path.write_text('{"daily_usd": 0}')
+    assert hub.config.daily_usd == 7 and '"daily_usd"' in hub.problem and "goes on as before" in hub.problem
+    with pytest.raises(ConfigError):
+        _ = Store(store.home).config
+    store.config_path.write_text('{"daily_usd": 9}')
+    assert hub.config.daily_usd == 9 and not hub.problem
 
 
 def test_two_changes_in_the_same_moment(store: Store) -> None:

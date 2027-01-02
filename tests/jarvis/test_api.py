@@ -11,6 +11,7 @@ import httpx2
 import pytest
 
 from tailcam.jarvis import errors
+from tailcam.jarvis.config import proof
 
 from .conftest import KEY, TOKEN, Phone, World, make_world
 
@@ -39,6 +40,8 @@ async def test_health_needs_no_token(world: World) -> None:
     async with httpx2.AsyncClient(trust_env=False) as anyone:
         reply = await anyone.get(f"{world.url}/api/health")
         assert reply.json() == {"ok": True, "name": "jarvis-hub", "version": "0.1.0"}
+        asked = await anyone.get(f"{world.url}/api/health", params={"prove": "abc"})
+        assert asked.json()["proof"] == proof(TOKEN, "abc") != proof(TOKEN, "abd") and TOKEN not in asked.text
 
 
 async def test_status(world: World) -> None:

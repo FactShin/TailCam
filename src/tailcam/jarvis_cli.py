@@ -9,6 +9,9 @@ from __future__ import annotations
 import importlib
 import os
 import re
+import shlex
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -37,11 +40,14 @@ def install() -> None:
         raise typer.Exit(code=1)
     from tailcam.service import jarvis as service
 
-    if service.is_installed():
-        service.restart()
+    if not service.is_installed():
+        typer.echo("Jarvis's packages are ready. Next: `tailcam jarvis setup`")
+    elif service.restart():
         typer.echo("Restarted the Jarvis service.")
     else:
-        typer.echo("Jarvis's packages are ready. Next: `tailcam jarvis setup`")
+        typer.echo("The packages are ready, but the Jarvis service did not restart.")
+        typer.echo("Run: tailcam jarvis restart")
+        raise typer.Exit(code=1)
 
 
 @jarvis_app.command()
@@ -61,6 +67,8 @@ def setup(
             typer.echo("Next: `tailcam jarvis install-service` keeps Jarvis running in the")
             typer.echo("background and shows the code for your phone. Or try it in this window")
             typer.echo("first: `tailcam jarvis run`")
+        elif not _answers():
+            typer.echo("Jarvis isn't running at the moment. Next: `tailcam jarvis start`")
     raise typer.Exit(code)
 
 
@@ -71,8 +79,11 @@ def run(
     ),
     check: bool = typer.Option(False, "--check", help="Start, make sure it answers, and stop."),
     background: bool = typer.Option(False, "--background", hidden=True),
+    home: str = typer.Option("", "--home", hidden=True),
 ) -> None:
     """Run Jarvis in this window, until you close it or press Ctrl+C."""
+    if home:  # a Windows task can't be given environment variables
+        os.environ["JARVIS_HOME"] = home
     words = ["--no-tailscale"] * no_tailscale + ["--check"] * check + ["--background"] * background
     _exit_with("run", *words)
 
@@ -125,7 +136,7 @@ def doctor() -> None:
 
 @jarvis_app.command("install-service")
 def install_service() -> None:
-    """Keep Jarvis running in the background, and start it with this computer."""
+    """Keep Jarvis running in the background, also after this computer restarts."""
     store = _store()
     if not store.secrets.token:
         typer.echo("Jarvis isn't set up yet. Run: tailcam jarvis setup")
@@ -138,11 +149,12 @@ def install_service() -> None:
     if answers(store):
         typer.echo("Jarvis is running in a window. Stop it there with Ctrl+C, then run this again.")
         raise typer.Exit(code=1)
-    ok, message = service.install()
+    ok, message = service.install(store.home.resolve())
     typer.echo(message)
     if not ok or not _wait_until_it_answers(store):
         raise typer.Exit(code=1)
-    typer.echo("Jarvis is running, and starts again by itself when this computer does.")
+    when = "this computer starts" if sys.platform.startswith("linux") else "you log in"
+    typer.echo(f"Jarvis is running, and starts by itself when {when}.")
     if warning := _stops_at_logout():
         typer.echo(warning)
     show_pairing(store)
@@ -154,7 +166,7 @@ def uninstall_service() -> None:
     from tailcam.service import jarvis as service
 
     typer.echo(service.uninstall())
-    _leave_the_tailnet()
+    _still_runs_in_a_window()
 
 
 @jarvis_app.command()
@@ -165,14 +177,15 @@ def start() -> None:
 
 @jarvis_app.command()
 def stop() -> None:
-    """Stop the background service. It starts again with this computer."""
+    """Stop the background service, until the next start of this computer or the next update."""
     from tailcam.service import jarvis as service
 
     if not service.is_installed():
         typer.echo(service.NOT_INSTALLED)
         raise typer.Exit(code=1)
     stopped = service.stop()
-    _leave_the_tailnet()
+    if _still_runs_in_a_window():
+        raise typer.Exit(code=1)
     typer.echo("Jarvis has stopped." if stopped else "Jarvis could not be stopped.")
     raise typer.Exit(0 if stopped else 1)
 
@@ -204,8 +217,8 @@ def _control(what: str) -> None:
 def _hub(*words: str) -> int:
     """Run one of Jarvis's own commands. It prints for itself and gives an exit code."""
     _need_packages(CANT_RUN if "--background" in words else 1)
-    _introduce_tailcam()
     try:
+        _introduce_tailcam()
         from tailcam.jarvis.cli import main
     except ImportError as exc:
         _packages_are_broken(exc)
@@ -218,8 +231,8 @@ def _exit_with(*words: str) -> NoReturn:
 
 def _store() -> Store:
     _need_packages(1)
-    _introduce_tailcam()
     try:
+        _introduce_tailcam()
         from tailcam.jarvis.config import ConfigError, Store
 
         store = Store()
@@ -233,16 +246,18 @@ def _store() -> Store:
 
 
 def _introduce_tailcam() -> None:
-    """Tell Jarvis which TailCam it belongs to. It reads these when it is imported."""
+    """Tell Jarvis which TailCam it belongs to."""
+    from tailcam.jarvis import config
     from tailcam.service import jarvis as service
 
     os.environ.setdefault("JARVIS_LAUNCHER", "tailcam jarvis")
     os.environ.setdefault("JARVIS_PHONE_APP", "none")
-    os.environ.setdefault("JARVIS_TAILCAM_URL", _tailcam_url())
     if data := os.environ.get("TAILCAM_DATA_DIR"):
-        os.environ.setdefault("JARVIS_HOME", str(Path(data).resolve() / "jarvis"))
+        home = Path(data).expanduser().resolve() / "jarvis"
+        os.environ.setdefault("JARVIS_HOME", str(home))
     if service.is_installed():
         os.environ.setdefault("JARVIS_START", "start")
+    config.find_tailcam = _tailcam_url
 
 
 def _tailcam_url() -> str:
@@ -275,19 +290,35 @@ def _wait_until_it_answers(store: Store, seconds: float = 45) -> bool:
     return False
 
 
-def _leave_the_tailnet() -> None:
-    """Jarvis does this itself when it is stopped politely. Windows services are not."""
-    _introduce_tailcam()
+def _still_runs_in_a_window() -> bool:
+    """To be asked once the service has stopped. If nothing answers any more, this also takes
+    Jarvis off the tailnet. It does that itself when it is stopped politely, but a Windows task
+    is not."""
     try:
+        _introduce_tailcam()
+        from tailcam.jarvis.cli import answers, tailscale
         from tailcam.jarvis.config import ConfigError, Store
-        from tailcam.jarvis.tailscale import Tailscale
     except ImportError:
-        return
+        return False
     try:
-        config = Store().config
-    except ConfigError:
-        return
-    Tailscale(config.port, config.https_port).stop_sharing()
+        store = Store()
+        until = time.monotonic() + 3  # Windows may still be ending the task
+        while answers(store):
+            if time.monotonic() > until:
+                typer.echo("Jarvis also runs in a window. To stop that one, press Ctrl+C there.")
+                return True
+            time.sleep(0.3)
+        tailscale(store).stop_sharing()
+    except ConfigError as exc:
+        typer.echo(str(exc))
+    return False
+
+
+def _answers() -> bool:
+    store = _store()
+    from tailcam.jarvis.cli import answers
+
+    return answers(store)
 
 
 def _stops_at_logout() -> str:
@@ -361,8 +392,17 @@ def _need_packages(code: int) -> None:
         raise typer.Exit(code)
     if not _install_packages():
         raise typer.Exit(code)
-    # In a fresh Python: this one may hold older copies of what was just replaced.
-    again = subprocess.run([sys.executable, "-m", "tailcam", *sys.argv[1:]])
+    _start_again()
+
+
+def _start_again() -> NoReturn:
+    """In a fresh Python: this one may hold older copies of what was just replaced."""
+    # Ctrl+C reaches both. Without this, Jarvis gets a quarter of a second to end its session.
+    before = signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        again = subprocess.run([sys.executable, "-m", "tailcam", *sys.argv[1:]])
+    finally:
+        signal.signal(signal.SIGINT, before)
     raise typer.Exit(again.returncode)
 
 
@@ -374,16 +414,28 @@ def _packages_are_broken(why: ImportError) -> NoReturn:
 
 def _install_packages() -> bool:
     """The same as by hand: pip, in the environment that TailCam runs from."""
+    from importlib import metadata, util
+
     before = _versions()
-    command = [sys.executable, "-m", "pip", "install", "tailcam[jarvis]"]
+    # This version and no other: if pip can't get one of the packages, it would otherwise go back
+    # to an older TailCam that doesn't ask for it.
+    package = f"tailcam[jarvis]=={metadata.version('tailcam')}"
+    command = by_hand = [sys.executable, "-m", "pip", "install", package]
     try:
+        if util.find_spec("pip") is None:  # uv makes environments without it, and so pipx may too
+            by_hand = ["pipx", "inject", "tailcam", package]
+            if uv := shutil.which("uv"):
+                command = [uv, "pip", "install", "--python", sys.executable, package]
+            else:
+                subprocess.run([sys.executable, "-m", "ensurepip"])
         done = subprocess.run(command).returncode == 0
     except OSError:
         done = False
     importlib.invalidate_caches()
     if not done or _missing():
-        typer.echo("\nThat did not work. What pip says above is the reason. To try it by hand:")
-        typer.echo("    " + subprocess.list2cmdline(command))
+        typer.echo("\nThat did not work. The reason is above. To try it by hand:")
+        quoted = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
+        typer.echo("    " + quoted(by_hand))
         return False
     if before != _versions():
         typer.echo("\nTailCam uses some of these packages too, and they are newer now.")

@@ -6,14 +6,19 @@ Linux: ~/.local/share/jarvis-hub. JARVIS_HOME overrides all three.
 
 from __future__ import annotations
 
+import hmac
 import json
+import logging
 import os
 import secrets
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
 import platformdirs
+
+log = logging.getLogger(__name__)
 
 DEFAULT_OPENAI_URL = "https://api.openai.com/v1"
 DEFAULT_ANTHROPIC_URL = "https://api.anthropic.com"
@@ -54,7 +59,7 @@ class Secrets:
 
 def home_dir() -> Path:
     override = os.environ.get("JARVIS_HOME")
-    return Path(override) if override else Path(platformdirs.user_data_dir("jarvis-hub", appauthor=False))
+    return Path(override).expanduser() if override else Path(platformdirs.user_data_dir("jarvis-hub", appauthor=False))
 
 
 def openai_url() -> str:
@@ -68,13 +73,25 @@ def anthropic_url() -> str:
 
 def tailcam_url(config: Config) -> str:
     """The address the owner gave, else the one this computer's TailCam is set to, else the usual one."""
-    if config.tailcam_url != DEFAULT_TAILCAM_URL:
-        return config.tailcam_url
+    return config.tailcam_url if config.tailcam_url != DEFAULT_TAILCAM_URL else find_tailcam()
+
+
+def _tailcam_here() -> str:
     return os.environ.get("JARVIS_TAILCAM_URL") or DEFAULT_TAILCAM_URL
+
+
+# The TailCam that comes with Jarvis puts its own way here. It is asked every time, because the owner may
+# move TailCam to another port while the hub is running.
+find_tailcam: Callable[[], str] = _tailcam_here
 
 
 def new_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+def proof(token: str, asked: str) -> str:
+    """Shows that a hub knows the token without giving the token away."""
+    return hmac.new(token.encode(), f"jarvis-hub {asked}".encode(), "sha256").hexdigest()
 
 
 class Store:
@@ -83,10 +100,13 @@ class Store:
 
     def __init__(self, home: Path | None = None) -> None:
         self.home = home or home_dir()
-        self.home.mkdir(parents=True, exist_ok=True)
+        # On Windows too this keeps other users out, with a Python from the middle of 2024 or later.
+        self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         if os.name == "posix":
             self.home.chmod(0o700)
         self._cache: dict[Path, tuple[tuple[int, int, int], dict[str, Any]]] = {}
+        self._good: Config | None = None
+        self.problem = ""  # what is wrong with config.json while the values from before are in use
 
     @property
     def config_path(self) -> Path:
@@ -110,7 +130,17 @@ class Store:
 
     @property
     def config(self) -> Config:
-        return _checked_config(self._read(self.config_path), self.config_path)
+        try:
+            self._good = _checked_config(self._read(self.config_path), self.config_path)
+            self.problem = ""
+        except ConfigError as exc:
+            if self._good is None:
+                raise
+            problem = f"{exc} Until that is fixed, Jarvis goes on as before."
+            if problem != self.problem:
+                log.warning("%s", problem)
+            self.problem = problem
+        return self._good
 
     @property
     def secrets(self) -> Secrets:

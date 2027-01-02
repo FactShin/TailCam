@@ -211,8 +211,9 @@ function Install-TailCam {
   New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
   if (Test-Path $BackupDir) { Remove-Item -Recurse -Force $BackupDir -ErrorAction SilentlyContinue }
   # Jarvis lives in the same venv: remember what there was before it is replaced.
-  $HadJarvis = Test-JarvisPackages $VenvDir
+  # Its task counts as well: its packages may have got lost in an earlier run.
   $JarvisTask = Get-ScheduledTask -TaskName "TailCam Jarvis" -ErrorAction SilentlyContinue
+  $HadJarvis = [bool]$JarvisTask -or (Test-JarvisPackages $VenvDir)
   $JarvisWasRunning = $JarvisTask -and ($JarvisTask.State -eq "Running")
   $HadPrevious = $false
   # A legacy-only install can still write config or hold venv files open.
@@ -287,7 +288,9 @@ function Install-TailCam {
 
   # A new venv comes without extras: put Jarvis's packages back from what TailCam
   # was just installed from. Best effort, a failure here never fails the install.
-  if ($HadJarvis) {
+  # Releases before 1.11.0 don't have it.
+  $HasJarvis = Test-Path (Join-Path $VenvDir "Lib\site-packages\tailcam\jarvis_cli.py")
+  if ($HadJarvis -and $HasJarvis) {
     $JarvisSpec = "tailcam[jarvis]==$Version"
     if ($Ref) { $JarvisSpec = "tailcam[jarvis] @ $Spec" }
     Info "Putting Jarvis's packages back ($JarvisSpec)"
@@ -311,7 +314,12 @@ function Install-TailCam {
   } else {
     Warn "Service not started (-NoService); startup has not been verified."
     if ($HadPrevious) { Warn "Previous installation retained at $BackupDir." }
-    if ($JarvisWasRunning) { Warn "Jarvis is stopped as well; 'tailcam install-service' starts both." }
+    if ($JarvisWasRunning -and $HasJarvis) { Warn "Jarvis is stopped as well; 'tailcam install-service' starts both." }
+  }
+  if ($HadJarvis -and -not $HasJarvis) {
+    # An older TailCam stays: there the task could only fail, at every login.
+    if ($JarvisTask) { Unregister-ScheduledTask -TaskName "TailCam Jarvis" -Confirm:$false -ErrorAction SilentlyContinue }
+    Warn "This version of TailCam has no Jarvis. Its settings are kept. After the next update, run: tailcam jarvis install"
   }
 
   # Legacy binaries can be removed after the new installation is ready.

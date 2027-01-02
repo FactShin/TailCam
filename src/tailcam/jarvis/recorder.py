@@ -21,10 +21,18 @@ MAX_MINUTES = 30
 
 
 class Recorder:
-    def __init__(self, db: sqlite3.Connection, tailcam: Callable[[], TailCam], *, retry_seconds: float = 20) -> None:
+    def __init__(
+        self,
+        db: sqlite3.Connection,
+        tailcam: Callable[[], TailCam],
+        *,
+        retry_seconds: float = 20,
+        look_seconds: float = 15,
+    ) -> None:
         self._db = db
         self._tailcam = tailcam
         self._retry_seconds = retry_seconds
+        self._look_seconds = look_seconds
         self._timers: dict[tuple[str, str], asyncio.Task[None]] = {}
         db.execute(
             "CREATE TABLE IF NOT EXISTS recordings"
@@ -66,7 +74,7 @@ class Recorder:
         for camera, _ in self._booked():
             try:
                 await self.stop(camera)
-            except TailCamError as exc:
+            except Exception as exc:  # whatever it is, the others still have to stop
                 log.warning("could not stop recording %s, will try at next start: %s", camera.name, exc)
 
     def _booked(self) -> list[tuple[Camera, float]]:
@@ -87,15 +95,30 @@ class Recorder:
         self._db.execute("DELETE FROM recordings WHERE host = ? AND camera_id = ?", key)
         self._db.commit()
 
+    async def _is_recording(self, camera: Camera) -> bool | None:
+        """None if TailCam can't say."""
+        try:
+            cameras = await self._tailcam().cameras()
+        except TailCamError:
+            return None
+        return next((now.recording for now in cameras if (now.host, now.id) == (camera.host, camera.id)), None)
+
     async def _stop_later(self, camera: Camera, stop_at: float) -> None:
         # Short sleeps, because a laptop that slept must still notice the time has passed.
+        seen = False
         while (left := stop_at - time.time()) > 0:
-            await asyncio.sleep(min(left, 15))
+            await asyncio.sleep(min(left, self._look_seconds))
+            recording = await self._is_recording(camera)
+            if seen and recording is False:
+                # The owner stopped it. What they record there next is theirs to stop.
+                self._clear(camera)
+                return
+            seen = seen or bool(recording)
         while True:
             try:
                 await self.stop(camera)
                 log.info("recording on %s stopped on time", camera.name)
                 return
-            except TailCamError as exc:
+            except Exception as exc:  # whatever it is, the recording still has to stop
                 log.warning("could not stop recording %s, trying again: %s", camera.name, exc)
                 await asyncio.sleep(self._retry_seconds)
