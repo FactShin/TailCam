@@ -91,7 +91,8 @@ class Tailscale:
                 fix='Set "https_port" to another number, such as 8445, in the hub\'s config.json.',
             )
         if state == "ours":
-            self._note(ours)
+            if set_up:  # else this may be only a look, at the address of another user's hub
+                self._note(ours)
             return Link(url=url)
         if not set_up:
             return Link(problem=NOT_SHARED, fix="Start Jarvis; it does this by itself.")

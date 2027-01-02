@@ -73,8 +73,9 @@ _DIGITS = {word: str(number) for words in (_COUNT, _ORDER) for number, word in e
 def _said(name: str) -> str:
     """A name the way it sounds, so that "C920 number one", "the first C920" and "c 920 1" are alike."""
     text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", unicodedata.normalize("NFKC", name).lower())
-    # Marks are the vowels in Hindi, for example.
-    text = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") else " " for c in text)
+    # Marks are the vowels in Hindi, for example. Those of an emoji say nothing.
+    text = "".join(c if c.isalnum() or unicodedata.category(c) in ("Mn", "Mc") else " " for c in text)
+    text = re.sub(r"[\ufe00-\ufe0f]", "", text)
     words = []
     for word in re.findall(r"\d+|[^\d\s]+", text):
         if word.isdecimal():
@@ -82,6 +83,12 @@ def _said(name: str) -> str:
         if word not in ("the", "number", "no", "nr"):
             words.append(_DIGITS.get(word, word))
     return " ".join(words)
+
+
+def _bare(said: str) -> str:
+    """Without the word "camera", which says nothing: "the garage camera" is not at all like "Camera 1"."""
+    words = [word for word in said.split() if word not in ("camera", "cam", "webcam", "kamera")]
+    return said if all(word.isdecimal() for word in words) else " ".join(words)
 
 
 def _numbers(said: str) -> set[str]:
@@ -95,11 +102,19 @@ def _nearest(key: str, cameras: list[Camera]) -> list[Camera]:
     matcher.set_seq2(" ".join(word for word in key.split() if not word.isdecimal()))
     scores = []
     for camera in cameras:
-        name = _said(camera.name)
+        name = _bare(_said(camera.name))
         matcher.set_seq1(" ".join(word for word in name.split() if not word.isdecimal()))
         scores.append(matcher.ratio() if _numbers(key) <= _numbers(name) else 0)
     best = max(scores)
     return [camera for camera, score in zip(cameras, scores, strict=True) if score == best >= 0.6]
+
+
+def _inside(key: str, said: list[tuple[Camera, str]]) -> list[Camera]:
+    """The camera whose whole name is part of what was said, and the longest such name."""
+    found = [(camera, name) for camera, name in said if name and f" {name} " in f" {key} "]
+    found = [(camera, name) for camera, name in found if _numbers(name) == _numbers(key) and _bare(name) != "camera"]
+    longest = max((len(name) for _, name in found), default=0)
+    return [camera for camera, name in found if len(name) == longest]
 
 
 def _names(rows: list[dict[str, Any]]) -> list[str]:
@@ -162,11 +177,11 @@ class TailCam:
             near = [camera for camera in cameras if plain and plain in camera.name.lower()]
         elif not near:
             said = [(camera, _said(camera.name)) for camera in cameras]
-            near = (
-                [camera for camera, name in said if name == key]
-                or [camera for camera, name in said if key in name and _numbers(key) <= _numbers(name)]
-                or _nearest(key, cameras)
-            )
+            bare = [(camera, _bare(name)) for camera, name in said]
+            for looking_for, among in ((key, said), (_bare(key), bare)):
+                near = near or [camera for camera, name in among if name == looking_for]
+                near = near or [c for c, name in among if looking_for in name and _numbers(key) <= _numbers(name)]
+            near = near or _inside(key, said) or _nearest(_bare(key), cameras)
         if len(near) == 1:
             return near[0]
         if len(near) > 1:

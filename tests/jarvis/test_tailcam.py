@@ -75,7 +75,7 @@ async def test_two_webcams_of_the_same_model(fake: tuple[FakeTailCam, TailCam]) 
         ("C920 no. 3", "c"),
         ("C920 #1", "a"),
         ("C920 1", "a"),
-        ("my webcam C920 two", ""),
+        ("my webcam C920 two", "b"),
         ("C920 number 4", ""),
         ("C920", ""),
         ("C290", ""),
@@ -132,6 +132,28 @@ async def test_all_kinds_of_names(fake: tuple[FakeTailCam, TailCam], names: list
     else:
         with pytest.raises(TailCamError, match="Which one|no camera called"):
             await client.find(said)
+
+
+@pytest.mark.parametrize("default", ["Camera 1", "Camera1", "USB2.0 Camera", "Webcam", "Camera"])
+async def test_the_word_camera_says_nothing(fake: tuple[FakeTailCam, TailCam], default: str) -> None:
+    """Most people say it, and TailCam calls a camera "Camera 1" until its owner gives it a name."""
+    server, client = fake
+    own = ["Shed", "Hall 1", "Gate No 2", "Garage", "Front Door", "Front Door 2", "Side Camera", "Porch Cam"]
+    server.cameras = [server._camera(name, name, "office", "") for name in [default, *own]]
+    for name in own:
+        place = name.lower().removesuffix(" camera").removesuffix(" cam")
+        for said in (f"the {place} camera", f"{place} cam", f"camera {place}", f"{place} kamera"):
+            assert (await client.find(said)).name == name, said
+    assert (await client.find(default)).name == default
+
+
+async def test_signs_of_an_emoji(fake: tuple[FakeTailCam, TailCam]) -> None:
+    server, client = fake
+    names = ["\u2764\ufe0f Baby", "\u2600\ufe0f Garden", "Hall"]
+    server.cameras = [server._camera(name, name, "office", "") for name in names]
+    assert (await client.find("\u2764\ufe0f")).name == names[0]
+    with pytest.raises(TailCamError, match="no camera called"):
+        await client.find("\u26c4\ufe0f")
 
 
 async def test_the_other_of_two_is_unplugged(fake: tuple[FakeTailCam, TailCam]) -> None:

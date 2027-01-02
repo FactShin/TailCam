@@ -270,6 +270,19 @@ def test_an_old_address_while_tailscale_refuses(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe splits --https=8444 at the equals sign")
+def test_a_look_at_the_address_of_another_user(tmp_path: Path) -> None:
+    """`jarvis doctor` beside the hub of another user on the same ports. It must not become ours by that."""
+    script = TailscaleScript(tmp_path)
+    script.state.write_text(json.dumps({"calls": [], "status": RUNNING, "serve": {}}))
+    theirs, ours = (Tailscale(8765, 8444, str(script.program), tmp_path / f"{user}.json") for user in "ab")
+    assert theirs.link(set_up=True).ok and ours.link(set_up=False).ok
+    ours.stop_sharing()
+    assert script.serving
+    theirs.stop_sharing()
+    assert not script.serving
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe splits --https=8444 at the equals sign")
 def test_tailscale_does_not_say_what_it_shares(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     script = TailscaleScript(tmp_path)
     script.state.write_text(json.dumps({"calls": [], "status": RUNNING, "serve": {}}))
