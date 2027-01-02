@@ -453,7 +453,7 @@ Start with `tailcam jarvis doctor`. It finds most of these by itself.
 | "That's today's budget" | It starts again at midnight. Or raise `daily_usd`. |
 | "Already in use" | Another phone or tab is talking to Jarvis. Tap **Start here instead** to take over. |
 | The session ends when you switch apps or lock the phone | Keep the page open and the screen on while you talk. |
-| "Jarvis could not be stopped", or `systemctl` can't connect | On Linux, this happens after `su` or `sudo`. Log in as this user instead, for example with SSH, and try again. |
+| "Jarvis could not be stopped", or `systemctl` can't connect | If Jarvis runs in a window, press Ctrl+C there. Otherwise, on Linux, this happens after `su` or `sudo`: log in as this user instead, for example with SSH, and try again. |
 | Another program, or another user's Jarvis, is using port 8765 | Change `port` in `config.json`, then run `tailcam jarvis restart`. |
 | Jarvis is gone after a restart of a Linux computer | Run `sudo loginctl enable-linger $USER` once, so your services start without a login. |
 

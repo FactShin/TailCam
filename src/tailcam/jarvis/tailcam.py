@@ -10,6 +10,7 @@ import asyncio
 import difflib
 import re
 import time
+import unicodedata
 from collections.abc import AsyncGenerator, Awaitable
 from dataclasses import dataclass
 from datetime import datetime
@@ -70,24 +71,32 @@ _DIGITS = {word: str(number) for words in (_COUNT, _ORDER) for number, word in e
 
 
 def _said(name: str) -> str:
-    """A name the way it sounds, so that "C920 number one" and "the first C920" both hold a 1."""
-    words = re.findall(r"\w+", re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", name.lower()))
-    return " ".join(_DIGITS.get(word, word) for word in words if word not in ("number", "the"))
+    """A name the way it sounds, so that "C920 number one", "the first C920" and "c 920 1" are alike."""
+    text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", unicodedata.normalize("NFKC", name).lower())
+    # Marks are the vowels in Hindi, for example.
+    text = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") else " " for c in text)
+    words = []
+    for word in re.findall(r"\d+|[^\d\s]+", text):
+        if word.isdecimal():
+            word = "".join(str(unicodedata.decimal(digit)) for digit in word).lstrip("0") or "0"
+        if word not in ("the", "number", "no", "nr"):
+            words.append(_DIGITS.get(word, word))
+    return " ".join(words)
 
 
 def _numbers(said: str) -> set[str]:
-    return {word for word in said.split() if word.isdigit()}
+    return {word for word in said.split() if word.isdecimal()}
 
 
 def _nearest(key: str, cameras: list[Camera]) -> list[Camera]:
     """The cameras whose names come closest to what was said: several if it fits them equally well.
     A number has to be right, because "number 1" is no slip of the tongue for "number 2"."""
     matcher = difflib.SequenceMatcher()
-    matcher.set_seq2(" ".join(word for word in key.split() if not word.isdigit()))
+    matcher.set_seq2(" ".join(word for word in key.split() if not word.isdecimal()))
     scores = []
     for camera in cameras:
         name = _said(camera.name)
-        matcher.set_seq1(" ".join(word for word in name.split() if not word.isdigit()))
+        matcher.set_seq1(" ".join(word for word in name.split() if not word.isdecimal()))
         scores.append(matcher.ratio() if _numbers(key) <= _numbers(name) else 0)
     best = max(scores)
     return [camera for camera, score in zip(cameras, scores, strict=True) if score == best >= 0.6]
@@ -113,7 +122,8 @@ class TailCam:
         try:
             # trust_env off: a system proxy must never sit between us and the owner's own network.
             self._http = httpx2.AsyncClient(base_url=self.url, timeout=waits, trust_env=False, follow_redirects=False)
-            good = self._http.base_url.scheme in ("http", "https") and bool(self._http.base_url.host)
+            at = self._http.base_url
+            good = at.scheme in ("http", "https") and bool(at.host) and (at.port or 0) < 65536
         except (httpx2.InvalidURL, ValueError):
             good = False
         if not good:
@@ -148,7 +158,9 @@ class TailCam:
         plain, key = wanted.strip().lower(), _said(wanted)
         names = ", ".join(camera.name for camera in cameras)
         near = [camera for camera in cameras if plain in (camera.name.lower(), camera.id.lower())]
-        if not near and key:
+        if not near and not key:  # nothing but signs, such as an emoji
+            near = [camera for camera in cameras if plain and plain in camera.name.lower()]
+        elif not near:
             said = [(camera, _said(camera.name)) for camera in cameras]
             near = (
                 [camera for camera, name in said if name == key]

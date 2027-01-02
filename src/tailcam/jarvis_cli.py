@@ -29,7 +29,9 @@ jarvis_app = typer.Typer(
 )
 
 CANT_RUN = 78  # tells a service manager that trying again is no use
-CANT_STOP = "Jarvis could not be stopped."
+CANT_STOP = (
+    "Jarvis could not be stopped. If it runs in a window, press Ctrl+C there and try this again."
+)
 # TailCam's own web server uses these too.
 _SHARED = ("fastapi", "starlette", "uvicorn")
 
@@ -171,7 +173,7 @@ def uninstall_service() -> None:
 
     if service.is_installed() and not service.stop() and _answers_to_us():
         # Without the service nobody could stop it any more.
-        typer.echo(f"{CANT_STOP} Its service was not removed.")
+        typer.echo(f"{CANT_STOP}\nIts service was not removed.")
         raise typer.Exit(code=1)
     typer.echo(service.uninstall())
     _still_runs_in_a_window()

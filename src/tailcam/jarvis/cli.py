@@ -104,7 +104,10 @@ def _ask_for_tailcam(store: Store) -> None:
             elif typed:
                 print(f"  Using {first}.")
             return
-        url, typed = _as_url(answer), True
+        try:
+            url, typed = _as_url(answer), True
+        except ValueError:
+            url, typed = answer, True  # no address at all, and that is what the next round says
 
 
 def _as_url(answer: str) -> str:

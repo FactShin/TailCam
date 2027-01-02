@@ -47,8 +47,8 @@ class Link:
 
 
 class Tailscale:
-    """'notes' is a file that remembers what was shared. A hub that was killed leaves its address in the
-    tailnet, and after a change of port nothing else would show that the address is the hub's own."""
+    """'notes' is a file that remembers what was shared, until it is certain that it is gone. A hub that
+    was killed leaves its address in the tailnet, and nothing else would show whose address that is."""
 
     def __init__(self, port: int, https_port: int, binary: str | None = None, notes: Path | None = None) -> None:
         self._port = port
@@ -63,7 +63,7 @@ class Tailscale:
                 problem="Tailscale isn't installed on this computer, so a phone can't reach Jarvis.",
                 fix="Install it from https://tailscale.com/download and sign in with the account your phone uses.",
             )
-        status = self._json("status", "--json")
+        status = self._json("status", "--json") or {}
         if status.get("BackendState") != "Running":
             return Link(problem="Tailscale isn't connected.", fix="Open Tailscale on this computer and sign in.")
         name = str((status.get("Self") or {}).get("DNSName") or "").rstrip(".")
@@ -74,9 +74,12 @@ class Tailscale:
             )
         url = f"https://{name}:{self._https_port}"
 
-        if set_up:
-            self._clear_up(name)
-        state, target = self._port_state(name)
+        ours = (self._https_port, self._port)
+        if set_up:  # what an earlier run shared, if the settings have changed since
+            self._clear_up(name, [ports for ports in self._noted() if ports != ours])
+        state, target = self._port_state(name, *ours)
+        if state == "unknown":
+            return Link(problem="Tailscale doesn't say what it shares.", fix="Try: tailscale serve status")
         if state == "public":
             return Link(
                 problem=f"Port {self._https_port} is open to the whole internet through Tailscale Funnel.",
@@ -88,61 +91,66 @@ class Tailscale:
                 fix='Set "https_port" to another number, such as 8445, in the hub\'s config.json.',
             )
         if state == "ours":
-            self._note()
+            self._note(ours)
             return Link(url=url)
         if not set_up:
             return Link(problem=NOT_SHARED, fix="Start Jarvis; it does this by itself.")
 
-        self._note()  # first, because the hub may be killed at any moment
+        self._note(ours)  # first, because the hub may be killed at any moment
         said = self._run("serve", "--bg", f"--https={self._https_port}", f"http://127.0.0.1:{self._port}")
-        if self._port_state(name)[0] == "ours":
+        state = self._port_state(name, *ours)[0]
+        if state == "ours":
+            self._note(ours)  # again, because a hub that is stopping may have looked just before it was there
             return Link(url=url)
-        self._forget()
+        if state != "unknown":
+            self._forget(ours)
         return Link(problem="Tailscale would not share Jarvis with your phone.", fix=_serve_fix(said))
 
     def stop_sharing(self) -> None:
         """Takes the hub off the tailnet again. Left there while the hub is off, the address would lead to
         whatever else on this computer takes the hub's port, and phones would hand it their token.
         Only what this hub shared: the same ports may be those of another user's Jarvis by now."""
-        https_port, port = self._noted() if self._notes else (self._https_port, self._port)
-        if self._binary is None or not https_port:
+        shared = self._noted() if self._notes else [(self._https_port, self._port)]
+        if self._binary is None or not shared:
             return
-        name = str((self._json("status", "--json").get("Self") or {}).get("DNSName") or "").rstrip(".")
-        if name and self._turn_off(name, https_port, port):
-            self._forget()
+        status = self._json("status", "--json") or {}
+        if name := str((status.get("Self") or {}).get("DNSName") or "").rstrip("."):
+            self._clear_up(name, shared)
 
-    def _clear_up(self, name: str) -> None:
-        """Turns off what an earlier run shared, if the settings have changed since."""
-        https_port, port = self._noted()
-        if https_port and (https_port, port) != (self._https_port, self._port):
-            self._turn_off(name, https_port, port)
+    def _clear_up(self, name: str, shared: list[tuple[int, int]]) -> None:
+        for https_port, port in shared:
+            if self._port_state(name, https_port, port)[0] == "ours":
+                self._run("serve", f"--https={https_port}", "off")
+            if self._port_state(name, https_port, port)[0] not in ("ours", "unknown"):
+                self._forget((https_port, port))
 
-    def _turn_off(self, name: str, https_port: int, port: int) -> bool:
-        """False if it was there and would not go away."""
-        if self._port_state(name, https_port, port)[0] != "ours":
-            return True
-        self._run("serve", f"--https={https_port}", "off")
-        return self._port_state(name, https_port, port)[0] != "ours"
+    def _note(self, ports: tuple[int, int]) -> None:
+        if ports not in self._noted():
+            self._write([*self._noted(), ports])
 
-    def _note(self) -> None:
-        if self._notes and self._noted() != (self._https_port, self._port):
-            self._notes.write_text(json.dumps({"https_port": self._https_port, "port": self._port}), encoding="utf-8")
+    def _forget(self, ports: tuple[int, int]) -> None:
+        if ports in self._noted():
+            self._write([others for others in self._noted() if others != ports])
 
-    def _forget(self) -> None:
+    def _write(self, shared: list[tuple[int, int]]) -> None:
         if self._notes:
-            self._notes.unlink(missing_ok=True)
+            temp = self._notes.with_suffix(".tmp")
+            temp.write_text(json.dumps(shared), encoding="utf-8")
+            os.replace(temp, self._notes)
 
-    def _noted(self) -> tuple[int, int]:
+    def _noted(self) -> list[tuple[int, int]]:
+        """Pairs of the port on the tailnet and the one on this computer."""
         try:
-            noted = json.loads(self._notes.read_text(encoding="utf-8")) if self._notes else {}
-            return int(noted["https_port"]), int(noted["port"])
-        except (OSError, ValueError, KeyError, TypeError):
-            return 0, 0
+            noted = json.loads(self._notes.read_text(encoding="utf-8")) if self._notes else []
+            return [(int(https_port), int(port)) for https_port, port in noted]
+        except (OSError, ValueError, TypeError):
+            return []
 
-    def _port_state(self, name: str, https_port: int = 0, port: int = 0) -> tuple[str, str]:
-        """'free', 'ours', 'taken' or 'public', and what is there now."""
-        https_port, port = https_port or self._https_port, port or self._port
+    def _port_state(self, name: str, https_port: int, port: int) -> tuple[str, str]:
+        """'free', 'ours', 'taken' or 'public', and what is there now. 'unknown' if Tailscale doesn't say."""
         config = self._json("serve", "status", "--json")
+        if config is None:
+            return "unknown", ""
         key = f"{name}:{https_port}"
         if (config.get("AllowFunnel") or {}).get(key):
             return "public", ""
@@ -158,12 +166,13 @@ class Tailscale:
                 return "ours", target
         return "taken", target or "a file share"
 
-    def _json(self, *args: str) -> dict[str, Any]:
+    def _json(self, *args: str) -> dict[str, Any] | None:
+        """None if it gave no answer."""
         try:
-            data = json.loads(self._run(*args, errors=False) or "{}")
+            data = json.loads(self._run(*args, errors=False))
         except ValueError:
-            return {}
-        return data if isinstance(data, dict) else {}
+            return None
+        return {} if data is None else data if isinstance(data, dict) else None
 
     def _run(self, *args: str, errors: bool = True) -> str:
         """What the program printed, with its error text only if asked for."""

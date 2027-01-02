@@ -217,7 +217,7 @@ def test_an_address_left_under_other_settings(tmp_path: Path) -> None:
     assert "http://127.0.0.1:18765" in script.state.read_text()
     assert hub(18765, 8445).link(set_up=True).ok and script.serving == ["laptop.tail1.ts.net:8445"]
     hub(28765, 8446).stop_sharing()
-    assert script.serving == [] and not notes.exists()
+    assert script.serving == [] and json.loads(notes.read_text()) == []
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe splits --https=8444 at the equals sign")
@@ -246,10 +246,43 @@ def test_an_address_that_will_not_go_away_is_remembered(tmp_path: Path) -> None:
     shared = json.loads(script.state.read_text())
     script.state.write_text(json.dumps({**shared, "refuses": "Access denied"}))
     hub.stop_sharing()
-    assert script.serving and notes.exists()
+    assert script.serving and json.loads(notes.read_text()) == [[8444, 8765]]
     script.state.write_text(json.dumps(shared))
     hub.stop_sharing()
-    assert not script.serving and not notes.exists()
+    assert not script.serving and json.loads(notes.read_text()) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe splits --https=8444 at the equals sign")
+def test_an_old_address_while_tailscale_refuses(tmp_path: Path) -> None:
+    """The port was changed in the time that Tailscale said no. Both addresses have to go in the end."""
+    script = TailscaleScript(tmp_path)
+    notes = tmp_path / "shared.json"
+    script.state.write_text(json.dumps({"calls": [], "status": RUNNING, "serve": {}}))
+    assert Tailscale(8765, 8444, str(script.program), notes).link(set_up=True).ok
+    shared = json.loads(script.state.read_text())
+    script.state.write_text(json.dumps({**shared, "refuses": "Access denied"}))
+    moved = Tailscale(8766, 8445, str(script.program), notes)
+    assert not moved.link(set_up=True).ok
+    script.state.write_text(json.dumps(shared))
+    assert moved.link(set_up=True).ok and script.serving == ["laptop.tail1.ts.net:8445"]
+    moved.stop_sharing()
+    assert script.serving == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="cmd.exe splits --https=8444 at the equals sign")
+def test_tailscale_does_not_say_what_it_shares(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    script = TailscaleScript(tmp_path)
+    script.state.write_text(json.dumps({"calls": [], "status": RUNNING, "serve": {}}))
+    hub = Tailscale(8765, 8444, str(script.program), tmp_path / "shared.json")
+    assert hub.link(set_up=True).ok
+    real = hub._run
+    with monkeypatch.context() as patch:
+        patch.setattr(hub, "_run", lambda *args, **kwargs: "" if args[:2] == ("serve", "status") else real(*args))
+        hub.stop_sharing()
+        assert "doesn't say" in hub.link(set_up=True).problem
+    assert script.serving  # it couldn't know, so it has to remember
+    hub.stop_sharing()
+    assert not script.serving
 
 
 def test_no_tailscale(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -332,7 +365,10 @@ def test_setup_takes_the_usual_address_at_its_word(
     assert tailcam_url(store.config) == "http://127.0.0.1:9000"
 
 
-@pytest.mark.parametrize("typed", ["192.168.1.5:port", "den.tail1.ts.net:port", "ftp://den", "http://"])
+@pytest.mark.parametrize(
+    "typed",
+    ["192.168.1.5:port", "192.168.1.5:80888", "[::1", "den.tail1.ts.net:port", "den.tail1.ts.net:80888", "ftp://den"],
+)
 def test_setup_with_something_that_is_no_address(
     store: Store, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], typed: str
 ) -> None:

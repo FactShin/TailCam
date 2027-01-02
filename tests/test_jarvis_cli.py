@@ -312,7 +312,7 @@ def test_stop_while_jarvis_also_runs_in_a_window(hub, monkeypatch):
 
 
 @pytest.mark.parametrize("command", ["stop", "uninstall-service", "install-service"])
-def test_a_service_that_does_not_stop_is_not_called_a_window(hub, monkeypatch, command):
+def test_a_service_that_does_not_stop(hub, monkeypatch, command):
     from tailcam.jarvis import config
 
     store = types.SimpleNamespace(secrets=types.SimpleNamespace(token="t"))
@@ -325,7 +325,8 @@ def test_a_service_that_does_not_stop_is_not_called_a_window(hub, monkeypatch, c
     monkeypatch.setattr(service, "stop", lambda: False)
     monkeypatch.setattr(service, "uninstall", lambda: pytest.fail("nobody could stop it then"))
     done = jarvis(command)
-    assert done.exit_code == 1 and "window" not in done.output and "be stopped" in done.output
+    assert done.exit_code == 1 and jarvis_cli.CANT_STOP in done.output
+    assert "runs in a window." not in done.output and "running in a window" not in done.output
 
 
 def test_a_service_that_never_worked_can_be_removed(hub, monkeypatch, isolated_env):

@@ -71,7 +71,9 @@ async def test_two_webcams_of_the_same_model(fake: tuple[FakeTailCam, TailCam]) 
         ("C920 number one", "a"),
         ("C920 number two", "b"),
         ("the third C920", "c"),
-        ("c 920 number 2", ""),
+        ("c 920 number 2", "b"),
+        ("C920 no. 3", "c"),
+        ("C920 #1", "a"),
         ("C920 1", "a"),
         ("my webcam C920 two", ""),
         ("C920 number 4", ""),
@@ -96,6 +98,42 @@ async def test_a_number_said_out_loud(fake: tuple[FakeTailCam, TailCam], said: s
             await client.find(said)
 
 
+@pytest.mark.parametrize(
+    "names, said, name",
+    [
+        (["Camera1", "Camera2"], "camera 1", "Camera1"),
+        (["Camera1", "Camera2"], "camera two", "Camera2"),
+        (["Cam 1", "Cam 2"], "cam1", "Cam 1"),
+        (["Cam 01", "Cam 02"], "cam two", "Cam 02"),
+        (["Cam 1", "Cam 10"], "camra", ""),
+        (["Cam 1", "Cam 10"], "cam one", "Cam 1"),
+        (["USB2.0 HD UVC WebCam", "Door"], "USB 2.0 HD UVC WebCam", "USB2.0 HD UVC WebCam"),
+        (["Tapo C200", "Wyze v3"], "tapo c 200", "Tapo C200"),
+        (["Tapo C200", "Wyze v3"], "wyze v three", "Wyze v3"),
+        (["Number One", "The Yard"], "number one", "Number One"),
+        (["Number One", "The Yard"], "the yard", "The Yard"),
+        (["\U0001f436 cam", "\U0001f431 cam"], "\U0001f436", "\U0001f436 cam"),
+        (["Küche", "Flur"], "kuche", "Küche"),
+        # Grandmother's and grandfather's room in Hindi, where only the vowel signs differ.
+        (["\u0926\u093e\u0926\u093e \u0915\u093e \u0915\u092e\u0930\u093e", "x"], "\u0926\u093e\u0926\u0940", ""),
+        (
+            ["\u0926\u093e\u0926\u093e", "\u0926\u093e\u0926\u0940"],
+            "\u0926\u093e\u0926\u0940",
+            "\u0926\u093e\u0926\u0940",
+        ),
+        (["كاميرا ٢", "x"], "كاميرا 2", "كاميرا ٢"),
+    ],
+)
+async def test_all_kinds_of_names(fake: tuple[FakeTailCam, TailCam], names: list[str], said: str, name: str) -> None:
+    server, client = fake
+    server.cameras = [server._camera(str(number), each, "office", "") for number, each in enumerate(names)]
+    if name:
+        assert (await client.find(said)).name == name
+    else:
+        with pytest.raises(TailCamError, match="Which one|no camera called"):
+            await client.find(said)
+
+
 async def test_the_other_of_two_is_unplugged(fake: tuple[FakeTailCam, TailCam]) -> None:
     server, client = fake
     server.cameras = [server._camera("a", "HD Pro Webcam C920", "office", "")]
@@ -103,7 +141,9 @@ async def test_the_other_of_two_is_unplugged(fake: tuple[FakeTailCam, TailCam]) 
         await client.find("HD Pro Webcam C920 number 2")
 
 
-@pytest.mark.parametrize("url", ["http://192.168.1.5:port", "ftp://den:21", "http://", "den"])
+@pytest.mark.parametrize(
+    "url", ["http://192.168.1.5:port", "http://192.168.1.5:80888", "http://[::1", "ftp://den:21", "http://", "den"]
+)
 def test_what_is_no_address(url: str) -> None:
     with pytest.raises(TailCamError, match="isn't an address"):
         TailCam(url)
