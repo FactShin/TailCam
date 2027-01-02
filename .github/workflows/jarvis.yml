@@ -1,0 +1,168 @@
+name: jarvis
+
+# The optional voice assistant (`tailcam jarvis`). Its tests are apart from "tests" so that a
+# problem in an extra can't hold up a release of TailCam; "tests" runs without its packages, which
+# shows that TailCam doesn't need them.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/tailcam/**"
+      - "!src/tailcam/web/spa/**"
+      - "tests/jarvis/**"
+      - "tests/test_jarvis_*.py"
+      - "docs/jarvis-contract.md"
+      - "pyproject.toml"
+      - ".github/workflows/jarvis.yml"
+  pull_request:
+    paths:
+      - "src/tailcam/**"
+      - "!src/tailcam/web/spa/**"
+      - "tests/jarvis/**"
+      - "tests/test_jarvis_*.py"
+      - "docs/jarvis-contract.md"
+      - "pyproject.toml"
+      - ".github/workflows/jarvis.yml"
+
+concurrency:
+  group: jarvis-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TAILCAM_SYNTHETIC: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  test:
+    name: Tests / ${{ matrix.os }} / Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10" }
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: windows-2022, python: "3.12" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev,jarvis,jarvis-dev]"
+      - run: python -m pytest -v -s --durations=10 tests/jarvis tests/test_jarvis_cli.py tests/test_jarvis_service.py
+      - name: Types, with Jarvis's packages there to check against
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: python -m mypy --strict --no-warn-unused-ignores src/tailcam/jarvis
+      - name: Against a real TailCam
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        env:
+          TAILCAM_DATA_DIR: ${{ runner.temp }}/data
+          TAILCAM_CONFIG_DIR: ${{ runner.temp }}/config
+          JARVIS_TEST_TAILCAM: http://127.0.0.1:8088
+        run: |
+          tailcam run > "$RUNNER_TEMP/tailcam.log" 2>&1 &
+          for _ in $(seq 60); do curl -fsS "$JARVIS_TEST_TAILCAM/api/cameras" > /dev/null && break; sleep 1; done
+          python -m pytest -v -s tests/jarvis/test_tailcam.py -k real || { cat "$RUNNER_TEMP/tailcam.log"; exit 1; }
+
+  web-page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-ui/package-lock.json
+      - run: python -m pip install -e ".[jarvis,jarvis-dev]"
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: web-ui
+      - run: node --test tests/jarvis/web/web.test.mjs tests/jarvis/web/hub.test.mjs
+        env:
+          NODE_PATH: ${{ github.workspace }}/web-ui/node_modules
+          JARVIS_PYTHON: python
+
+  # What an owner types, with the package as it is published and nothing from this checkout.
+  owner:
+    name: Installed / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: A plain TailCam
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip wheel --no-deps -w dist "$GITHUB_WORKSPACE"
+          python -m venv venv
+          . venv/bin/activate 2> /dev/null || . venv/Scripts/activate
+          python -m pip install dist/*.whl
+          tailcam version
+          tailcam jarvis --help
+          if python -c "import openai" 2> /dev/null; then echo "openai came along"; exit 1; fi
+          said=$(tailcam jarvis doctor < /dev/null) && exit 1
+          echo "$said"; echo "$said" | grep "tailcam jarvis install"
+      - name: With Jarvis
+        working-directory: ${{ runner.temp }}
+        run: |
+          . venv/bin/activate 2> /dev/null || . venv/Scripts/activate
+          tailcam jarvis install
+          tailcam version
+          python -m pip check
+          tailcam jarvis setup --non-interactive
+          tailcam jarvis run --check
+          tailcam jarvis doctor < /dev/null && exit 1
+          echo "doctor reports the missing key, as it should"
+      - name: In the background
+        working-directory: ${{ runner.temp }}
+        run: |
+          . venv/bin/activate 2> /dev/null || . venv/Scripts/activate
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo loginctl enable-linger "$USER"
+            export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          fi
+          tailcam jarvis install-service
+          tailcam jarvis doctor < /dev/null | tee doctor.txt || true
+          grep "PASS  The hub is running" doctor.txt
+          tailcam jarvis restart
+          sleep 15 # by then an old one that was ending is gone
+          tailcam jarvis doctor < /dev/null | tee doctor.txt || true
+          grep "PASS  The hub is running" doctor.txt
+          tailcam jarvis stop
+          tailcam jarvis doctor < /dev/null | tee doctor.txt || true
+          grep "FAIL  The hub is not running" doctor.txt
+          grep "tailcam jarvis start" doctor.txt
+          tailcam jarvis start
+          tailcam jarvis uninstall-service
+          tailcam jarvis doctor < /dev/null | tee doctor.txt || true
+          grep "FAIL  The hub is not running" doctor.txt
+          tailcam jarvis start && exit 1
+          echo "there is no service any more, as it should be"
+      - name: What the hub wrote down
+        if: always()
+        run: |
+          for folder in ~/.local/share/jarvis-hub "$HOME/Library/Application Support/jarvis-hub" "$LOCALAPPDATA/jarvis-hub"; do
+            [ -d "$folder" ] && ls -la "$folder" && tail -40 "$folder/hub.log"
+          done
+          journalctl --user -u tailcam-jarvis --no-pager 2>/dev/null | tail -40 || true

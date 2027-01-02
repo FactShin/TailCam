@@ -1,5 +1,7 @@
+import importlib.util
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -8,6 +10,11 @@ from typer.testing import CliRunner
 
 from tailcam import update as upd
 from tailcam.cli import app
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 runner = CliRunner()
 
@@ -28,7 +35,8 @@ def test_parse_version_four_part_hotfix():
     assert upd.parse_version("v1.8.1.1-rc1") == (1, 8, 1, 1)
 
 
-def test_run_pip_upgrade_disables_cache(monkeypatch):
+@pytest.mark.parametrize("jarvis", [False, True])
+def test_run_pip_upgrade_disables_cache(monkeypatch, jarvis):
     seen: list[list[str]] = []
 
     def fake_run(cmd, **kw):
@@ -36,9 +44,39 @@ def test_run_pip_upgrade_disables_cache(monkeypatch):
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(upd, "jarvis_installed", lambda: jarvis)
     assert upd.run_pip_upgrade() is True
-    assert "--no-cache-dir" in seen[0]
-    assert seen[0][-1] == upd.ZIP_URL
+    # Without the extra, pip would leave Jarvis's packages at their old versions.
+    target = f"tailcam[jarvis] @ {upd.ZIP_URL}" if jarvis else upd.ZIP_URL
+    pip = [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--upgrade"]
+    assert seen == [[*pip, target]]
+
+
+@pytest.mark.parametrize(
+    "here, expected",
+    [
+        ((), False),
+        (("httpx2",), False),  # the AI training extras bring this one in as well
+        (("qrcode",), False),
+        (("httpx2", "qrcode"), True),
+    ],
+)
+def test_jarvis_is_recognised_by_its_packages(monkeypatch, here, expected):
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name: object() if name in here else None
+    )
+    assert upd.jarvis_installed() is expected
+
+
+def test_only_the_jarvis_extra_asks_for_the_packages_it_is_recognised_by():
+    # The updater and the three install scripts look for these two.
+    text = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+    project = tomllib.loads(text)["project"]
+    asked = {"base": project["dependencies"], **project["optional-dependencies"]}
+    for name in ("httpx2", "qrcode"):
+        assert [who for who, needs in asked.items() if any(n.startswith(name) for n in needs)] == [
+            "jarvis"
+        ]
 
 
 def test_installed_version_reads_fresh_interpreter(monkeypatch):
@@ -159,16 +197,17 @@ def test_desktop_apply_update_mirrors_cli(monkeypatch):
     # The tray's updater must re-render the unit (install) when a service is
     # registered, exactly like `tailcam update`, and only restart otherwise.
     from tailcam.desktop import updates
-    from tailcam.service import installer
+    from tailcam.service import installer, jarvis
 
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(upd, "run_pip_upgrade", lambda: True)
+    monkeypatch.setattr(jarvis, "bring_along", lambda: " with Jarvis")
     monkeypatch.setattr(installer, "install", lambda: "Installed")
     monkeypatch.setattr(installer, "restart", lambda: "Restarted")
     monkeypatch.setattr(installer, "is_installed", lambda: True)
     assert updates.apply_update() == "Installed"
     monkeypatch.setattr(installer, "is_installed", lambda: False)
-    assert updates.apply_update() == "Restarted"
+    assert updates.apply_update() == "Restarted with Jarvis"
     monkeypatch.setattr(upd, "run_pip_upgrade", lambda: False)
     assert "failed" in updates.apply_update()
 

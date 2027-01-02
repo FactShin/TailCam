@@ -67,7 +67,7 @@ http_enabled = true
 ```
 
 Point the agent at the served URL (see [Tailscale](tailscale) for the exact host
-and port — 443/8443/10000):
+and port):
 
 ```
 https://<your-node>.<tailnet>.ts.net:8443/mcp

@@ -16,7 +16,7 @@ def apply_update() -> str:
     official installer (venvs are not relocatable there; it swaps safely).
     """
     from tailcam import update as upd
-    from tailcam.service import installer
+    from tailcam.service import installer, jarvis
 
     if sys.platform == "win32":  # pragma: no cover - Windows-only path
         upd.spawn_windows_installer()
@@ -26,4 +26,6 @@ def apply_update() -> str:
     # install(), not restart(), when a service is registered: it re-renders
     # the unit (and migrates legacy anycam.service/com.anycam names), and it
     # restarts either way — mirrors `tailcam update`.
-    return installer.install() if installer.is_installed() else installer.restart()
+    if installer.is_installed():
+        return installer.install()
+    return installer.restart() + jarvis.bring_along()

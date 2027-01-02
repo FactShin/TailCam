@@ -34,16 +34,21 @@ TailCam has **two** distinct ports — don't confuse them:
 | Local bind | `server.port` | 8088 | The HTTP port TailCam listens on locally. |
 | Tailnet HTTPS | `tailscale.serve_port` | 8443 | The public-on-your-tailnet HTTPS port. |
 
-> Tailscale only allows **443**, **8443**, or **10000** for HTTPS serve/funnel.
-> The tailnet port must be one of those three; the local bind port can be anything.
+> TailCam uses `tailscale serve`, which takes any free port. The limit to **443**,
+> **8443** and **10000** is for Tailscale Funnel, which TailCam never uses.
 
 8443 is the default because it keeps TailCam off the root URL (443), so it won't
-clobber another app you already serve there.
+clobber another app you already serve there. In a [fleet](fleet), use the same tailnet
+port on every node: each one looks for the others on the port it uses itself.
+
+The optional [Jarvis](jarvis) voice assistant has two ports of its own: **8765** on the
+computer and **8444** on the tailnet. Jarvis turns its tailnet port on and off by itself.
+If your tailnet has access rules that only allow 8443, allow 8444 too.
 
 ### Managing serve from the CLI
 
 ```bash
-tailcam tailscale serve --https-port 8443   # enable (443 | 8443 | 10000)
+tailcam tailscale serve --https-port 8443   # enable, on this port
 tailcam tailscale serve-off                 # disable
 tailcam tailscale status                    # show tailscale state
 ```
@@ -59,7 +64,7 @@ enable serve — see [Installation](installation).
 The access URL TailCam reports adapts to your setup:
 
 - **Served on 443** → `https://<host>.ts.net/` (clean, no port).
-- **Served on 8443/10000** → `https://<host>.ts.net:<port>/`.
+- **Served on another port** → `https://<host>.ts.net:<port>/`.
 - **Not served** → `http://<tailscale-ip>:<local-port>/` (direct over the tailnet),
   or `http://localhost:<local-port>/` locally.
 

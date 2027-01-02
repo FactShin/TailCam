@@ -10,7 +10,7 @@ set -eu
 
 REPO="${TAILCAM_REPO:-factshin/tailcam}"
 REF="${TAILCAM_REF:-}"
-VERSION="${TAILCAM_VERSION:-1.10.1}"
+VERSION="${TAILCAM_VERSION:-1.11.0}"
 PRESET="${TAILCAM_PRESET:-}"
 NODE_NAME="${TAILCAM_NODE_NAME:-}"
 NONINTERACTIVE="${TAILCAM_INSTALL_NONINTERACTIVE:-0}"
@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
         --no-tailscale-install) DO_TAILSCALE_INSTALL=0 ;;
         -h|--help)
             echo "Setup: --preset hub|camera|storage|compute|all-in-one --node-name NAME"
-            echo "Release: --version X.Y.Z (PyPI, default 1.10.1); --ref REF (explicit source override)"
+            echo "Release: --version X.Y.Z (PyPI, default 1.11.0); --ref REF (explicit source override)"
             echo "Automation: --non-interactive --no-color (no role or login prompts)"
             echo "Usage: install-macos.sh [--port N] [--ref REF] [--no-service] [--no-tailscale] [--no-tailscale-install]"
             exit 0 ;;
@@ -106,6 +106,7 @@ node_has_role() {
 
 rollback_install() {
     local plist="$HOME/Library/LaunchAgents/com.tailcam.plist"
+    stop_jarvis
     launchctl unload "$plist" 2>/dev/null || true
     # Prevent RunAtLoad from starting the restored build on the next login.
     [ ! -f "$plist" ] || mv "$plist" "${plist}.failed"
@@ -113,9 +114,70 @@ rollback_install() {
     if [ -d "${VENV_DIR}.bak" ]; then
         mv "${VENV_DIR}.bak" "$VENV_DIR"
         warn "Previous installation restored at $VENV_DIR; service left stopped."
+        start_jarvis_again
     fi
     err "$1 Repair the saved config before running: tailcam install-service"
     exit 1
+}
+
+# --- Jarvis, the optional voice assistant ------------------------------------
+# Its packages live in the same virtualenv and it runs as an agent of its own,
+# so replacing the virtualenv concerns it too. Where there is no Jarvis, these
+# only look: they run no other program and print nothing.
+JARVIS_AGENT="com.tailcam.jarvis"
+JARVIS_PLIST="$HOME/Library/LaunchAgents/${JARVIS_AGENT}.plist"
+HAD_JARVIS=0
+JARVIS_WAS_RUNNING=0
+
+# Releases before 1.11.0 don't have it.
+tailcam_has_jarvis() { ls "$VENV_DIR"/lib/python*/site-packages/tailcam/jarvis_cli.py >/dev/null 2>&1; }
+jarvis_packages_in() {
+    # Both folders: httpx2 alone also comes with the AI training extras.
+    local site
+    for site in "$1"/lib/python*/site-packages; do
+        [ -d "$site/httpx2" ] && [ -d "$site/qrcode" ] && return 0
+    done
+    return 1
+}
+jarvis_running() { [ -f "$JARVIS_PLIST" ] && launchctl list "$JARVIS_AGENT" >/dev/null 2>&1; }
+stop_jarvis() {
+    [ -f "$JARVIS_PLIST" ] || return 0
+    launchctl unload "$JARVIS_PLIST" 2>/dev/null || true
+    # It may still be ending a session, and can't be loaded again until it is gone.
+    local waited=0
+    while jarvis_running && [ "$waited" -lt 60 ]; do sleep 1; waited=$((waited + 1)); done
+}
+# After a rollback. (After a good install, install-service restarts Jarvis.)
+start_jarvis_again() {
+    [ "$JARVIS_WAS_RUNNING" -eq 1 ] || return 0
+    # launchctl load can fail and still return 0, so look afterwards.
+    if launchctl load "$JARVIS_PLIST" 2>/dev/null && jarvis_running; then
+        log "Started Jarvis again."
+    else
+        warn "Jarvis did not start again; run: tailcam jarvis start"
+    fi
+}
+# A new virtualenv comes without extras. Takes what TailCam was just installed
+# from, so that both are the same version. Best effort: this never fails the install.
+put_jarvis_back() {
+    [ "$HAD_JARVIS" -eq 1 ] && tailcam_has_jarvis || return 0
+    local spec="$1"
+    case "$spec" in
+        tailcam==*) spec="tailcam[jarvis]==${spec#tailcam==}" ;;
+        *) spec="tailcam[jarvis] @ ${spec}" ;;
+    esac
+    log "Putting Jarvis's packages back ($spec)"
+    # Look again afterwards: pip only warns when a release has no such extra.
+    if ! "${VENV_DIR}/bin/pip" install "$spec" || ! jarvis_packages_in "$VENV_DIR"; then
+        warn "Jarvis's packages could not be put back; run: tailcam jarvis install"
+    fi
+}
+# Once it is certain that an older TailCam stays: there the agent could only fail, again and again.
+# It is stopped already.
+retire_jarvis() {
+    [ "$HAD_JARVIS" -eq 1 ] && ! tailcam_has_jarvis || return 0
+    rm -f "$JARVIS_PLIST"
+    warn "This version of TailCam has no Jarvis. Its settings are kept. After the next update, run: tailcam jarvis install"
 }
 
 install_tailcam() {
@@ -130,6 +192,11 @@ install_tailcam() {
     else
         spec="https://github.com/${REPO}/archive/${REF}.zip"
     fi
+    # Jarvis first: on its way out it still ends recordings through TailCam.
+    # Its agent counts as well: its packages may have got lost in an earlier run.
+    if jarvis_packages_in "$VENV_DIR" || [ -f "$JARVIS_PLIST" ]; then HAD_JARVIS=1; fi
+    if jarvis_running; then JARVIS_WAS_RUNNING=1; fi
+    stop_jarvis
     # Stop a running agent so the upgrade actually takes effect.
     launchctl unload "$HOME/Library/LaunchAgents/com.tailcam.plist" 2>/dev/null || true
     # Non-destructive: set the working venv aside and only remove it once the
@@ -146,6 +213,7 @@ install_tailcam() {
     if ! configure_node; then
         rollback_install "Setup failed."
     fi
+    put_jarvis_back "$spec"
     # Keep the backup until the new service proves it can start with saved roles.
     TAILCAM_BIN="${VENV_DIR}/bin/tailcam"
 }
@@ -178,6 +246,10 @@ setup_service() {
     if [ "$DO_SERVICE" -eq 0 ]; then
         warn "Service not started (--no-service); startup has not been verified."
         [ ! -d "${VENV_DIR}.bak" ] || warn "Previous installation retained at ${VENV_DIR}.bak."
+        retire_jarvis
+        if [ "$JARVIS_WAS_RUNNING" -eq 1 ] && tailcam_has_jarvis; then
+            warn "Jarvis is stopped as well. Start it again with: tailcam jarvis start"
+        fi
         return 0
     fi
     log "Registering launchd agent"
@@ -188,6 +260,7 @@ setup_service() {
         rollback_install "Service startup verification failed; inspect the service and install logs."
     fi
     rm -rf "${VENV_DIR}.bak"
+    retire_jarvis
     if node_has_role capture; then warn "First run may prompt for camera access — approve it in System Settings › Privacy."; fi
 }
 
@@ -371,5 +444,5 @@ echo
 if [ "$DO_SERVICE" -eq 1 ]; then
     log "Open the web UI at one of the URLs above."
 else
-    warn "Service not started. Start it when ready with: tailcam install-service"
+    warn "TailCam's own service was not started. To run TailCam on this computer: tailcam install-service"
 fi

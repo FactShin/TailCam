@@ -89,7 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/factshin/tailcam/main/install-macos
 irm https://raw.githubusercontent.com/factshin/tailcam/main/install.ps1 | iex
 ```
 
-These scripts install the pinned **PyPI 1.10.1** package. Download the script and
+These scripts install the pinned **PyPI 1.11.0** package. Download the script and
 pass `--version X.Y.Z` (Windows `-Version`) for another setup-capable release, or
 `--ref REF` (`-Ref`) to explicitly install source. `--node-name` (`-NodeName`)
 sets the label. `--non-interactive` (`-NonInteractive`) skips role/login prompts;
@@ -155,6 +155,7 @@ For an **OS installer-managed server**, use its interpreter:
   server. Keep the server in its own environment.
 - **Timelapse smoothing** uses bundled or system `ffmpeg`, optionally
   `rife-ncnn-vulkan`. See [Timelapse](timelapse).
+- **Jarvis**, the optional voice assistant, has a command that adds its extra, `tailcam[jarvis]`, in the right environment: `tailcam jarvis install`. It needs an OpenAI API key and sends sound and pictures to OpenAI while you talk. See [Jarvis](jarvis).
 - The `webrtc` and `turbojpeg` dependency extras are reserved for future backend
   work. Installing them does not enable a WebRTC stream or TurboJPEG encoder;
   the current server streams MJPEG using OpenCV JPEG encoding.
@@ -178,6 +179,10 @@ when TailCam was installed from PyPI. `tailcam update --check` checks that
 channel without installing. Use pip/pipx to stay on published PyPI versions.
 Installer-based updates recreate the environment, so re-check optional extras
 and reinstall any missing ones using the environment paths above.
+
+[Jarvis](jarvis) is the exception: `tailcam update` and the installers keep its
+packages if they were there, and restart its service. After a pip or pipx upgrade, run
+`tailcam jarvis install` once to do the same.
 
 ## Install Tailscale
 

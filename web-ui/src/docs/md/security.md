@@ -75,6 +75,20 @@ target, result, and metadata. View it with `GET /api/v1/node/audit` (admin) or, 
 the dashboard, via the node's audit view. [MCP](mcp-security) writes are audited
 too, tagged with the transport (`stdio` / `streamable_http`) and client name.
 
+## Jarvis, if you add it
+
+[Jarvis](jarvis) is an optional voice assistant with its own way in, so it follows its
+own rules:
+
+- **A separate program.** It listens on `127.0.0.1:8765` only, and is shared on your tailnet at port 8444. It never uses Funnel.
+- **A pairing code, not roles.** Anyone on your tailnet who has the code can talk to Jarvis at your cost and ask about your cameras, whatever TailCam role they have. `tailcam jarvis token --new` makes every phone pair again.
+- **A short list of things it can do:** list cameras, look through one, read recent events, start and stop a recording, keep notes and search the web. It can't change TailCam's settings or delete media.
+- **It sends data out.** During a session your voice, the phone's camera picture and what it looks up go to OpenAI, and to Anthropic too with a Claude brain. See [where sound and pictures go](jarvis#where-sound-and-pictures-go).
+- **Its keys are in its own folder,** not in `config.toml`. They are in plain text and readable only by your user account.
+
+TailCam sees Jarvis on the same computer as a local request. So what limits Jarvis is
+that short list, not a TailCam role.
+
 ## What TailCam never does
 
 - No arbitrary HTTP proxy or "call any URL" capability.

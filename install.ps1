@@ -20,7 +20,7 @@
 param(
   [ValidateRange(0, 65535)][int]$Port = 0,
   [string]$Ref = $env:TAILCAM_REF,
-  [string]$Version = "1.10.1",
+  [string]$Version = "1.11.0",
   [ValidateSet("", "hub", "camera", "storage", "compute", "all-in-one")]
   [string]$Preset = $env:TAILCAM_PRESET,
   [string]$NodeName = $env:TAILCAM_NODE_NAME,
@@ -133,7 +133,15 @@ function Install-X64Python {
               [System.Environment]::GetEnvironmentVariable("Path", "User")
 }
 
+function Test-JarvisPackages($venv) {
+  # Jarvis is the optional voice assistant ('tailcam[jarvis]'). Look for both
+  # folders: httpx2 alone also comes with the AI training extras.
+  $site = Join-Path $venv "Lib\site-packages"
+  return ((Test-Path (Join-Path $site "httpx2")) -and (Test-Path (Join-Path $site "qrcode")))
+}
+
 function Stop-TailCamProcesses {
+  Stop-ScheduledTask -TaskName "TailCam Jarvis" -ErrorAction SilentlyContinue
   Stop-ScheduledTask -TaskName "TailCam" -ErrorAction SilentlyContinue
   Stop-ScheduledTask -TaskName "AnyCam" -ErrorAction SilentlyContinue
   Get-Process pythonw, python -ErrorAction SilentlyContinue |
@@ -202,6 +210,11 @@ function Install-TailCam {
   # the old one back if pip fails  -  a failed upgrade never bricks a node.
   New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
   if (Test-Path $BackupDir) { Remove-Item -Recurse -Force $BackupDir -ErrorAction SilentlyContinue }
+  # Jarvis lives in the same venv: remember what there was before it is replaced.
+  # Its task counts as well: its packages may have got lost in an earlier run.
+  $JarvisTask = Get-ScheduledTask -TaskName "TailCam Jarvis" -ErrorAction SilentlyContinue
+  $HadJarvis = [bool]$JarvisTask -or (Test-JarvisPackages $VenvDir)
+  $JarvisWasRunning = $JarvisTask -and ($JarvisTask.State -eq "Running")
   $HadPrevious = $false
   # A legacy-only install can still write config or hold venv files open.
   # Stop both layouts before configuration migration or starting the new build.
@@ -227,6 +240,10 @@ function Install-TailCam {
     if ($HadPrevious) {
       Move-Item $BackupDir $VenvDir
       Warn "Previous installation restored at $VenvDir; service left stopped."
+      if ($JarvisWasRunning) {
+        Info "Starting Jarvis again"
+        Start-ScheduledTask -TaskName "TailCam Jarvis" -ErrorAction SilentlyContinue
+      }
     }
     Fail "$why Repair the saved config before running: tailcam install-service"
   }
@@ -269,6 +286,21 @@ function Install-TailCam {
   Info ("Workloads: " + ($NodeSetup.roles -join ", "))
   Info ("Dashboard when running: " + $NodeSetup.url)
 
+  # A new venv comes without extras: put Jarvis's packages back from what TailCam
+  # was just installed from. Best effort, a failure here never fails the install.
+  # Releases before 1.11.0 don't have it.
+  $HasJarvis = Test-Path (Join-Path $VenvDir "Lib\site-packages\tailcam\jarvis_cli.py")
+  if ($HadJarvis -and $HasJarvis) {
+    $JarvisSpec = "tailcam[jarvis]==$Version"
+    if ($Ref) { $JarvisSpec = "tailcam[jarvis] @ $Spec" }
+    Info "Putting Jarvis's packages back ($JarvisSpec)"
+    try { & $VenvPy -m pip install $JarvisSpec } catch { Warn "$_" }
+    # Look again afterwards: pip only warns when a release has no such extra.
+    if ($LASTEXITCODE -ne 0 -or -not (Test-JarvisPackages $VenvDir)) {
+      Warn "Jarvis's packages could not be put back; run: tailcam jarvis install"
+    }
+  }
+
   # New install verified only after registration AND local startup succeed.
   if (-not $NoService) {
     try {
@@ -282,6 +314,12 @@ function Install-TailCam {
   } else {
     Warn "Service not started (-NoService); startup has not been verified."
     if ($HadPrevious) { Warn "Previous installation retained at $BackupDir." }
+    if ($JarvisWasRunning -and $HasJarvis) { Warn "Jarvis is stopped as well. Start it again with: tailcam jarvis start" }
+  }
+  if ($HadJarvis -and -not $HasJarvis) {
+    # An older TailCam stays: there the task could only fail, at every login.
+    if ($JarvisTask) { Unregister-ScheduledTask -TaskName "TailCam Jarvis" -Confirm:$false -ErrorAction SilentlyContinue }
+    Warn "This version of TailCam has no Jarvis. Its settings are kept. After the next update, run: tailcam jarvis install"
   }
 
   # Legacy binaries can be removed after the new installation is ready.
@@ -458,7 +496,7 @@ function Install-TailCam {
   Info "TailCam installed."
   & $VenvPy -m tailcam status
   Write-Host ""
-  if ($NoService) { Warn "Service not started. Start it when ready with: tailcam install-service" }
+  if ($NoService) { Warn "TailCam's own service was not started. To run TailCam on this computer: tailcam install-service" }
   else { Info "Open the web UI at one of the URLs above." }
   Info "Manage it with: $TailcamBin <command>   (status, tailscale serve, uninstall-service, ...)"
   Info "Install log: $LogPath"

@@ -10,7 +10,7 @@ set -eu
 
 REPO="${TAILCAM_REPO:-factshin/tailcam}"
 REF="${TAILCAM_REF:-}"
-VERSION="${TAILCAM_VERSION:-1.10.1}"
+VERSION="${TAILCAM_VERSION:-1.11.0}"
 PRESET="${TAILCAM_PRESET:-}"
 NODE_NAME="${TAILCAM_NODE_NAME:-}"
 NONINTERACTIVE="${TAILCAM_INSTALL_NONINTERACTIVE:-0}"
@@ -68,7 +68,7 @@ while [ $# -gt 0 ]; do
         --desktop) DO_DESKTOP=1 ;;
         -h|--help)
             echo "Setup: --preset hub|camera|storage|compute|all-in-one --node-name NAME"
-            echo "Release: --version X.Y.Z (PyPI, default 1.10.1); --ref REF (explicit source override)"
+            echo "Release: --version X.Y.Z (PyPI, default 1.11.0); --ref REF (explicit source override)"
             echo "Automation: --non-interactive --no-color (no role or login prompts)"
             echo "Usage: install-linux.sh [--port N] [--ref REF] [--no-service] [--no-tailscale] [--no-tailscale-install] [--desktop]"
             echo "  --no-tailscale          skip everything Tailscale-related"
@@ -202,14 +202,81 @@ node_has_role() {
 }
 
 rollback_install() {
+    stop_jarvis
     systemctl --user disable --now tailcam.service 2>/dev/null || true
     rm -rf "$VENV_DIR"
     if [ -d "${VENV_DIR}.bak" ]; then
         mv "${VENV_DIR}.bak" "$VENV_DIR"
         warn "Previous installation restored at $VENV_DIR; service left stopped."
+        start_jarvis_again
     fi
     err "$1 Repair the saved config before running: tailcam install-service"
     exit 1
+}
+
+# --- Jarvis, the optional voice assistant ------------------------------------
+# Its packages live in the same virtualenv and it runs as a service of its own,
+# so replacing the virtualenv concerns it too. Where there is no Jarvis, these
+# only look: they run no other program and print nothing.
+JARVIS_SERVICE="tailcam-jarvis.service"
+HAD_JARVIS=0
+JARVIS_WAS_RUNNING=0
+
+# Releases before 1.11.0 don't have it.
+tailcam_has_jarvis() { ls "$VENV_DIR"/lib/python*/site-packages/tailcam/jarvis_cli.py >/dev/null 2>&1; }
+jarvis_packages_in() {
+    # Both folders: httpx2 alone also comes with the AI training extras.
+    local site
+    for site in "$1"/lib/python*/site-packages; do
+        [ -d "$site/httpx2" ] && [ -d "$site/qrcode" ] && return 0
+    done
+    return 1
+}
+jarvis_registered() { [ -f "${HOME}/.config/systemd/user/${JARVIS_SERVICE}" ]; }
+jarvis_running() {
+    jarvis_registered || return 1
+    case "$(systemctl --user is-active "$JARVIS_SERVICE" 2>/dev/null)" in
+        active|activating|reloading) return 0 ;;
+    esac
+    return 1
+}
+stop_jarvis() {
+    jarvis_registered || return 0
+    systemctl --user stop "$JARVIS_SERVICE" 2>/dev/null || true
+}
+# After a rollback. (After a good install, install-service restarts Jarvis.)
+start_jarvis_again() {
+    [ "$JARVIS_WAS_RUNNING" -eq 1 ] || return 0
+    if systemctl --user start "$JARVIS_SERVICE" 2>/dev/null; then
+        log "Started Jarvis again."
+    else
+        warn "Jarvis did not start again; run: tailcam jarvis start"
+    fi
+}
+# A new virtualenv comes without extras. Takes what TailCam was just installed
+# from, so that both are the same version. Best effort: this never fails the install.
+put_jarvis_back() {
+    [ "$HAD_JARVIS" -eq 1 ] && tailcam_has_jarvis || return 0
+    local spec="$1"
+    case "$spec" in
+        tailcam==*) spec="tailcam[jarvis]==${spec#tailcam==}" ;;
+        *) spec="tailcam[jarvis] @ ${spec}" ;;
+    esac
+    log "Putting Jarvis's packages back ($spec)"
+    # Look again afterwards: pip only warns when a release has no such extra.
+    if ! "${VENV_DIR}/bin/pip" install "$spec" || ! jarvis_packages_in "$VENV_DIR"; then
+        warn "Jarvis's packages could not be put back; run: tailcam jarvis install"
+    fi
+}
+# Once it is certain that an older TailCam stays: there the service could only fail, again and again.
+retire_jarvis() {
+    [ "$HAD_JARVIS" -eq 1 ] && ! tailcam_has_jarvis || return 0
+    if jarvis_registered; then
+        systemctl --user disable "$JARVIS_SERVICE" 2>/dev/null || true
+        rm -f "${HOME}/.config/systemd/user/${JARVIS_SERVICE}"
+        systemctl --user daemon-reload 2>/dev/null || true
+    fi
+    warn "This version of TailCam has no Jarvis. Its settings are kept. After the next update, run: tailcam jarvis install"
 }
 
 install_tailcam() {
@@ -228,6 +295,11 @@ install_tailcam() {
     # (python3-gi & co.) and can't be pip-installed, so the venv must see the
     # system site-packages for `tailcam app` to work.
     [ "$DO_DESKTOP" -eq 1 ] && venv_opts="--system-site-packages"
+    # Jarvis first: on its way out it still ends recordings through TailCam.
+    # Its service counts as well: its packages may have got lost in an earlier run.
+    if jarvis_packages_in "$VENV_DIR" || jarvis_registered; then HAD_JARVIS=1; fi
+    if jarvis_running; then JARVIS_WAS_RUNNING=1; fi
+    stop_jarvis
     # Stop a running service so the upgrade actually takes effect (an active
     # process would keep serving the old code from the deleted venv).
     systemctl --user stop tailcam.service 2>/dev/null || true
@@ -247,6 +319,7 @@ install_tailcam() {
     if ! configure_node; then
         rollback_install "Setup failed."
     fi
+    put_jarvis_back "$spec"
     # Keep the backup until the new service proves it can start with saved roles.
     TAILCAM_BIN="${VENV_DIR}/bin/tailcam"
 }
@@ -280,6 +353,10 @@ setup_service() {
     if [ "$DO_SERVICE" -eq 0 ]; then
         warn "Service not started (--no-service); startup has not been verified."
         [ ! -d "${VENV_DIR}.bak" ] || warn "Previous installation retained at ${VENV_DIR}.bak."
+        retire_jarvis
+        if [ "$JARVIS_WAS_RUNNING" -eq 1 ] && tailcam_has_jarvis; then
+            warn "Jarvis is stopped as well. Start it again with: tailcam jarvis start"
+        fi
         return 0
     fi
     log "Registering systemd --user service"
@@ -292,6 +369,7 @@ setup_service() {
         rollback_install "Service startup verification failed; inspect the service and install logs."
     fi
     rm -rf "${VENV_DIR}.bak"
+    retire_jarvis
     # Lingering lets the user service start at boot without an interactive login
     # (important for a headless Pi). Remember when *we* turned it on so the
     # uninstaller can turn it back off.
@@ -497,5 +575,5 @@ echo
 if [ "$DO_SERVICE" -eq 1 ]; then
     log "Open the web UI at one of the URLs above."
 else
-    warn "Service not started. Start it when ready with: tailcam install-service"
+    warn "TailCam's own service was not started. To run TailCam on this computer: tailcam install-service"
 fi

@@ -15,6 +15,7 @@ import training from "./md/training.md?raw";
 import activeLearning from "./md/active-learning.md?raw";
 import homeAutomation from "./md/home-automation.md?raw";
 import notifications from "./md/notifications.md?raw";
+import jarvis from "./md/jarvis.md?raw";
 import plugins from "./md/plugins.md?raw";
 import tailscale from "./md/tailscale.md?raw";
 import fleet from "./md/fleet.md?raw";
@@ -67,6 +68,8 @@ export const DOCS: DocPage[] = [
     summary: "Human-in-the-loop labeling with Label Studio, Florence-2, Qwen2.5-VL." },
   { slug: "notifications", title: "Notifications", group: "Intelligence", body: notifications,
     summary: "Discord / Telegram / webhook alerts for motion, offline, and training." },
+  { slug: "jarvis", title: "Jarvis voice assistant", group: "Intelligence", body: jarvis,
+    summary: "Optional: talk to your cameras from your phone. Uses your own OpenAI key." },
 
   { slug: "home-automation", title: "Home automation", group: "Network & fleet", body: homeAutomation,
     summary: "Apple HomeKit cameras + Home Assistant (MJPEG cameras and MQTT)." },

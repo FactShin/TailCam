@@ -1,6 +1,11 @@
 import os
+from importlib.util import find_spec
 
 import pytest
+
+# Jarvis is optional, and so are its tests: they need the extras jarvis and jarvis-dev.
+if not all(find_spec(name) for name in ("aiortc", "anthropic", "httpx2", "openai", "qrcode")):
+    collect_ignore = ["jarvis"]
 
 # Force the synthetic camera source for the whole suite (no hardware needed).
 os.environ["TAILCAM_SYNTHETIC"] = "1"

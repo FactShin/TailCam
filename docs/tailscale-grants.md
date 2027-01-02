@@ -33,7 +33,11 @@ TailCam can authorize the request from `Tailscale-App-Capabilities`.
 
 Application capabilities only apply after network-level access is allowed. These
 examples include `ip: ["tcp:8443"]` for TailCam's default Serve port; change the
-port if you use `tailscale.serve_port = 443` or `10000`.
+port if you changed `tailscale.serve_port`.
+
+The optional Jarvis voice assistant is shared on a port of its own. If you use it, add
+`"tcp:8444"` for the people whose phones should reach it. Jarvis doesn't use these
+roles: it asks for its pairing code instead.
 
 ## Personal Admin
 

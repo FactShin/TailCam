@@ -178,6 +178,14 @@ docker build -t tailcam .
 It's a multi-stage build: a Node stage compiles the dashboard, then a slim Python
 stage installs TailCam with Tailscale and the media libraries.
 
+## Jarvis isn't in the image
+
+The optional [Jarvis](jarvis) voice assistant is not in the Docker image, and running it
+inside a container isn't supported. Install TailCam the normal way on a computer, without
+its background service (`--no-service`), add Jarvis there, and give `tailcam jarvis setup`
+this container's address, for example `https://tailcam.<your-tailnet>.ts.net:8443`. See
+[TailCam in Docker, or on another computer](jarvis#tailcam-in-docker-or-on-another-computer).
+
 ## Updating
 
 ```bash

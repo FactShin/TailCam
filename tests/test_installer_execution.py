@@ -162,8 +162,127 @@ def test_docker_setup_failure_does_not_stop_or_delete_existing_container(tmp_pat
     assert not any(c[0] in {"stop", "rm", "rename"} for c in calls)
 
 
-@pytest.mark.parametrize(
-    "script", ["install-linux.sh", "install-macos.sh", "install-docker.sh", "docker/entrypoint.sh"]
-)
+UNINSTALL = {
+    "linux": {
+        "jarvis": ".config/systemd/user/tailcam-jarvis.service",
+        "data": ".local/share/tailcam",
+        "settings": ".local/share/jarvis-hub",
+    },
+    "macos": {
+        "jarvis": "Library/LaunchAgents/com.tailcam.jarvis.plist",
+        "data": "Library/Application Support/TailCam",
+        "settings": "Library/Application Support/jarvis-hub",
+    },
+}
+
+
+def run_uninstaller(platform, tmp_path, *answers, command_works=True, **env):
+    """The whole script, in a home of its own, with the answers typed on a terminal."""
+    import pty
+
+    home, bindir = tmp_path / "home", tmp_path / "bin"
+    bindir.mkdir()
+    for name in ("systemctl", "launchctl", "loginctl", "tailscale", "sudo"):
+        executable(bindir / name, f'''#!/bin/sh
+echo "{name} $*" >> "$CALLS"
+if [ "{name} $*" = "tailscale serve status" ]; then echo "https://box.ts.net:8444 (tailnet)"; fi
+''')
+    tailcam = home / ".local/share/tailcam/venv/bin/tailcam"
+    tailcam.parent.mkdir(parents=True)
+    # Reading stdin would swallow the answers, or the script itself under `curl | bash`.
+    executable(tailcam, f'''#!/bin/sh
+echo "tailcam $*" >> "$CALLS"
+if [ "$*" = "jarvis uninstall-service" ]; then
+    cat > /dev/null
+    {'rm -f "$HOME/' + UNINSTALL[platform]["jarvis"] + '"' if command_works else "exit 1"}
+fi
+''')
+    variables = {k: v for k, v in os.environ.items()
+                 if not k.startswith(("TAILCAM_", "ANYCAM_", "JARVIS_", "XDG_"))}
+    variables.update(HOME=str(home), CALLS=str(tmp_path / "calls"), **env)
+    variables["PATH"] = f"{bindir}{os.pathsep}/usr/bin{os.pathsep}/bin"
+    terminal, stdin = pty.openpty()
+    try:
+        os.write(terminal, "".join(answer + "\n" for answer in answers).encode())
+        result = subprocess.run(
+            ["bash", str(ROOT / f"uninstall-{platform}.sh")], env=variables, stdin=stdin,
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30,
+        )
+    finally:
+        os.close(terminal)
+        os.close(stdin)
+    assert result.returncode == 0, result.stdout
+    assert not tailcam.exists()
+    return result.stdout, (tmp_path / "calls").read_text().splitlines()
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("command_works", [True, False])
+def test_uninstaller_removes_jarvis_service_before_the_venv(platform, command_works, tmp_path):
+    service = tmp_path / "home" / UNINSTALL[platform]["jarvis"]
+    service.parent.mkdir(parents=True)
+    service.write_text("registered")
+    settings = tmp_path / "home" / UNINSTALL[platform]["settings"]
+    settings.mkdir(parents=True)
+    (settings / "secrets.json").write_text("{}")
+    # One answer per question: TailCam's data (only Linux has it next to the venv), then Jarvis.
+    answers = ["n"] * (platform == "linux") + [""]
+    output, calls = run_uninstaller(platform, tmp_path, *answers, command_works=command_works)
+    assert calls[0] == "tailcam jarvis uninstall-service"
+    assert "tailcam uninstall-service" in calls
+    assert not service.exists()
+    by_hand = {
+        "linux": "systemctl --user disable --now tailcam-jarvis.service",
+        "macos": f"launchctl unload {service}",
+    }[platform]
+    assert (by_hand in calls) is not command_works
+    assert ("tailscale serve --https=8444 off" in output) is not command_works
+    # No answer means no.
+    assert f"Delete Jarvis's settings, API keys and notes at {settings}? [y/N]" in output
+    assert (settings / "secrets.json").exists()
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("media, keys", [("n", "y"), ("y", "n"), ("y", "y")])
+def test_uninstaller_asks_about_media_and_keys_separately(platform, media, keys, tmp_path):
+    home = tmp_path / "home"
+    data, settings = (home / UNINSTALL[platform][name] for name in ("data", "settings"))
+    for folder in (data, settings):
+        folder.mkdir(parents=True)
+        (folder / "file").write_text("keep")
+    output, calls = run_uninstaller(platform, tmp_path, media, keys)
+    assert f"Delete stored media and database at {data}? [y/N]" in output
+    assert (data / "file").exists() is (media == "n")
+    assert (settings / "file").exists() is (keys == "n")
+    # No Jarvis service was registered, so nothing was called for one.
+    assert not any("jarvis" in call for call in calls)
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("answers, left", [(["y"], []), (["n", "y"], ["data"]), (
+    ["n", "n"], ["data", "data/jarvis"])])
+def test_uninstaller_says_when_the_keys_are_inside_tailcams_folder(
+    platform, answers, left, tmp_path
+):
+    # With TAILCAM_DATA_DIR, Jarvis keeps its settings in there.
+    data = tmp_path / "my data"
+    (data / "jarvis").mkdir(parents=True)
+    answers = [answers[0], *["n"] * (platform == "linux"), *answers[1:]]
+    output, _ = run_uninstaller(platform, tmp_path, *answers, TAILCAM_DATA_DIR=str(data))
+    question = f"Delete stored media and database at {data}?"
+    assert f"{question} Jarvis's settings and API keys are in there too. [y/N]" in output
+    assert [n for n in ("data", "data/jarvis") if (tmp_path / f"my {n}").exists()] == left
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+def test_uninstaller_never_mentions_jarvis_without_it(platform, tmp_path):
+    output, calls = run_uninstaller(platform, tmp_path, "n")
+    assert "jarvis" not in (output + "".join(calls)).lower()
+
+
+@pytest.mark.parametrize("script", [
+    "install-linux.sh", "install-macos.sh", "install-docker.sh", "docker/entrypoint.sh",
+    "uninstall-linux.sh", "uninstall-macos.sh",
+])
 def test_shell_syntax(script):
     subprocess.run(["bash", "-n", str(ROOT / script)], check=True)
