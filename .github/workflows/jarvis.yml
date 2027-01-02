@@ -7,7 +7,7 @@ name: jarvis
 on:
   push:
     branches: [main]
-    paths: &paths
+    paths:
       - "src/tailcam/**"
       - "!src/tailcam/web/spa/**"
       - "tests/jarvis/**"
@@ -16,7 +16,14 @@ on:
       - "pyproject.toml"
       - ".github/workflows/jarvis.yml"
   pull_request:
-    paths: *paths
+    paths:
+      - "src/tailcam/**"
+      - "!src/tailcam/web/spa/**"
+      - "tests/jarvis/**"
+      - "tests/test_jarvis_*.py"
+      - "docs/jarvis-contract.md"
+      - "pyproject.toml"
+      - ".github/workflows/jarvis.yml"
 
 concurrency:
   group: jarvis-${{ github.ref }}
@@ -99,26 +106,27 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: A plain TailCam
+        working-directory: ${{ runner.temp }}
         run: |
           python -m pip wheel --no-deps -w dist "$GITHUB_WORKSPACE"
-          python -m venv tailcam
-          . tailcam/bin/activate 2>/dev/null || . tailcam/Scripts/activate
+          python -m venv venv
+          . venv/bin/activate 2> /dev/null || . venv/Scripts/activate
           python -m pip install dist/*.whl
           tailcam version
           tailcam jarvis --help
-          ! python -c "import openai" 2>/dev/null
+          if python -c "import openai" 2> /dev/null; then echo "openai came along"; exit 1; fi
           said=$(tailcam jarvis doctor < /dev/null) && exit 1
           echo "$said"; echo "$said" | grep "tailcam jarvis install"
       - name: With Jarvis
+        working-directory: ${{ runner.temp }}
         run: |
-          . tailcam/bin/activate 2>/dev/null || . tailcam/Scripts/activate
+          . venv/bin/activate 2> /dev/null || . venv/Scripts/activate
           tailcam jarvis install
           tailcam version
           python -m pip check
@@ -127,8 +135,9 @@ jobs:
           tailcam jarvis doctor < /dev/null && exit 1
           echo "doctor reports the missing key, as it should"
       - name: In the background
+        working-directory: ${{ runner.temp }}
         run: |
-          . tailcam/bin/activate 2>/dev/null || . tailcam/Scripts/activate
+          . venv/bin/activate 2> /dev/null || . venv/Scripts/activate
           if [ "$RUNNER_OS" = Linux ]; then
             sudo loginctl enable-linger "$USER"
             export XDG_RUNTIME_DIR=/run/user/$(id -u)
