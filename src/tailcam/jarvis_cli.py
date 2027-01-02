@@ -350,10 +350,14 @@ def _need_packages(code: int) -> None:
     if not _missing():
         return
     typer.echo("Jarvis needs a few more packages than TailCam, and they aren't all here yet.")
-    if sys.stdin is None or not sys.stdin.isatty():
+    yes = False
+    if sys.stdin is not None and sys.stdin.isatty():
+        try:
+            yes = typer.confirm("Install them now?", default=True)
+        except typer.Abort:  # Ctrl+C, or nobody is there: Windows calls its null device a terminal
+            typer.echo()
+    if not yes:
         typer.echo("Install them with: tailcam jarvis install")
-        raise typer.Exit(code)
-    if not typer.confirm("Install them now?", default=True):
         raise typer.Exit(code)
     if not _install_packages():
         raise typer.Exit(code)

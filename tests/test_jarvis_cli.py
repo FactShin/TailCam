@@ -171,6 +171,21 @@ def test_offered_in_a_window(monkeypatch, pip, isolated_env):
     ]
 
 
+def test_nobody_there_to_answer(monkeypatch, pip, isolated_env, capsys):
+    """Windows says its null device is a terminal, and then there is no answer to read."""
+
+    def nobody(*args, **kwargs):
+        raise jarvis_cli.typer.Abort
+
+    monkeypatch.setattr(jarvis_cli, "_missing", lambda: ["openai"])
+    monkeypatch.setattr(jarvis_cli.typer, "confirm", nobody)
+    monkeypatch.setattr(jarvis_cli.sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
+    with pytest.raises(jarvis_cli.typer.Exit) as done:
+        jarvis_cli._need_packages(1)
+    assert done.value.exit_code == 1 and pip == []
+    assert "tailcam jarvis install" in capsys.readouterr().out
+
+
 def test_install(monkeypatch, pip, isolated_env):
     monkeypatch.setattr(jarvis_cli, "_missing", lambda: [])
     monkeypatch.setattr(service, "is_installed", lambda: False)
